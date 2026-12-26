@@ -36,13 +36,20 @@ answers 503 `PRICE_UNAVAILABLE` with a time to try again.
 ## What a chart is drawn from
 
 `GET /api/v1/instruments/{symbol}/history` has the prices over a day, a
-week, 30 days or 90 days. `chartMoments` picks the moments:
+week, 30 days or 90 days. `chartMoments` picks the moments, for this chart
+and for the one of a customer's total, so the two never mean something
+else by "the past day":
 
 - They fall on whole steps of the clock: every ten minutes for a day,
   every hour for a week, every four hours for 30 days and every twelve for 90. So the past keeps its shape from one call to the next.
 - They begin a full range ago, or a little earlier.
 - The last point is not one of them. It is the quote of now, so the line
   ends at the price that stands beside it.
+
+What a customer had in all is worked out from the entries of the ledger and
+these prices: [the ledger](../ledger.md#what-a-chart-is-read-from). When a
+share they held has no price for a moment, there is no chart, and not one
+with a part missing.
 
 ## The mock: a walk with no state
 

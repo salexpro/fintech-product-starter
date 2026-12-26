@@ -277,6 +277,46 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/portfolio': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * What the customer has in all, in dollars
+     * @description Every asset the customer has held, with what it is worth now, and the total of those values. The amounts come from the ledger and the prices from market data. When there is no price for a share the customer holds, its `value` and the `total` are null, and the amounts are still right.
+     */
+    get: operations['getPortfolio']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/portfolio/history': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * What the customer had in all, over time
+     * @description The total at whole steps of the clock over the range, oldest first, worked out from the entries of the ledger and the prices of the time. The last is the total of now, the same as `getPortfolio` says at that moment. `moneyIn`, `moneyOut` and `gain` together are the whole change of the total over the range.
+     */
+    get: operations['getPortfolioHistory']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/onboarding': {
     parameters: {
       query?: never
@@ -2168,6 +2208,11 @@ export interface components {
         userHandle?: string
       }
     }
+    /**
+     * @description How far back a chart goes: a day, a week, 30 days or 90 days. A day here is the last 24 hours.
+     * @enum {string}
+     */
+    ChartRange: '1D' | '1W' | '1M' | '3M'
     /** @description What the person has answered so far. A draft may be partial: an answer left out or null is a question not answered yet. After the application was sent, every answer of the first form is needed. */
     OnboardingDraftInput: {
       residenceCountry?:
@@ -2276,11 +2321,6 @@ export interface components {
      * @enum {string}
      */
     InstrumentSymbol: 'ACME' | 'NOVA' | 'ORBT'
-    /**
-     * @description How far back a chart goes: a day, a week, 30 days or 90 days. A day here is the last 24 hours.
-     * @enum {string}
-     */
-    ChartRange: '1D' | '1W' | '1M' | '3M'
     /** @enum {string} */
     OrderSide: 'buy' | 'sell'
     /**
@@ -2783,6 +2823,30 @@ export interface components {
       kind: 'fiat' | 'stablecoin' | 'equity'
       /** @description Decimal places of the minor unit. Amounts of this asset are written with this many decimals. */
       scale: number
+    }
+    TotalPoint: {
+      /** Format: date-time */
+      at: string
+      total: components['schemas']['Amount']
+    }
+    Position: {
+      asset: components['schemas']['Asset']
+      /** @description What counts toward the total: `available`, `locked` and `due` together. */
+      quantity: components['schemas']['Amount']
+      /** @description Free to use now. */
+      available: components['schemas']['Amount']
+      /** @description Set aside for a request in flight, such as a withdrawal or an open order. Theirs until it leaves. */
+      locked: components['schemas']['Amount']
+      /** @description Being delivered, such as stablecoin that is not confirmed on chain. What was paid for it has left already. */
+      due: components['schemas']['Amount']
+      /** @description A deposit that has not arrived. It is in neither `quantity` nor `value`: the bank may still send it back. */
+      pending: components['schemas']['Amount']
+      /** @description What one share costs now, in dollars. Null for dollars and the stablecoin, and while there is no price. */
+      price: components['schemas']['Amount'] | null
+      /** @description What one share cost where the chart of a day begins, so the two give the same change. */
+      priceDayAgo: components['schemas']['Amount'] | null
+      /** @description What `quantity` is worth in dollars, rounded down to the cent. Null while there is no price for it. */
+      value: components['schemas']['Amount'] | null
     }
     Onboarding: {
       status: components['schemas']['OnboardingStatus']
@@ -7459,6 +7523,186 @@ export interface operations {
       }
       /**
        * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getPortfolio: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description What the caller has. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** Format: date-time */
+            asOf: string
+            /** @description The sum of the values, in dollars. A deposit that has not arrived is not in it. */
+            total: components['schemas']['Amount'] | null
+            /** @description The total a day ago, for its change over the day. Null when `total` is, and while there is no price for a share that was held then. */
+            dayAgo: components['schemas']['TotalPoint'] | null
+            /** @description Dollars, the stablecoin, then shares. An asset that was held and is now empty stays, with zeros. */
+            positions: components['schemas']['Position'][]
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getPortfolioHistory: {
+    parameters: {
+      query: {
+        /** @description How far back a chart goes: a day, a week, 30 days or 90 days. A day here is the last 24 hours. */
+        range: components['schemas']['ChartRange']
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The totals. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            range: components['schemas']['ChartRange']
+            /** @description When the customer first had anything, when that is inside the range. The points begin there, and the total before it was zero. Null for an account that is older than the range. */
+            since: string | null
+            /** @description Empty for a customer who never had anything. An account that was emptied has points of zero. */
+            points: components['schemas']['TotalPoint'][]
+            /** @description What came in over the range, in dollars: deposits that arrived, and payouts the bank sent back. */
+            moneyIn: components['schemas']['Amount']
+            /** @description What left over the range, in dollars: withdrawals, sends and deposits the bank took back. Parts of a cent are added up before they are rounded. */
+            moneyOut: components['schemas']['Amount']
+            /**
+             * @description What prices did to the total in the range, in dollars. Below zero for a loss. It includes the part of a cent that each trade rounds. Always zero without shares.
+             * @example -12.50
+             */
+            gain: string
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `PRICE_UNAVAILABLE`: The market data provider gave no price. Nothing was changed. Try again after `retryAfterSeconds`.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        *
        *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
        *

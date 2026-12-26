@@ -107,6 +107,7 @@ import {
   renamePasskeyContract,
   startPasskeyEnrolmentContract,
 } from './passkeys'
+import { getPortfolioContract, getPortfolioHistoryContract } from './portfolio'
 import {
   listStepUpMethodsContract,
   startPasskeyStepUpContract,
@@ -185,6 +186,7 @@ export * from './ops-reconciliation'
 export * from './orders'
 export * from './partner'
 export * from './passkeys'
+export * from './portfolio'
 export * from './step-up'
 export * from './system'
 export * from './transfers'
@@ -210,6 +212,8 @@ export const contracts: readonly RouteContract[] = [
   startPasskeyStepUpContract,
   verifyStepUpContract,
   listBalancesContract,
+  getPortfolioContract,
+  getPortfolioHistoryContract,
   getOnboardingContract,
   saveOnboardingDraftContract,
   submitOnboardingContract,

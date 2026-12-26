@@ -140,6 +140,8 @@ import {
 import { GET as getPriceHistory } from './v1/instruments/[symbol]/history/route'
 import { GET as getQuote } from './v1/instruments/[symbol]/quote/route'
 import { GET as listInstruments } from './v1/instruments/route'
+import { GET as getPortfolioHistory } from './v1/portfolio/history/route'
+import { GET as getPortfolio } from './v1/portfolio/route'
 import { POST as createDeposit } from './v1/deposits/route'
 import { DELETE as removeDestination } from './v1/destinations/[destinationId]/route'
 import {
@@ -213,6 +215,8 @@ const handlers: Record<string, Handler> = {
   startPasskeyStepUp,
   verifyStepUp,
   listBalances,
+  getPortfolio,
+  getPortfolioHistory,
   listInstruments,
   getQuote,
   getPriceHistory,
@@ -684,6 +688,8 @@ const samples: Record<string, (target: Person) => Sample> = {
     body: { scope: 'security:change', method: 'totp', code: '000000' },
   }),
   listBalances: () => ({}),
+  getPortfolio: () => ({}),
+  getPortfolioHistory: () => ({ query: { range: '1W' } }),
   listInstruments: () => ({}),
   getQuote: () => ({ params: { symbol: 'ACME' } }),
   getPriceHistory: () => ({

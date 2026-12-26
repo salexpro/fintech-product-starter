@@ -123,6 +123,22 @@ export const operations = {
     stepUp: null,
     idempotent: false,
   },
+  getPortfolio: {
+    method: 'GET',
+    path: '/api/v1/portfolio',
+    auth: 'session',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
+  getPortfolioHistory: {
+    method: 'GET',
+    path: '/api/v1/portfolio/history',
+    auth: 'session',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
   getOnboarding: {
     method: 'GET',
     path: '/api/v1/onboarding',

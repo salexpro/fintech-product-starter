@@ -365,6 +365,25 @@ const timeline = toTimeline(transitions, (transition) => {
 - Steps that have not happened are not in the log. A flow that shows
   them adds them after the others, with the tone `upcoming`.
 
+### A line over time
+
+Two routes give the points of a chart: what a share cost
+(`GET /api/v1/instruments/{symbol}/history`) and what a customer had in all
+(`GET /api/v1/portfolio/history`). A third should keep the same rules:
+
+- It takes a `range` from the short list in `src/domain/market/history.ts`,
+  and no dates. The points stand on whole steps of the clock, 180 steps at
+  most, so the past looks the same each time it is asked for.
+- The last point is now, and has the value that another route says beside the
+  chart. An amount that stands on the screen twice is one amount.
+- Oldest first, times in UTC, amounts as decimal strings. The browser writes
+  the times for the zone of the person who reads.
+- When a part of it cannot be worked out, it answers with a problem and not
+  with a shorter line.
+
+[What a chart is read from](ledger.md#what-a-chart-is-read-from) says how the
+totals of the past are worked out.
+
 ### 3. Generate
 
 ```bash

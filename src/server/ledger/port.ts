@@ -104,6 +104,11 @@ export interface LedgerPort {
   /**
    * Every balance of an account, by its code. Buckets the account never
    * used are left out, and a balance can be zero.
+   *
+   * With TigerBeetle a balance can be ahead of `ledger_entries`: by a post
+   * whose commit is on its way, or was lost. Whoever sets the two side by
+   * side reads the entries first, so that it is never behind them, and
+   * counts what it is ahead (notRecordedYet in src/domain/portfolio).
    */
   balances(db: Executor, accountCode: string): Promise<Balance[]>
   /**

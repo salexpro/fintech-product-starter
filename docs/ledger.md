@@ -356,6 +356,49 @@ demo world is the exception: all its steps are one transaction.
 - **Every reference is a UUID**: the id of the record, or a made-up one
   where there is no record, as for `pnpm persona:fund`.
 
+## What a chart is read from
+
+What a customer has in all, now and over time, is worked out when it is
+asked for ([`src/server/portfolio`](../src/server/portfolio),
+[`src/domain/portfolio`](../src/domain/portfolio)). No table keeps a total,
+so none can be out of step with the ledger
+([ADR 0024](adr/0024-totals-are-worked-out.md)).
+
+- **The total of now** comes from the balances: `available`, `locked` and
+  `due` of each asset, at its price of now. Each asset is rounded down to
+  the cent before they are added, so the lines on the screen add up to the
+  total above them. What is set aside is still the customer's. A `pending`
+  deposit does not count: the bank may send it back.
+- **The past** is what they have now, with every change since then taken
+  back, at the prices of that moment. The changes are read from
+  `ledger_entries`. A move between two buckets that both count is no change.
+- **So the line ends at the total beside it,** and agrees with the movements
+  under it.
+
+**A change has the date of its record** and not `posted_at`: when the
+transfer settled or came back, when the broker filled the order, when the
+conversion was confirmed. That is the app's clock, as for
+[the bank's side](reconciliation.md). A fill the app heard of a minute late
+stands where the broker made it. `posted_at` is for a journal without a
+record. Other clocks do not break the order of things: no change is later than
+now, and no fill is before its order.
+
+**Money in and money out** are the changes from every journal but those of
+trades and conversions, which only turn one thing somebody has into another.
+So a new kind counts as money from outside until somebody says otherwise, and
+never as a gain. What is left of the difference between the first point and the last is what the
+prices did, and it is zero to the cent for an account without shares.
+
+Each chart reads all entries of one customer, through the index on the
+account. `portfolio.integration.test.ts` there looks at the plan of Postgres
+for an account with 10,000 of them, among ten others of that size. The test
+of the route goes through four weeks of one customer: every flow, each
+total counted by hand, and every point against the balance of that moment.
+
+With the ledger in TigerBeetle the balances are there, and the entries are
+still read here. What happens when one is ahead:
+[what a chart shows meanwhile](ledger-tigerbeetle.md#what-a-chart-shows-meanwhile).
+
 ## Checking the ledger
 
 `health(db)` compares the ledger with its own history and returns three

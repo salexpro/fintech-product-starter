@@ -271,8 +271,9 @@ It never
 ## Balances and health
 
 **Balances** are read from TigerBeetle alone. When it does not answer,
-`GET /api/v1/balances` is 503. A balance can be ahead of its record, until
-the commit or until a lost step ran again.
+`GET /api/v1/balances` is 503, and so are the total of a customer and its
+chart. A balance can be ahead of its record, until the commit or until a lost
+step ran again.
 
 **`health()`** compares what went in and out of each account in TigerBeetle
 with the entries of the register. Posts go on meanwhile, so it reads the
@@ -285,6 +286,29 @@ that journal show it, unless they are as busy.
 
 **The reconciliation with the bank,** and the journals in the ops console,
 read the register. What only TigerBeetle has is not in them.
+
+## What a chart shows meanwhile
+
+[The total of a customer](ledger.md#what-a-chart-is-read-from) is read from
+TigerBeetle, and what changed it from the register. Postgres is read first.
+So the balance is never behind the entries, and it can be ahead of them: by a
+post whose commit is on its way, or by a step whose commit was lost.
+
+What it is ahead of them **counts as a change of now**. The line still ends
+at the total, and the past stays where it was. Worked out backwards from the
+balance alone, every point of the past would have money that only just came
+in.
+
+What the change was is not known before its journal is in the register. With
+shares in it, it is taken for a trade. Dollars that turned into as much ACUSD
+are a conversion. The rest is money that came in or left. If two lost steps
+of one customer are mixed, money in, money out and what the prices did can be
+wrong between themselves, and the line and the total are not. Once the step
+has run again, the change is at the date of its record.
+
+`src/server/portfolio/ahead.integration.test.ts` loses the commit of a
+deposit, a withdrawal, a mint and a fill, and reads the chart before a commit
+and after it.
 
 ## What the client does
 
