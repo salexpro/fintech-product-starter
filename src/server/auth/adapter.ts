@@ -205,6 +205,9 @@ export interface PasskeyAuth {
   ): Promise<PasskeyChallenge<PublicKeyCredentialRequestOptionsJSON> | null>
 }
 
+/** How the ops console looks for a person. */
+export type UserSearch = { email: string } | { nameWords: readonly string[] }
+
 export interface AuthAdapter {
   readonly provider: AuthProvider
 
@@ -257,6 +260,12 @@ export interface AuthAdapter {
       db: Executor,
       options?: { limit?: number; offset?: number }
     ): Promise<AuthUser[]>
+    /**
+     * The users with this address, whole and in any case, or with parts of
+     * a name that start with each of these words, in any case and order.
+     * By name, `limit` at most.
+     */
+    search(db: Executor, query: UserSearch, limit: number): Promise<AuthUser[]>
   }
 }
 

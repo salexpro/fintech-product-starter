@@ -117,6 +117,23 @@ export function createMemoryAuth(): MemoryAuth {
           )
           .slice(offset, offset + limit)
       },
+      async search(_db, query, limit) {
+        const isFound = (user: AuthUser) => {
+          if ('email' in query) {
+            return user.email.toLowerCase() === query.email.toLowerCase()
+          }
+          const parts = user.name.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u)
+          return query.nameWords.every((word) =>
+            parts.some((part) => part.startsWith(word.toLowerCase()))
+          )
+        }
+        return [...users.values()]
+          .filter(isFound)
+          .sort(
+            (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
+          )
+          .slice(0, limit)
+      },
     },
   }
 

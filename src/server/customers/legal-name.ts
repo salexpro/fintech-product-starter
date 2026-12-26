@@ -3,6 +3,7 @@ import 'server-only'
 import { and, desc, eq, inArray } from 'drizzle-orm'
 
 import type { Executor } from '~server/db/client'
+import { nameStartsWith } from '~server/db/name-search'
 import { kybApplications, kybSendings } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
 
@@ -58,4 +59,33 @@ export async function legalNameOf(
   const { users } = getRouteRuntime().auth
   const [user] = await users.findMany(db, [customer.userId])
   return user?.name ?? null
+}
+
+/**
+ * The businesses whose approved legal name has a part that starts with each
+ * of these words, by customer id. For the search of the ops console.
+ */
+export async function businessesNamed(
+  db: Executor,
+  words: readonly string[],
+  limit: number
+): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ customerId: kybApplications.customerId })
+    .from(kybSendings)
+    .innerJoin(
+      kybApplications,
+      and(
+        eq(kybApplications.id, kybSendings.applicationId),
+        eq(kybApplications.submissions, kybSendings.submission)
+      )
+    )
+    .where(
+      and(
+        eq(kybApplications.state, 'approved'),
+        nameStartsWith(kybSendings.legalName, words)
+      )
+    )
+    .limit(limit)
+  return rows.map((row) => row.customerId)
 }

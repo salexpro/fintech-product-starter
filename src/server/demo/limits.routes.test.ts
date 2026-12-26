@@ -24,7 +24,7 @@ import { contractOf, type RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
 import { createMemoryAuth } from '~test/support/memory-auth'
 
-import { DEMO_CHECKED_OPERATIONS } from './limits'
+import { countsAsDemoWrite, DEMO_CHECKED_OPERATIONS } from './limits'
 import { DETAILS } from '~test/support/business'
 
 // Every route of the app, run through defineRoute with demo mode on and
@@ -242,8 +242,8 @@ async function call(
   return { response, code: problem?.code ?? null, problem }
 }
 
-const isWrite = (contract: RouteContract) =>
-  contract.method !== 'GET' && contract.auth !== 'cron'
+const isWrite = ({ method, auth, readsOnly }: RouteContract) =>
+  method !== 'GET' && auth !== 'cron' && !readsOnly
 const demoKeys = () => buckets.keys.filter((key) => key.startsWith('demo:'))
 const DEMO_CODES: readonly string[] = Object.values(DEMO_LIMIT_CODES)
 
@@ -291,6 +291,14 @@ describe('the route matrix', () => {
       new Set(contracts)
     )
     expect(contracts.filter(isWrite).length).toBeGreaterThan(10)
+  })
+
+  it('counts a search as a read, though it is a POST', () => {
+    const reads = contracts.filter(({ readsOnly }) => readsOnly)
+    expect(reads.map(({ operationId }) => operationId)).toEqual([
+      'searchOpsCustomers',
+    ])
+    expect(reads.some(countsAsDemoWrite)).toBe(false)
   })
 
   it('names only operations that exist and write, in the demo checks', () => {

@@ -131,6 +131,8 @@ export function createClerkAdapter(): AuthAdapter {
       find: async () => notWired('users.find')(),
       findMany: async () => notWired('users.findMany')(),
       list: async () => notWired('users.list')(),
+      // Wire: clerkClient.users.getUserList, by address or by name
+      search: async () => notWired('users.search')(),
     },
   }
 }

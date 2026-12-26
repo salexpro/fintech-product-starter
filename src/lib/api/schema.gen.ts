@@ -1383,6 +1383,66 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/ops/v1/customers': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Every customer, the newest first
+     * @description A page of customers and the cursor of the next one. Your own customer record is never listed. To find one, use searchOpsCustomers.
+     */
+    get: operations['listOpsCustomers']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/customers/search': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Find a customer
+     * @description The customer with this id or this whole email address, or those with a part of the name that starts with each word typed, by name. Your own customer record is never found. It changes nothing: it is a POST so that a name or an email address is in the body, and not in a URL, which servers and browsers keep.
+     */
+    post: operations['searchOpsCustomers']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/customers/{customerId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * One customer as a whole
+     * @description Who they are, what they have, what they may do, and the story of the status. Read at one moment, except for the prices and, with the ledger in TigerBeetle, the balances. Each part that has a screen of its own needs the permission of that screen, and is null without it. Opening it writes an audit row, once an hour for each member of staff.
+     */
+    get: operations['getOpsCustomer']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/ops/v1/reconciliation/statements': {
     parameters: {
       query?: never
@@ -2569,6 +2629,11 @@ export interface components {
     ConversionPollNote:
       'ISSUER_STILL_WORKING' | 'ISSUER_OUTAGE_OVER' | 'CAUSE_FIXED'
     /**
+     * @description `active`, `restricted` for a frozen account, or `closed`. A frozen account can be looked at and moves no money.
+     * @enum {string}
+     */
+    CustomerStatus: 'active' | 'restricted' | 'closed'
+    /**
      * @description `open` waits for a person or for the missing side. `cleared`: the missing side came and matched. `resolved`: a person ended it with a reason.
      * @enum {string}
      */
@@ -2806,6 +2871,7 @@ export interface components {
       | 'ops:console:access'
       | 'ops:users:read'
       | 'ops:roles:assign'
+      | 'ops:customers:read'
       | 'ops:kyc:read'
       | 'ops:kyc:decide'
       | 'ops:kyb:read'
@@ -4986,6 +5052,128 @@ export interface components {
           /** @description The same, in a sentence. */
           message: string
         }
+    /** @description A customer, as the list of the ops console shows them. */
+    OpsCustomerSummary: {
+      /** Format: uuid */
+      id: string
+      /** @enum {string} */
+      kind: 'person' | 'business'
+      status: components['schemas']['CustomerStatus']
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      name: string | null
+      /** @description The address the person signs in with. */
+      email: string | null
+      /** @description When the identity checks passed. Null until they do. */
+      verifiedAt: string | null
+      /** Format: date-time */
+      createdAt: string
+    }
+    /** @description One customer as a whole, with what staff may do about them. */
+    OpsCustomer: {
+      /** Format: uuid */
+      id: string
+      /** @enum {string} */
+      kind: 'person' | 'business'
+      status: components['schemas']['CustomerStatus']
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      name: string | null
+      /** @description The address the person signs in with. */
+      email: string | null
+      /** @description When the identity checks passed. Null until they do. */
+      verifiedAt: string | null
+      /** Format: date-time */
+      createdAt: string
+      /** @description The person who signs in. For a business this is not what the customer is called. */
+      user: {
+        id: string
+        name: string | null
+        /** @description Whether an authenticator app is set up. */
+        secondFactor: boolean
+      }
+      /** @description What the customer may do now, by the rules their own app asks. */
+      capabilities: {
+        deposit: components['schemas']['OpsCustomerCapability']
+        withdraw: components['schemas']['OpsCustomerCapability']
+        trade: components['schemas']['OpsCustomerCapability']
+        convert: components['schemas']['OpsCustomerCapability']
+      }
+      /** @description What the customer has, by asset, from the ledger. Null while the ledger does not answer: the rest of the page does not need it. */
+      money: {
+        /** Format: date-time */
+        asOf: string
+        /** @description What it is all worth in dollars. A deposit that has not arrived is not in it. Null while there is no price for a share they hold. */
+        total: components['schemas']['Amount'] | null
+        positions: components['schemas']['OpsPosition'][]
+      } | null
+      /** @description Their latest identity application, or business application. Null when there is none, or without the permission to open it. */
+      application: {
+        /** @enum {string} */
+        type: 'kyc' | 'kyb'
+        /** Format: uuid */
+        id: string
+        state: string
+      } | null
+      /** @description The latest ten of each, whatever became of them. Null without the permission of its own list. */
+      latest: {
+        transfers: components['schemas']['OpsTransferSummary'][] | null
+        orders: components['schemas']['OpsOrderSummary'][] | null
+        conversions: components['schemas']['OpsConversionSummary'][] | null
+      }
+      /** @description The open screening holds, oldest first. Null without `ops:holds:read`. */
+      holds: components['schemas']['HoldSummary'][] | null
+      /** @description The addresses they can send to, the newest first. Null without `ops:transfers:read`. */
+      addresses:
+        | {
+            /** Format: uuid */
+            id: string
+            label: string
+            /** @description Masked: enough to recognise it, never all of it. */
+            address: string
+            heldBy: ('provider' | 'self_hosted') | null
+            providerName: string | null
+            usable: boolean
+            /** Format: date-time */
+            usableAfter: string
+            /** Format: date-time */
+            addedAt: string
+          }[]
+        | null
+      /** @description The story of the status, oldest first, each step with why and by whom. */
+      timeline: components['schemas']['TimelineEntry'][]
+      /** @description The audit rows about the customer, oldest first. Null without `ops:audit:read`. */
+      auditTrail: components['schemas']['AuditTrail'] | null
+    }
+    OpsCustomerCapability:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          reason: components['schemas']['IneligibleReason']
+          /** @description The reason in words for staff. */
+          label: string
+        }
+    OpsPosition: {
+      asset: components['schemas']['Asset']
+      /** @description What counts toward the total: `available`, `locked` and `due` together. */
+      quantity: components['schemas']['Amount']
+      /** @description Free to use now. */
+      available: components['schemas']['Amount']
+      /** @description Set aside for a request in flight, such as a withdrawal or an open order. Theirs until it leaves. */
+      locked: components['schemas']['Amount']
+      /** @description Being delivered, such as stablecoin that is not confirmed on chain. What was paid for it has left already. */
+      due: components['schemas']['Amount']
+      /** @description A deposit that has not arrived. It is in neither `quantity` nor `value`: the bank may still send it back. */
+      pending: components['schemas']['Amount']
+      /** @description What one share costs now, in dollars. Null for dollars and the stablecoin, and while there is no price. */
+      price: components['schemas']['Amount'] | null
+      /** @description What one share cost where the chart of a day begins, so the two give the same change. */
+      priceDayAgo: components['schemas']['Amount'] | null
+      /** @description What `quantity` is worth in dollars, rounded down to the cent. Null while there is no price for it. */
+      value: components['schemas']['Amount'] | null
+    }
     /** @description Where the import stands. */
     ReconImport: {
       /** @description `refused`: the last statement did not pass its checks, and the later ones wait. `no_statement`: none has come for 36 hours. Null when neither. */
@@ -15128,6 +15316,325 @@ export interface operations {
        *
        *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
        */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listOpsCustomers: {
+    parameters: {
+      query?: {
+        /** @description Only customers with this status. */
+        status?: components['schemas']['CustomerStatus']
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        /** @description Customers per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of customers. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            customers: components['schemas']['OpsCustomerSummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  searchOpsCustomers: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description A whole email address, the start of a name, or a customer id. */
+          search: string
+          /** @description Only customers with this status. */
+          status?: components['schemas']['CustomerStatus']
+          /** @description The most to send, 25 by default. */
+          limit?: number
+        }
+      }
+    }
+    responses: {
+      /** @description The customers that match, by name. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            customers: components['schemas']['OpsCustomerSummary'][]
+            /** @description True when more match than were sent. More letters of the name find fewer. */
+            truncated: boolean
+          }
+        }
+      }
+      /** @description `INVALID_JSON`: The body is not valid JSON. */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getOpsCustomer: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description The id of the customer. */
+        customerId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The customer. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OpsCustomer']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no customer with this id, or it is your own account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
       429: {
         headers: {
           [name: string]: unknown

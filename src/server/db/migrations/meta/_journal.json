@@ -463,6 +463,20 @@
       "when": 1798143369595,
       "tag": "0065_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1798148725354,
+      "tag": "0066_customer_names",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798148725975,
+      "tag": "0067_customer_times",
+      "breakpoints": true
     }
   ]
 }

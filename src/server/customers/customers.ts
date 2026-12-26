@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm'
 import { CUSTOMER_AGGREGATE_TYPE } from '~domain/customers/customer'
 import type { Executor, Tx } from '~server/db/client'
 import { customers } from '~server/db/schema'
+import { getRouteRuntime } from '~server/http/runtime'
 import { openCustomerAccount } from '~server/ledger/accounts'
 import { recordTransition } from '~server/transitions/record'
 
@@ -26,12 +27,12 @@ export async function customerOfUser(
  * Takes a customer's row until the transaction ends. Whoever adds up what
  * the customer moved, or changes what that comes to, takes it first: a
  * deposit or a withdrawal that is asked for, a deposit that settles or comes
- * back, staff who let a payment go or change a level. So they go one after
- * the other. Read in a statement after this one, and it sees what the one
+ * back, a sale that fills, staff who let a payment go or change a level. So
+ * they go one after the other. Read in a statement after this one, and it sees what the one
  * before wrote.
  *
- * **The order of locks, everywhere:** the record first (a transfer, a
- * hold), then its customer, then an address or a request for approval, and
+ * **The order of locks, everywhere:** the record first (a transfer, an
+ * order, a hold), then its customer, then an address or a request for approval, and
  * the ledger last (docs/ledger.md#the-order-of-locks).
  *
  * Whoever will need it takes it at once, and never FOR SHARE before it. Two
@@ -70,7 +71,8 @@ export async function openCustomer(tx: Tx, userId: string): Promise<Customer> {
 
   const [inserted] = await tx
     .insert(customers)
-    .values({ userId })
+    // To the millisecond, as the cursor of the ops console's list keeps it
+    .values({ userId, createdAt: getRouteRuntime().now() })
     .onConflictDoNothing({ target: customers.userId })
     .returning()
   if (inserted) {

@@ -4,6 +4,7 @@ import { symmetricDecrypt } from 'better-auth/crypto'
 import { and, asc, eq, inArray, ne } from 'drizzle-orm'
 
 import type { Db, Executor } from '~server/db/client'
+import { nameStartsWith } from '~server/db/name-search'
 import { authSession, authTwoFactor, authUser } from '~server/db/schema'
 
 import type { AuthAdapter, AuthUser } from '../adapter'
@@ -187,6 +188,20 @@ export function createBetterAuthAdapter({
           .orderBy(asc(authUser.name), asc(authUser.id))
           .limit(Math.min(Math.max(limit, 1), 200))
           .offset(Math.max(offset, 0))
+      },
+
+      search(executor, query, limit) {
+        return executor
+          .select(userColumns)
+          .from(authUser)
+          .where(
+            'email' in query
+              ? // Better Auth keeps an address in lower case
+                eq(authUser.email, query.email.toLowerCase())
+              : nameStartsWith(authUser.name, query.nameWords)
+          )
+          .orderBy(asc(authUser.name), asc(authUser.id))
+          .limit(limit)
       },
     },
   }

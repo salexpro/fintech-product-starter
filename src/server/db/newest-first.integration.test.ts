@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { listOpsCustomers } from '~server/customers/ops-read'
 import { listAlerts } from '~server/alerts/ops'
 import { getAuthAdapter } from '~server/auth'
 import { listCustomerConversions } from '~server/conversions/store'
@@ -64,6 +65,17 @@ const ops = {
 
 describe('a list that begins with the newest', () => {
   it.each<[string, string, (db: Db) => Promise<unknown>]>([
+    [
+      'every customer',
+      'customers_created_idx',
+      (db) =>
+        listOpsCustomers(db, {
+          cursor: null,
+          limit,
+          viewerId: NOBODY,
+          auth: getAuthAdapter(),
+        }),
+    ],
     [
       'every transfer',
       'transfers_created_idx',

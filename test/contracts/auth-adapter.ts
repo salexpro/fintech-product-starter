@@ -9,6 +9,7 @@ import {
   type StepUpProof,
   type StepUpTarget,
   type StepUpVerifyContext,
+  type UserSearch,
 } from '~server/auth/adapter'
 import type { AuthProvider } from '~server/auth/provider'
 import type { Executor } from '~server/db/client'
@@ -308,6 +309,40 @@ export function describeAuthAdapter(
       })
     })
 
+    describe('users.search', () => {
+      const someone = async () => {
+        const { adapter, db, signIn } = await harness()
+        const { userId } = await signIn({ secondFactor: false })
+        const { email, name } = (await adapter.users.find(db, userId))!
+        const search = async (query: UserSearch, limit = 200) =>
+          (await adapter.users.search(db, query, limit)).map(({ id }) => id)
+        return { userId, email, name, search }
+      }
+
+      it('finds a whole address in any case, and no part of one', async () => {
+        const { userId, email, search } = await someone()
+        expect(await search({ email })).toEqual([userId])
+        expect(await search({ email: email.toUpperCase() })).toEqual([userId])
+        expect(await search({ email: email.slice(1) })).toEqual([])
+        expect(await search({ email: email.slice(0, -1) })).toEqual([])
+      })
+
+      it('finds a name by the start of its parts, in any case and order', async () => {
+        const { userId, name, search } = await someone()
+        const nameWords = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+        const starts = nameWords.map((word) => word.slice(0, 3).toUpperCase())
+        expect(await search({ nameWords })).toContain(userId)
+        expect(await search({ nameWords: starts.reverse() })).toContain(userId)
+        expect(
+          await search({ nameWords: [...starts, 'nobody'] })
+        ).not.toContain(userId)
+        // The start of a part, and not the middle of one
+        const [first] = nameWords
+        expect(await search({ nameWords: [first.slice(1)] })).toEqual([])
+        expect(await search({ nameWords: [first] }, 1)).toHaveLength(1)
+      })
+    })
+
     describe('users', () => {
       it('finds a user by id and returns null for an unknown id', async () => {
         const { adapter, db, signIn } = await harness()
@@ -404,6 +439,10 @@ export function describeUnwiredAuthAdapter(
       ['users.find', () => adapter.users.find(db, 'user')],
       ['users.findMany', () => adapter.users.findMany(db, ['user'])],
       ['users.list', () => adapter.users.list(db)],
+      [
+        'users.search',
+        () => adapter.users.search(db, { email: 'a@example.org' }, 1),
+      ],
     ])('%s throws AuthNotConfiguredError', async (operation, call) => {
       const error = await Promise.resolve()
         .then(call)

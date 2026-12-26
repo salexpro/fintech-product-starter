@@ -83,6 +83,9 @@ import { GET as getHealth } from './health/route'
 import { GET as getOpenApi } from './openapi.json/route'
 import { POST as pollConversionAgain } from './ops/v1/conversions/[conversionId]/poll-again/route'
 import { GET as getOpsConversion } from './ops/v1/conversions/[conversionId]/route'
+import { GET as getOpsCustomer } from './ops/v1/customers/[customerId]/route'
+import { GET as listOpsCustomers } from './ops/v1/customers/route'
+import { POST as searchOpsCustomers } from './ops/v1/customers/search/route'
 import { GET as listOpsConversions } from './ops/v1/conversions/route'
 import { POST as changeCustomerLevel } from './ops/v1/customers/[customerId]/level/route'
 import { GET as getCustomerLimits } from './ops/v1/customers/[customerId]/limits/route'
@@ -272,6 +275,9 @@ const handlers: Record<string, Handler> = {
   cancelOrderAtBroker,
   listOpsConversions,
   getOpsConversion,
+  listOpsCustomers,
+  searchOpsCustomers,
+  getOpsCustomer,
   pollConversionAgain,
   listReconStatements,
   getReconStatement,
@@ -819,6 +825,14 @@ const samples: Record<string, (target: Person) => Sample> = {
     }
   },
   listOpsConversions: () => ({}),
+  listOpsCustomers: () => ({}),
+  searchOpsCustomers: () => ({ body: { search: 'nobody.at.all@example.org' } }),
+  // What they answer about a customer who exists is in
+  // ops/v1/customers/customers.integration.test.ts
+  getOpsCustomer: () => ({
+    params: { customerId: crypto.randomUUID() },
+    alsoAccept: [404],
+  }),
   getOpsConversion: () => ({
     params: { conversionId: crypto.randomUUID() },
     alsoAccept: [404],
@@ -1407,6 +1421,7 @@ describe('GET /api/v1/me', () => {
         'ops:console:access',
         'ops:users:read',
         'ops:roles:assign',
+        'ops:customers:read',
         'ops:kyc:read',
         'ops:kyc:decide',
         'ops:kyb:read',

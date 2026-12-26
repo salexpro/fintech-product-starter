@@ -18,6 +18,7 @@ to change the other.
 | `ops:console:access`      | No       | Yes      | Yes   | Yes     | The console is for staff only                                      |
 | `ops:users:read`          | No       | Yes      | Yes   | Yes     | Staff need to know who holds which role                            |
 | `ops:roles:assign`        | No       | No       | Yes   | No      | A role change can grant every other permission                     |
+| `ops:customers:read`      | No       | Yes      | Yes   | Yes     | Somebody who calls has to be found, with everything about them     |
 | `ops:kyc:read`            | No       | Yes      | Yes   | Yes     | Identity reviews are a queue that reviewers work                   |
 | `ops:kyc:decide`          | No       | Yes      | Yes   | No      | Deciding an identity check is a reviewer's daily work              |
 | `ops:kyb:read`            | No       | Yes      | Yes   | Yes     | Business reviews are a queue that reviewers work                   |
@@ -133,6 +134,9 @@ one with a step-up scope asks for a fresh code first
 | `GET /api/ops/v1/conversions`                                 | `listOpsConversions`       | `ops:orders:read`         | None                      |
 | `GET /api/ops/v1/conversions/{conversionId}`                  | `getOpsConversion`         | `ops:orders:read`         | None                      |
 | `POST /api/ops/v1/conversions/{conversionId}/poll-again`      | `pollConversionAgain`      | `ops:orders:resolve`      | None                      |
+| `GET /api/ops/v1/customers`                                   | `listOpsCustomers`         | `ops:customers:read`      | None                      |
+| `POST /api/ops/v1/customers/search`                           | `searchOpsCustomers`       | `ops:customers:read`      | None                      |
+| `GET /api/ops/v1/customers/{customerId}`                      | `getOpsCustomer`           | `ops:customers:read`      | None                      |
 | `GET /api/ops/v1/alerts`                                      | `listAlerts`               | `ops:alerts:read`         | None                      |
 | `GET /api/ops/v1/alerts/watch`                                | `getAlertWatch`            | `ops:alerts:read`         | None                      |
 | `POST /api/ops/v1/alerts/{alertId}/take`                      | `takeAlert`                | `ops:alerts:take`         | None                      |

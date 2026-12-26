@@ -18,7 +18,7 @@ import {
   type PasskeyChallengePurpose,
 } from '../../../domain/passkeys/passkey'
 import type { StepUpScope } from '../../../domain/step-up/policy'
-import { oneOf, timestamptz } from './columns'
+import { nameWords, oneOf, timestamptz } from './columns'
 
 // The tables Better Auth reads and writes, under an auth_ prefix so they
 // stay apart from the product's own. The adapter addresses a column by
@@ -31,17 +31,24 @@ import { oneOf, timestamptz } from './columns'
 // provider replaceable. A test compares this file with the fields the
 // installed Better Auth version expects.
 
-export const authUser = pgTable('auth_user', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  email: text('email').notNull().unique(),
-  emailVerified: boolean('email_verified').notNull().default(false),
-  image: text('image'),
-  /** Set by the two-factor plugin once an authenticator is confirmed. */
-  twoFactorEnabled: boolean('two_factor_enabled').notNull().default(false),
-  createdAt: timestamptz('created_at').notNull().defaultNow(),
-  updatedAt: timestamptz('updated_at').notNull().defaultNow(),
-})
+export const authUser = pgTable(
+  'auth_user',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    email: text('email').notNull().unique(),
+    emailVerified: boolean('email_verified').notNull().default(false),
+    image: text('image'),
+    /** Set by the two-factor plugin once an authenticator is confirmed. */
+    twoFactorEnabled: boolean('two_factor_enabled').notNull().default(false),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (table) => [
+    // Staff find a person by the start of any part of the name
+    index('auth_user_name_search_idx').using('gin', nameWords(table.name)),
+  ]
+)
 
 export const authSession = pgTable(
   'auth_session',

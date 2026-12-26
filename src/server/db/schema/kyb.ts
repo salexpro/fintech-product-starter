@@ -43,7 +43,7 @@ import {
   type ResidenceCountry,
 } from '../../../domain/onboarding/answers'
 import { REASON_CODE_SQL_PATTERN } from '../../../domain/shared/reason-code'
-import { oneOf, rowVersion, timestamptz } from './columns'
+import { nameWords, oneOf, rowVersion, timestamptz } from './columns'
 import { customers } from './customers'
 
 const orNull = (column: AnyPgColumn, rule: SQL) =>
@@ -209,6 +209,11 @@ export const kybSendings = pgTable(
         table.thresholdBps,
         sql`${table.thresholdBps} between 1 and ${sql.raw(String(MAX_OWNER_THRESHOLD_BPS))}`
       )
+    ),
+    // Staff find a business by the start of any part of its name
+    index('kyb_sendings_name_search_idx').using(
+      'gin',
+      nameWords(table.legalName)
     ),
   ]
 )

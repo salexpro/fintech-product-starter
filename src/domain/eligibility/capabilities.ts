@@ -145,3 +145,13 @@ export const INELIGIBLE_REASON_COPY: Record<IneligibleReason, string> = {
   SECOND_FACTOR_REQUIRED:
     'Set up an authenticator app first. Sending money out needs a code from it.',
 }
+
+/** The same reasons in a few words about the customer, for staff. */
+export const INELIGIBLE_REASON_STAFF_COPY: Record<IneligibleReason, string> = {
+  CUSTOMER_REQUIRED: 'The customer role was taken away',
+  ACCOUNT_CLOSED: 'The account is closed',
+  ACCOUNT_RESTRICTED: 'The account is frozen',
+  IDENTITY_NOT_VERIFIED: 'Not verified yet',
+  IDENTITY_DECLINED: 'Declined, and no new application is taken',
+  SECOND_FACTOR_REQUIRED: 'No authenticator app is set up',
+}

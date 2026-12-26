@@ -188,10 +188,12 @@ export const DEMO_JOURNEY_GATED = [
 
 /** Whether a route changes something, as the write budget counts it. */
 export function countsAsDemoWrite(
-  contract: Pick<RouteContract, 'method' | 'auth'>
+  contract: Pick<RouteContract, 'method' | 'auth' | 'readsOnly'>
 ): boolean {
   // A scheduler is not a visitor: the tick and the reset are never held back
-  return contract.method !== 'GET' && contract.auth !== 'cron'
+  return (
+    contract.method !== 'GET' && contract.auth !== 'cron' && !contract.readsOnly
+  )
 }
 
 /**

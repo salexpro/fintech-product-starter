@@ -16,6 +16,8 @@ export const PERMISSIONS = [
   'ops:users:read',
   /** Change the roles a user holds. */
   'ops:roles:assign',
+  /** Find a customer, and see their page: who they are and what they have. */
+  'ops:customers:read',
   /** See identity applications and the queue that waits for a reviewer. */
   'ops:kyc:read',
   /** Approve or reject an identity application that is in review. */
@@ -109,6 +111,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   ops_reviewer: [
     'ops:console:access',
     'ops:users:read',
+    'ops:customers:read',
     'ops:kyc:read',
     'ops:kyc:decide',
     'ops:kyb:read',
@@ -132,6 +135,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:console:access',
     'ops:users:read',
     'ops:roles:assign',
+    'ops:customers:read',
     'ops:kyc:read',
     'ops:kyc:decide',
     'ops:kyb:read',
@@ -162,6 +166,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   auditor: [
     'ops:console:access',
     'ops:users:read',
+    'ops:customers:read',
     'ops:kyc:read',
     'ops:kyb:read',
     'ops:holds:read',

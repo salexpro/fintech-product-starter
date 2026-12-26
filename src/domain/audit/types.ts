@@ -81,6 +81,7 @@ export const AUDIT_ACTIONS = [
   'customers.customer.level_changed',
   'customers.customer.status_changed',
   'customers.customer.verified',
+  'customers.customer.viewed',
   'integrations.api_key.created',
   'integrations.api_key.revoked',
   'integrations.api_key.rotated',

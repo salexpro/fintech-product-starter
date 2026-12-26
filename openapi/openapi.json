@@ -10427,6 +10427,420 @@
         }
       }
     },
+    "/api/ops/v1/customers": {
+      "get": {
+        "operationId": "listOpsCustomers",
+        "summary": "Every customer, the newest first",
+        "description": "A page of customers and the cursor of the next one. Your own customer record is never listed. To find one, use searchOpsCustomers.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:customers:read",
+        "x-rate-limit": {
+          "limit": 60,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "description": "Only customers with this status.",
+              "$ref": "#/components/schemas/CustomerStatus"
+            },
+            "description": "Only customers with this status."
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The `nextCursor` of the page before.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "The `nextCursor` of the page before."
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "Customers per page, 25 by default.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "description": "Customers per page, 25 by default."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of customers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "customers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OpsCustomerSummary"
+                      }
+                    },
+                    "nextCursor": {
+                      "description": "Null on the last page.",
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["customers", "nextCursor"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/v1/customers/search": {
+      "post": {
+        "operationId": "searchOpsCustomers",
+        "summary": "Find a customer",
+        "description": "The customer with this id or this whole email address, or those with a part of the name that starts with each word typed, by name. Your own customer record is never found. It changes nothing: it is a POST so that a name or an email address is in the body, and not in a URL, which servers and browsers keep.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:customers:read",
+        "x-rate-limit": {
+          "limit": 60,
+          "windowSeconds": 60
+        },
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "search": {
+                    "type": "string",
+                    "maxLength": 254,
+                    "description": "A whole email address, the start of a name, or a customer id."
+                  },
+                  "status": {
+                    "description": "Only customers with this status.",
+                    "$ref": "#/components/schemas/CustomerStatus"
+                  },
+                  "limit": {
+                    "description": "The most to send, 25 by default.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  }
+                },
+                "required": ["search"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The customers that match, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "customers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OpsCustomerSummary"
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean",
+                      "description": "True when more match than were sent. More letters of the name find fewer."
+                    }
+                  },
+                  "required": ["customers", "truncated"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ops/v1/customers/{customerId}": {
+      "get": {
+        "operationId": "getOpsCustomer",
+        "summary": "One customer as a whole",
+        "description": "Who they are, what they have, what they may do, and the story of the status. Read at one moment, except for the prices and, with the ledger in TigerBeetle, the balances. Each part that has a screen of its own needs the permission of that screen, and is null without it. Opening it writes an audit row, once an hour for each member of staff.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:customers:read",
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customerId",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The id of the customer."
+            },
+            "required": true,
+            "description": "The id of the customer."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The customer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsCustomer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: There is no customer with this id, or it is your own account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ops/v1/reconciliation/statements": {
       "get": {
         "operationId": "listReconStatements",
@@ -18365,6 +18779,11 @@
         "enum": ["ISSUER_STILL_WORKING", "ISSUER_OUTAGE_OVER", "CAUSE_FIXED"],
         "description": "Why a person has polling take a conversion up again, from a fixed list."
       },
+      "CustomerStatus": {
+        "type": "string",
+        "enum": ["active", "restricted", "closed"],
+        "description": "`active`, `restricted` for a frozen account, or `closed`. A frozen account can be looked at and moves no money."
+      },
       "ReconBreakState": {
         "type": "string",
         "enum": ["open", "cleared", "resolved"],
@@ -18685,6 +19104,7 @@
           "ops:console:access",
           "ops:users:read",
           "ops:roles:assign",
+          "ops:customers:read",
           "ops:kyc:read",
           "ops:kyc:decide",
           "ops:kyb:read",
@@ -25328,6 +25748,477 @@
         ],
         "description": "Whether the caller may take one action on the conversion now, and if not, why. The server asks the same rules when the action is sent.",
         "type": "object"
+      },
+      "OpsCustomerSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["person", "business"]
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerStatus"
+          },
+          "name": {
+            "description": "The approved legal name of a business, or the name a person signs in with. Null when there is none.",
+            "type": ["string", "null"]
+          },
+          "email": {
+            "description": "The address the person signs in with.",
+            "type": ["string", "null"]
+          },
+          "verifiedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the identity checks passed. Null until they do."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "name",
+          "email",
+          "verifiedAt",
+          "createdAt"
+        ],
+        "additionalProperties": false,
+        "description": "A customer, as the list of the ops console shows them."
+      },
+      "OpsCustomer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["person", "business"]
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerStatus"
+          },
+          "name": {
+            "description": "The approved legal name of a business, or the name a person signs in with. Null when there is none.",
+            "type": ["string", "null"]
+          },
+          "email": {
+            "description": "The address the person signs in with.",
+            "type": ["string", "null"]
+          },
+          "verifiedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the identity checks passed. Null until they do."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "user": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": ["string", "null"]
+              },
+              "secondFactor": {
+                "type": "boolean",
+                "description": "Whether an authenticator app is set up."
+              }
+            },
+            "required": ["id", "name", "secondFactor"],
+            "additionalProperties": false,
+            "description": "The person who signs in. For a business this is not what the customer is called."
+          },
+          "capabilities": {
+            "type": "object",
+            "properties": {
+              "deposit": {
+                "$ref": "#/components/schemas/OpsCustomerCapability"
+              },
+              "withdraw": {
+                "$ref": "#/components/schemas/OpsCustomerCapability"
+              },
+              "trade": {
+                "$ref": "#/components/schemas/OpsCustomerCapability"
+              },
+              "convert": {
+                "$ref": "#/components/schemas/OpsCustomerCapability"
+              }
+            },
+            "required": ["deposit", "withdraw", "trade", "convert"],
+            "additionalProperties": false,
+            "description": "What the customer may do now, by the rules their own app asks."
+          },
+          "money": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "asOf": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "total": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/Amount"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "What it is all worth in dollars. A deposit that has not arrived is not in it. Null while there is no price for a share they hold."
+                  },
+                  "positions": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/OpsPosition"
+                    }
+                  }
+                },
+                "required": ["asOf", "total", "positions"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the customer has, by asset, from the ledger. Null while the ledger does not answer: the rest of the page does not need it."
+          },
+          "application": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": ["kyc", "kyb"]
+                  },
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "state": {
+                    "type": "string"
+                  }
+                },
+                "required": ["type", "id", "state"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their latest identity application, or business application. Null when there is none, or without the permission to open it."
+          },
+          "latest": {
+            "type": "object",
+            "properties": {
+              "transfers": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/OpsTransferSummary"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "orders": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/OpsOrderSummary"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "conversions": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/OpsConversionSummary"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["transfers", "orders", "conversions"],
+            "additionalProperties": false,
+            "description": "The latest ten of each, whatever became of them. Null without the permission of its own list."
+          },
+          "holds": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/HoldSummary"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The open screening holds, oldest first. Null without `ops:holds:read`."
+          },
+          "addresses": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "address": {
+                      "type": "string",
+                      "description": "Masked: enough to recognise it, never all of it."
+                    },
+                    "heldBy": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["provider", "self_hosted"]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "providerName": {
+                      "type": ["string", "null"]
+                    },
+                    "usable": {
+                      "type": "boolean"
+                    },
+                    "usableAfter": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "addedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "address",
+                    "heldBy",
+                    "providerName",
+                    "usable",
+                    "usableAfter",
+                    "addedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The addresses they can send to, the newest first. Null without `ops:transfers:read`."
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntry"
+            },
+            "description": "The story of the status, oldest first, each step with why and by whom."
+          },
+          "auditTrail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditTrail"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The audit rows about the customer, oldest first. Null without `ops:audit:read`."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "name",
+          "email",
+          "verifiedAt",
+          "createdAt",
+          "user",
+          "capabilities",
+          "money",
+          "application",
+          "latest",
+          "holds",
+          "addresses",
+          "timeline",
+          "auditTrail"
+        ],
+        "additionalProperties": false,
+        "description": "One customer as a whole, with what staff may do about them."
+      },
+      "OpsCustomerCapability": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": ["allowed"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean",
+                "const": false
+              },
+              "reason": {
+                "$ref": "#/components/schemas/IneligibleReason"
+              },
+              "label": {
+                "type": "string",
+                "description": "The reason in words for staff."
+              }
+            },
+            "required": ["allowed", "reason", "label"],
+            "additionalProperties": false
+          }
+        ],
+        "type": "object"
+      },
+      "OpsPosition": {
+        "type": "object",
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/Asset"
+          },
+          "quantity": {
+            "description": "What counts toward the total: `available`, `locked` and `due` together.",
+            "$ref": "#/components/schemas/Amount"
+          },
+          "available": {
+            "description": "Free to use now.",
+            "$ref": "#/components/schemas/Amount"
+          },
+          "locked": {
+            "description": "Set aside for a request in flight, such as a withdrawal or an open order. Theirs until it leaves.",
+            "$ref": "#/components/schemas/Amount"
+          },
+          "due": {
+            "description": "Being delivered, such as stablecoin that is not confirmed on chain. What was paid for it has left already.",
+            "$ref": "#/components/schemas/Amount"
+          },
+          "pending": {
+            "description": "A deposit that has not arrived. It is in neither `quantity` nor `value`: the bank may still send it back.",
+            "$ref": "#/components/schemas/Amount"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Amount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What one share costs now, in dollars. Null for dollars and the stablecoin, and while there is no price."
+          },
+          "priceDayAgo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Amount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What one share cost where the chart of a day begins, so the two give the same change."
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Amount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What `quantity` is worth in dollars, rounded down to the cent. Null while there is no price for it."
+          }
+        },
+        "required": [
+          "asset",
+          "quantity",
+          "available",
+          "locked",
+          "due",
+          "pending",
+          "price",
+          "priceDayAgo",
+          "value"
+        ],
+        "additionalProperties": false
       },
       "ReconImport": {
         "type": "object",

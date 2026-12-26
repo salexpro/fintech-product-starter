@@ -104,6 +104,7 @@ describe('reading roles', () => {
         'ops:console:access',
         'ops:users:read',
         'ops:roles:assign',
+        'ops:customers:read',
         'ops:kyc:read',
         'ops:kyc:decide',
         'ops:kyb:read',

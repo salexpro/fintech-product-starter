@@ -13,7 +13,7 @@ import {
 /** Dollars that can be below zero, such as what the prices did. */
 const signedDollarsSchema = z.string().regex(/^-?(0|[1-9]\d*)\.\d{2}$/)
 
-const positionSchema = z
+export const positionSchema = z
   .object({
     asset: assetSchema,
     quantity: decimalAmountSchema.meta({

@@ -72,6 +72,11 @@ import {
   listAlertsContract,
   takeAlertContract,
 } from './ops-alerts'
+import {
+  getOpsCustomerContract,
+  listOpsCustomersContract,
+  searchOpsCustomersContract,
+} from './ops-customers'
 import { getOpsMoneyContract, getOpsOverviewContract } from './ops-overview'
 import {
   getOpsTransferContract,
@@ -182,6 +187,7 @@ export * from './onboarding'
 export * from './ops'
 export * from './ops-alerts'
 export * from './ops-approvals'
+export * from './ops-customers'
 export * from './ops-integrations'
 export * from './ops-transfers'
 export * from './ops-travel-rule'
@@ -276,6 +282,9 @@ export const contracts: readonly RouteContract[] = [
   listOpsConversionsContract,
   getOpsConversionContract,
   pollConversionAgainContract,
+  listOpsCustomersContract,
+  searchOpsCustomersContract,
+  getOpsCustomerContract,
   listReconStatementsContract,
   getReconStatementContract,
   listReconBreaksContract,

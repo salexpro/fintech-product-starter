@@ -323,6 +323,10 @@ known and not closed. To report a problem, see
   is off, every request it lets through writes an audit row at
   `critical`, the server says so at boot and the console shows a banner.
   [The kill switch](step-up.md#the-kill-switch)
+- **Nobody can say who looked at a customer.** The page with everything
+  about one customer writes an audit row when it is opened, once an hour
+  for each member of staff. The pages of single records, such as a
+  transfer, write none.
 - **The log is edited afterwards.** The audit log refuses `UPDATE` and
   `DELETE`, and a grant row records how and when a code was checked.
   Work done by a schedule is written with the actor `system`.

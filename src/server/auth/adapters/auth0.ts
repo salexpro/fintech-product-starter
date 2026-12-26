@@ -109,6 +109,8 @@ export function createAuth0Adapter(): AuthAdapter {
       find: async () => notWired('users.find')(),
       findMany: async () => notWired('users.findMany')(),
       list: async () => notWired('users.list')(),
+      // Wire: the Management API, GET /api/v2/users with a query
+      search: async () => notWired('users.search')(),
     },
   }
 }

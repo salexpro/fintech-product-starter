@@ -106,6 +106,7 @@ const ACTION_WORDS = {
   'customers.customer.level_changed': 'Limits of a customer changed',
   'customers.customer.status_changed': 'Customer status changed',
   'customers.customer.verified': 'Customer verified',
+  'customers.customer.viewed': 'Customer page opened',
   'integrations.api_key.created': 'Partner API key made',
   'integrations.api_key.revoked': 'Partner API key revoked',
   'integrations.api_key.rotated': 'Partner API key rotated',

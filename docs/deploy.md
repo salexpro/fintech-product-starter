@@ -277,6 +277,8 @@ migrations say `IF NOT EXISTS`, find it and go on.
 - Two cannot be built before, since the same migration adds the column they
   are on: `conversions_confirmed_idx` in 0062 and `customers_id_kind_unique`
   in 0056.
+- `0067_customer_times` writes to every customer who came before it, in one
+  transaction.
 
 **Every migration has to work with the code before it and the code
 after it.** The new schema is in place while the previous deployment

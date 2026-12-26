@@ -1,4 +1,4 @@
-import { check, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core'
+import { check, index, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core'
 
 import {
   CUSTOMER_KINDS,
@@ -38,6 +38,10 @@ export const customers = pgTable(
      * then the customer cannot move money.
      */
     verifiedAt: timestamptz('verified_at'),
+    /**
+     * Written by the code that opens the record, from the app's clock and
+     * so to the millisecond: the list of the ops console pages by it.
+     */
     createdAt: timestamptz('created_at').notNull().defaultNow(),
     /**
      * Set by Drizzle on every update made through the query builder, so
@@ -54,5 +58,7 @@ export const customers = pgTable(
     check('customers_kind_check', oneOf(table.kind, CUSTOMER_KINDS)),
     // What the applications' foreign keys point at
     unique('customers_id_kind_unique').on(table.id, table.kind),
+    // The ops console's list, the newest first
+    index('customers_created_idx').on(table.createdAt.desc(), table.id.desc()),
   ]
 )

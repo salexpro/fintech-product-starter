@@ -15,7 +15,10 @@ const pointView = ({ at, total }: TotalPoint) => ({
   total: dollars(total),
 })
 
-function positionView(position: PricedPosition) {
+/** What is held of one asset, and what it is worth. */
+export type Holding = Omit<PricedPosition, 'cost'>
+
+function holdingView(position: Holding) {
   const { code, name, kind, scale } = getAsset(position.asset)
   const amount = (units: bigint) => formatDecimal(units, scale)
   const price = (units: bigint) => formatDecimal(units, PRICE_SCALE)
@@ -29,10 +32,27 @@ function positionView(position: PricedPosition) {
     price: orNull(position.price, price),
     priceDayAgo: orNull(position.priceDayAgo, price),
     value: orNull(position.value, dollars),
-    cost: orNull(position.cost && position.cost.total, dollars),
-    averagePrice: orNull(position.cost && position.cost.averagePrice, price),
   }
 }
+
+const positionView = (position: PricedPosition) => ({
+  ...holdingView(position),
+  cost: orNull(position.cost && position.cost.total, dollars),
+  averagePrice: orNull(position.cost && position.cost.averagePrice, (units) =>
+    formatDecimal(units, PRICE_SCALE)
+  ),
+})
+
+/** What somebody has, as staff see it. What it has cost is not worked out. */
+export const holdingsView = (input: {
+  asOf: Date
+  total: bigint | null
+  positions: readonly Holding[]
+}) => ({
+  asOf: input.asOf.toISOString(),
+  total: orNull(input.total, dollars),
+  positions: input.positions.map(holdingView),
+})
 
 /** A portfolio as the API sends it: bigints as decimal strings. */
 export function portfolioView(portfolio: Portfolio) {

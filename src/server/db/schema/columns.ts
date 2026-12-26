@@ -45,3 +45,24 @@ export function oneOf(column: AnyPgColumn, values: readonly string[]): SQL {
   const list = values.map((value) => `'${value.replace(/'/g, "''")}'`)
   return sql`${column} in (${sql.raw(list.join(', '))})`
 }
+
+/**
+ * The signs of ASCII but for the comma and the semicolon. Those two part words
+ * by themselves, and drizzle-kit cannot read an index with a semicolon in it.
+ */
+const SIGNS = `!"#$%&'()*+-./:<=>?@[\\]^_\`{|}~`
+
+/**
+ * The words of a name, for a search in it (src/server/db/name-search.ts) and
+ * for the index that answers one.
+ *
+ * Postgres's text search reads "B.V.", "A/S" and "Tulip.com" as one word each,
+ * as it reads a path or an address on the web, and leaves "<and>" out as a tag
+ * of HTML. With spaces for the signs a word is what stands between them, as in
+ * what somebody types (src/domain/customers/search.ts).
+ */
+export const nameWords = (name: AnyPgColumn): SQL => {
+  const signs = SIGNS.replace("'", "''")
+  const spaces = ' '.repeat(SIGNS.length)
+  return sql`to_tsvector('simple', translate(${name}, ${sql.raw(`'${signs}'`)}, ${sql.raw(`'${spaces}'`)}))`
+}

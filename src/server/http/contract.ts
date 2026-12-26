@@ -103,6 +103,11 @@ export interface RouteContract<
   /** Whether the route takes an Idempotency-Key and runs its work once. */
   idempotent: boolean
   /**
+   * True for a POST that changes nothing. It is one only because what it
+   * takes has no place in a URL, such as the name somebody looks for.
+   */
+  readsOnly?: true
+  /**
    * The kind of record the route creates, such as `transfer`, when that
    * record can later fail or be cancelled. Null for a route whose result
    * cannot go bad afterwards.
@@ -153,6 +158,12 @@ export function defineContract<
     contract,
     /^[a-z][A-Za-z0-9]*$/.test(contract.operationId),
     'operationId must be camelCase'
+  )
+  check(
+    contract,
+    !contract.readsOnly ||
+      (method === 'POST' && !contract.idempotent && contract.stepUp === null),
+    'readsOnly is for a POST with no key and no step-up'
   )
   check(
     contract,

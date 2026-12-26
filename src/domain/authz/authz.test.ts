@@ -72,6 +72,12 @@ describe('the permission matrix', () => {
       ops_admin: true,
       auditor: false,
     },
+    'ops:customers:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
     'ops:kyc:read': {
       customer: false,
       ops_reviewer: true,
@@ -312,6 +318,7 @@ describe('the permission matrix', () => {
     expect(permissionsFor(['customer', 'auditor'])).toEqual([
       'ops:console:access',
       'ops:users:read',
+      'ops:customers:read',
       'ops:kyc:read',
       'ops:kyb:read',
       'ops:holds:read',
