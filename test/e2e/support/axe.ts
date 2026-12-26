@@ -30,9 +30,23 @@ export async function expectNoViolations(page: Page, what: string) {
           animation.effect?.getComputedTiming().endTime === Infinity
       )
   )
+  // The tabs at the bottom of a phone cover half of whatever is there, and
+  // axe takes what it can see of a button for its size. In a window as high
+  // as the page they cover nothing. After it the page is where it was.
+  const size = page.viewportSize()!
+  const [height, top] = await page.evaluate(() => [
+    document.documentElement.scrollHeight,
+    window.scrollY,
+  ])
+  await page.setViewportSize({ ...size, height: Math.max(size.height, height) })
   const { violations, passes } = await new AxeBuilder({ page })
     .withTags(AXE_RULES)
     .analyze()
+  await page.setViewportSize(size)
+  await page.evaluate(
+    (y) => window.scrollTo({ top: y, behavior: 'instant' }),
+    top
+  )
   // The rules ran on the page, and not on an empty document
   expect(passes.length).toBeGreaterThan(0)
   // One line per problem and element, so a failure reads on its own
@@ -42,8 +56,7 @@ export async function expectNoViolations(page: Page, what: string) {
         `${violation.id} (${violation.impact}): ${violation.help} at ${node.target.join(' ')}`
     )
   )
-  const width = page.viewportSize()?.width
-  expect.soft(found, `axe on ${what} at ${width} px`).toEqual([])
+  expect.soft(found, `axe on ${what} at ${size.width} px`).toEqual([])
 }
 
 /** The checks on what the page shows now, at each width in turn. */

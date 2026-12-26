@@ -2,14 +2,15 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 
 import { Avatar, Badge, cn } from '@acme/ui'
-import { DemoAuthenticator } from '~components/demo/DemoAuthenticator'
 import AcmeMark from '~icons/acme-mark.svg'
 import { DEMO_PATH } from '~lib/auth/paths'
 import { siteConfig } from '~lib/site'
 import { demoMode } from '~server/demo/mode'
 
-import { ShellNav, type ShellLink } from './ShellNav'
+import type { ShellLink } from './shell-link'
+import { ShellNav } from './ShellNav'
 import { SignOutButton } from './SignOutButton'
+import { TabBar, type ShellTab } from './TabBar'
 
 export interface ShellProps {
   /** Where the brand links to: the start of this area. */
@@ -17,6 +18,12 @@ export interface ShellProps {
   /** A word next to the brand that says which area this is. */
   area?: string
   links: readonly ShellLink[]
+  /**
+   * The places of this area as tabs at the bottom of a phone. The links
+   * and the sign-out button are then only in the bar of a wide screen,
+   * so give the last tab the rest (see /app/more).
+   */
+  tabs?: readonly ShellTab[]
   user: { name: string; email: string }
   /**
    * A navigation of the area's own, such as the console's screens. It
@@ -28,15 +35,15 @@ export interface ShellProps {
 }
 
 /**
- * The frame around the signed-in areas: a bar with the brand, the
- * area's links and the person, and the page under it. In demo mode a
- * demo person with an authenticator app also finds its code at the
- * bottom (DemoAuthenticator).
+ * The frame around the signed-in areas: a bar with the brand, the area's
+ * links and the person, and the page under it. An area with `tabs` has
+ * them at the bottom of a phone instead of its links at the top.
  */
 export function Shell({
   home,
   area,
   links,
+  tabs,
   user,
   sidebar,
   children,
@@ -44,11 +51,12 @@ export function Shell({
   return (
     <div className="flex min-h-frame flex-col">
       <header className="border-b border-border bg-surface">
-        {/* On a phone the links move to a row of their own */}
+        {/* Without tabs, the links move to a row of their own on a phone */}
         <div
           className={cn(
-            'mx-auto flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 sm:gap-x-6 sm:px-6',
-            sidebar ? 'max-w-7xl' : 'max-w-5xl'
+            'mx-auto flex min-h-14 items-center gap-x-4 gap-y-1 px-4 py-2 sm:gap-x-6 sm:px-6',
+            sidebar ? 'max-w-7xl' : 'max-w-5xl',
+            !tabs && 'flex-wrap'
           )}
         >
           <Link
@@ -64,11 +72,25 @@ export function Shell({
             {siteConfig.brand}
             {area && <Badge tone="accent">{area}</Badge>}
           </Link>
-          <div className="order-last w-full sm:order-none sm:w-auto">
-            <ShellNav links={links} />
-          </div>
-          <div className="ml-auto flex items-center gap-2">
-            <span className="hidden items-center gap-2 text-body-sm text-fg-muted md:flex">
+          {tabs ? (
+            <ShellNav links={links} className="max-md:hidden" />
+          ) : (
+            <div className="order-last w-full sm:order-none sm:w-auto">
+              <ShellNav links={links} />
+            </div>
+          )}
+          <div
+            className={cn(
+              'ml-auto flex items-center gap-2',
+              tabs && 'max-md:hidden'
+            )}
+          >
+            <span
+              className={cn(
+                'hidden items-center gap-2 text-body-sm text-fg-muted',
+                tabs ? 'lg:flex' : 'md:flex'
+              )}
+            >
               <Avatar name={user.name} size="sm" aria-hidden />
               <span className="max-w-40 truncate" title={user.email}>
                 {user.name}
@@ -88,12 +110,12 @@ export function Shell({
       ) : (
         <main
           id="main"
-          className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6"
+          className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 sm:py-8"
         >
           {children}
         </main>
       )}
-      <DemoAuthenticator />
+      {tabs && <TabBar tabs={tabs} />}
     </div>
   )
 }

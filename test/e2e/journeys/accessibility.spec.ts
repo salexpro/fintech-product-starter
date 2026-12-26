@@ -67,6 +67,7 @@ const CUSTOMER_PAGES = [
   '/app/trade/ACME',
   '/app/orders',
   '/app/convert',
+  '/app/more',
   '/app/settings/security',
 ]
 
@@ -101,8 +102,13 @@ for (const { name, viewport } of WIDTHS) {
       const jordan = await signedIn('jordan')
       const transferId = await requestDeposit(jordan, '20.00')
       await check(jordan, [...CUSTOMER_PAGES, `/app/transfers/${transferId}`])
-      // Onboarding as a customer who has not started it
-      await check(await signedIn('sam'), ['/app/onboarding'])
+      // As a customer who has nothing yet, and has not started onboarding
+      await check(await signedIn('sam'), [
+        '/app',
+        '/app/deposit',
+        '/app/trade/ACME',
+        '/app/onboarding',
+      ])
     })
 
     test('the ops console', async ({ signedIn }) => {

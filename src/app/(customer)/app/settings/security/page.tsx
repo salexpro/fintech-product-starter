@@ -1,13 +1,7 @@
 import { ShieldAlert, ShieldCheck } from 'lucide-react'
 
-import {
-  Badge,
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  Typography,
-} from '@acme/ui'
+import { Badge, Card, CardDescription, CardHeader, CardTitle } from '@acme/ui'
+import { PageHeader } from '~components/app/PageHeader'
 import { DemoAuthenticatorSetup } from '~components/demo/DemoAuthenticatorSetup'
 import { AuthenticatorSetupFlow } from '~components/settings/AuthenticatorSetup'
 import { OtherSessions } from '~components/settings/OtherSessions'
@@ -34,14 +28,12 @@ export default async function SecurityPage() {
   const enrolled = access.session.user.twoFactorEnabled
 
   return (
-    <div className="flex max-w-2xl flex-col gap-8">
-      <div className="flex flex-col gap-2">
-        <Typography variant="h2" as="h1">
-          Security
-        </Typography>
-        <Typography tone="muted">
-          How you prove it is you, and where you are signed in.
-        </Typography>
+    <div className="flex max-w-2xl flex-col gap-4 sm:gap-6">
+      <div className="max-sm:mb-2">
+        <PageHeader
+          title="Security"
+          description="How you prove it is you, and where you are signed in."
+        />
       </div>
 
       <Card>

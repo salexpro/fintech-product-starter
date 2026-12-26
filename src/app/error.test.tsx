@@ -1,0 +1,26 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+
+import RootError from './error'
+
+describe('a page that could not be made', () => {
+  it('says so as the heading of the page, with the reference of the log', () => {
+    const error = Object.assign(new Error('secret'), { digest: '255260188' })
+    render(<RootError error={error} retry={() => {}} />)
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Something went wrong' })
+    ).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'quote this reference: 255260188'
+    )
+    expect(document.body).not.toHaveTextContent('secret')
+  })
+
+  it('asks the server for the page again on request', async () => {
+    const retry = vi.fn()
+    render(<RootError error={new Error('x')} retry={retry} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(retry).toHaveBeenCalledTimes(1)
+  })
+})

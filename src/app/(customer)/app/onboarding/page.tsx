@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 
-import { Typography } from '@acme/ui'
+import { PageHeader } from '~components/app/PageHeader'
 import { ApplyingFor } from '~components/onboarding/ApplyingFor'
 import { OnboardingFlow } from '~components/onboarding/OnboardingFlow'
 import { NoCustomerAccount } from '~components/transfers/TransferPageParts'
@@ -28,16 +28,11 @@ export default async function OnboardingPage() {
   const flow = view && <OnboardingFlow name={user.name} initial={view} />
 
   return (
-    <div className="flex max-w-2xl flex-col gap-8">
-      <div className="flex flex-col gap-2">
-        <Typography variant="h2" as="h1">
-          Verify your identity
-        </Typography>
-        <Typography tone="muted">
-          Money can move once we know who you are. It takes a few questions and
-          a short check.
-        </Typography>
-      </div>
+    <div className="flex max-w-2xl flex-col gap-6">
+      <PageHeader
+        title="Verify your identity"
+        description="Money can move once we know who you are. It takes a few questions and a short check."
+      />
 
       {view ? (
         view.status === 'not_started' ? (

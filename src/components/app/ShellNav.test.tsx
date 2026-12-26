@@ -10,7 +10,7 @@ describe('ShellNav', () => {
     render(
       <ShellNav
         links={[
-          { href: '/app', label: 'Overview', exact: true },
+          { href: '/app', label: 'Home', exact: true },
           { href: '/app/orders', label: 'Orders' },
         ]}
       />
@@ -18,7 +18,7 @@ describe('ShellNav', () => {
     const nav = screen.getByRole('navigation', { name: 'Main' })
     expect(nav).toHaveClass('flex-wrap')
     expect(nav.className).not.toMatch(/overflow-x/)
-    expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute(
       'aria-current',
       'page'
     )

@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation'
 
-import { Card, Typography } from '@acme/ui'
+import { Card } from '@acme/ui'
+import { PageHeader } from '~components/app/PageHeader'
 import { SandboxCheck } from '~components/onboarding/SandboxCheck'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
@@ -34,15 +35,11 @@ export default async function SandboxCheckPage({
   if (!check || check.customerId !== customer.id) notFound()
 
   return (
-    <div className="flex max-w-2xl flex-col gap-8">
-      <div className="flex flex-col gap-2">
-        <Typography variant="h2" as="h1">
-          Identity check
-        </Typography>
-        <Typography tone="muted">
-          A real provider would ask for a photo of a document and a selfie here.
-        </Typography>
-      </div>
+    <div className="flex max-w-2xl flex-col gap-6">
+      <PageHeader
+        title="Identity check"
+        description="A real provider would ask for a photo of a document and a selfie here."
+      />
       <Card>
         <SandboxCheck
           reference={check.reference}

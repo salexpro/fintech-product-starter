@@ -5,30 +5,32 @@ import { usePathname } from 'next/navigation'
 
 import { cn } from '@acme/ui'
 
-export interface ShellLink {
-  href: string
-  label: string
-  /** Mark it for this path only, not for the pages under it. */
-  exact?: boolean
-}
+import { isCurrentLink, type ShellLink } from './shell-link'
 
 /** The links of a shell, with the current page marked. */
-export function ShellNav({ links }: { links: readonly ShellLink[] }) {
+export function ShellNav({
+  links,
+  className,
+}: {
+  links: readonly ShellLink[]
+  className?: string
+}) {
   const pathname = usePathname()
 
   return (
     <nav
       aria-label="Main"
-      className="-mx-1 flex flex-wrap items-center gap-1 px-1 py-0.5"
+      className={cn(
+        '-mx-1 flex flex-wrap items-center gap-1 px-1 py-0.5',
+        className
+      )}
     >
-      {links.map(({ href, label, exact }) => {
-        const current = exact
-          ? pathname === href
-          : pathname === href || pathname.startsWith(`${href}/`)
+      {links.map((link) => {
+        const current = isCurrentLink(pathname, link)
         return (
           <Link
-            key={href}
-            href={href}
+            key={link.href}
+            href={link.href}
             aria-current={current ? 'page' : undefined}
             className={cn(
               'rounded-control px-3 py-1.5 text-body-sm font-medium whitespace-nowrap outline-none',
@@ -39,7 +41,7 @@ export function ShellNav({ links }: { links: readonly ShellLink[] }) {
                 : 'text-fg-muted hover:bg-surface-hover hover:text-fg'
             )}
           >
-            {label}
+            {link.label}
           </Link>
         )
       })}

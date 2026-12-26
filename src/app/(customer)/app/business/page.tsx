@@ -8,6 +8,7 @@ import {
   CardTitle,
   Typography,
 } from '@acme/ui'
+import { PageHeader } from '~components/app/PageHeader'
 import { BusinessFlow } from '~components/business/BusinessFlow'
 import { NoCustomerAccount } from '~components/transfers/TransferPageParts'
 import { getMeta } from '~lib/metadata'
@@ -32,15 +33,12 @@ export default async function BusinessPage() {
   const view = customer ? await businessViewOf(getDb(), customer) : null
 
   return (
-    <div className="flex max-w-2xl flex-col gap-8">
+    <div className="flex max-w-2xl flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <Typography variant="h2" as="h1">
-          Your business
-        </Typography>
-        <Typography tone="muted">
-          Money can move once we know the business and who is behind it. A
-          member of our team decides every application.
-        </Typography>
+        <PageHeader
+          title="Your business"
+          description="Money can move once we know the business and who is behind it. A member of our team decides every application."
+        />
         {demoMode() && view?.open && view.status !== 'approved' && (
           <Typography variant="body-sm" tone="muted">
             In the demo you decide it yourself: once a reviewer has it, press
@@ -64,7 +62,7 @@ export default async function BusinessPage() {
             </CardDescription>
           </CardHeader>
           <Button asChild variant="outline" className="self-start">
-            <Link href="/app">Go to your overview</Link>
+            <Link href="/app">Go to your home page</Link>
           </Button>
         </Card>
       )}
