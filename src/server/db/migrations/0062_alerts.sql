@@ -59,9 +59,9 @@ CREATE INDEX "alert_messages_alert_idx" ON "alert_messages" USING btree ("alert_
 CREATE INDEX "alert_messages_unsent_idx" ON "alert_messages" USING btree ("id") WHERE "alert_messages"."sent_at" is null;--> statement-breakpoint
 CREATE UNIQUE INDEX "alerts_open_key" ON "alerts" USING btree ("check_name","subject") WHERE "alerts"."closed_at" is null;--> statement-breakpoint
 CREATE INDEX "alerts_closed_idx" ON "alerts" USING btree ("closed_at" DESC NULLS LAST,"id" DESC NULLS LAST) WHERE "alerts"."closed_at" is not null;--> statement-breakpoint
-CREATE INDEX "conversions_confirmed_idx" ON "conversions" USING btree (coalesce("confirmed_at", "updated_at")) WHERE "conversions"."state" = 'confirmed';--> statement-breakpoint
-CREATE INDEX "order_fills_created_idx" ON "order_fills" USING btree ("created_at");--> statement-breakpoint
-CREATE INDEX "transfers_settled_idx" ON "transfers" USING btree ("settled_at") WHERE "transfers"."settled_at" is not null;--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "conversions_confirmed_idx" ON "conversions" USING btree (coalesce("confirmed_at", "updated_at")) WHERE "conversions"."state" = 'confirmed';--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "order_fills_created_idx" ON "order_fills" USING btree ("created_at");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "transfers_settled_idx" ON "transfers" USING btree ("settled_at") WHERE "transfers"."settled_at" is not null;--> statement-breakpoint
 ALTER TABLE "mock_provider_records" ADD CONSTRAINT "mock_provider_records_kind_check" CHECK ("mock_provider_records"."kind" in ('kyc', 'kyb', 'screening', 'rails', 'custody', 'issuer', 'broker', 'marketData', 'statements', 'travelRule', 'alerts'));
 --> statement-breakpoint
 -- Written by hand.

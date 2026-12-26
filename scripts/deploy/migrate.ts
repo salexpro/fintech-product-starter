@@ -19,14 +19,14 @@
 // after it (expand, then contract), because the new schema is in place
 // while the deployment before this one still serves requests, and stays
 // in place if this build fails after it. See docs/deploy.md.
-import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Client } from 'pg'
 
-import { migrationsFolder } from '~server/db/migrate'
+import type { Db } from '~server/db/client'
+import { migrationsFolder, runMigrations } from '~server/db/migrate'
 
 export type Connection = 'direct' | 'pooled'
 
@@ -177,11 +177,11 @@ export function describeFailure(error: unknown): string {
 }
 
 /**
- * Applies every pending migration in one transaction, on one client.
- * On a direct connection it first takes a lock for the whole run. That
- * lock belongs to the session, which a direct connection is: a pooler
- * in transaction mode would lend the session to someone else, so there
- * is no lock through DATABASE_URL.
+ * Applies every pending migration on one client, next to the app that
+ * still serves requests (runMigrations). On a direct connection it first
+ * takes a lock for the whole run. That lock belongs to the session, which
+ * a direct connection is: a pooler in transaction mode would lend the
+ * session to someone else, so there is no lock through DATABASE_URL.
  */
 export async function applyMigrations(url: string, connection: Connection) {
   const client = new Client({
@@ -193,7 +193,7 @@ export async function applyMigrations(url: string, connection: Connection) {
     if (connection === 'direct') {
       await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK])
     }
-    await migrate(drizzle(client), { migrationsFolder })
+    await runMigrations(drizzle(client) as unknown as Db)
   } finally {
     // Ending the session ends its lock as well
     await client.end()

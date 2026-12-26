@@ -1,2 +1,2 @@
-CREATE INDEX "integration_events_customer_idx" ON "integration_events" USING btree ("customer_id");--> statement-breakpoint
-CREATE INDEX "webhook_deliveries_event_idx" ON "webhook_deliveries" USING btree ("event_id");
+CREATE INDEX IF NOT EXISTS "integration_events_customer_idx" ON "integration_events" USING btree ("customer_id");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "webhook_deliveries_event_idx" ON "webhook_deliveries" USING btree ("event_id");

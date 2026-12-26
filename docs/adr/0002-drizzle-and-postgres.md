@@ -30,7 +30,12 @@ The data layer also has to:
   `pnpm db:generate` writes them from the schema, and they are committed.
   Triggers and functions, which Drizzle does not model, go in
   hand-written migrations made with `drizzle-kit generate --custom`.
-  `pnpm db:migrate` applies whatever has not run yet.
+  `pnpm db:migrate` applies whatever has not run yet, each in a
+  transaction of its own. It runs next to the app, so one that meets a
+  table in use lets go and tries again, and a request hardly ever fails
+  because of it ([deploy](../deploy.md#migrations-on-deploy)).
+  drizzle's own runner puts all of them into one transaction and waits
+  without an end.
 - **Amounts are `numeric(38,0)`**, mapped to `bigint` (see ADR 0003).
 - **Fixed lists are `text` with a CHECK**, not Postgres enums. A new
   value is then a one-line migration instead of an `ALTER TYPE`.

@@ -248,6 +248,35 @@ seeds. A failed migration fails the build, says what the database said
 and its code, never a connection string, and the deployment before it
 keeps serving.
 
+**They run next to the app** (`runMigrations` in `src/server/db/migrate.ts`).
+A request may have one table and want another that the migration has. So a
+migration waits half a second for a table, less than Postgres takes to call
+it a deadlock. Then it lets go of everything, and starts again a moment
+later. It is the migration that gives way. Once in a long while it is a
+request all the same, when a migration waits for several tables one after the
+other, together for more than that second. Nothing of the request is kept, and
+it goes through when it is sent again.
+
+Each migration is a transaction of its own. One that finds no gap in about a
+minute and a half fails the build and names itself, and those before it stay:
+they work with the old code too, as the next part says. The cleaning that
+Postgres does of a table by itself (autovacuum) is ended for a migration, and
+starts again later.
+
+**An index on a large table stops the writes to it while it is built**, and
+to every other table the same migration has changed by then. On a few hundred
+thousand rows that is a second or less. On many millions, build it by hand
+before the deploy, with `CREATE INDEX CONCURRENTLY` and the same name. The
+migrations say `IF NOT EXISTS`, find it and go on.
+
+- Look at it before you deploy:
+  `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid`. An index
+  whose build was cut off is in that list. Postgres never uses it, and a
+  migration takes it for built. Drop it and build it again.
+- Two cannot be built before, since the same migration adds the column they
+  are on: `conversions_confirmed_idx` in 0062 and `customers_id_kind_unique`
+  in 0056.
+
 **Every migration has to work with the code before it and the code
 after it.** The new schema is in place while the previous deployment
 still serves requests, for as long as the build takes, and after it if
