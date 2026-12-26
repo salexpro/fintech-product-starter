@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { StatusPill } from '../StatusPill'
 import {
   DataTable,
+  type DataTableAmount,
   type DataTableColumn,
   type DataTableLinkProps,
   type DataTableProps,
@@ -270,7 +271,7 @@ describe('DataTable: a row that leads somewhere', () => {
 describe('DataTable: on a phone', () => {
   // The test DOM has no layout, so these check the classes that turn
   // each row into a card at 320 px instead of a table that scrolls
-  it('shows each row as a block, and never scrolls sideways', () => {
+  it('shows each row as a card, and never scrolls sideways', () => {
     const { container } = renderTable()
     const table = screen.getByRole('table')
     expect(table).toHaveClass('block', 'sm:table', 'w-full')
@@ -278,7 +279,7 @@ describe('DataTable: on a phone', () => {
     // the table may, inside its card (the test further down)
     expect(container.innerHTML).not.toMatch(/(?<!sm:)overflow-x|min-w-(xl|\[)/)
     for (const row of screen.getAllByRole('row').slice(1)) {
-      expect(row).toHaveClass('block', 'sm:table-row')
+      expect(row).toHaveClass('flex', 'flex-wrap', 'sm:table-row')
     }
   })
 
@@ -331,16 +332,12 @@ describe('DataTable: on a phone', () => {
     // In a card on a phone anything may break. In the table, a cell
     // that may break anywhere counts as one letter wide, and the
     // browser then squeezes a column of words as hard as one of ids.
-    for (const text of ['ref-1', '$120.00']) {
+    for (const text of ['Deposit', 'ref-1', '$120.00']) {
       expect(screen.getAllByText(text)[0]).toHaveClass(
+        '[overflow-wrap:anywhere]',
         'sm:[overflow-wrap:break-word]'
       )
     }
-    const first = screen.getAllByRole('rowheader')[0].firstElementChild
-    expect(first).toHaveClass(
-      '[overflow-wrap:anywhere]',
-      'sm:[overflow-wrap:break-word]'
-    )
   })
 
   it('scrolls inside its card when it is wider than it, so nothing is cut off', () => {
@@ -350,34 +347,188 @@ describe('DataTable: on a phone', () => {
     )
   })
 
-  it('keeps a short value on one line in a wide table when its column asks for it', () => {
+  it('leaves out the line of a value that is not there, and keeps its cell for a screen reader', () => {
     renderTable({
       columns: [
-        ...columns.slice(0, 1),
+        columns[0],
+        { id: 'why', header: 'Why', cell: (row) => row.id === 't2' && 'Late' },
+        columns[3],
+      ],
+    })
+    const [, first, second] = screen.getAllByRole('row')
+    // As many cells as headers, or the cells after it would be read out
+    // with the header of the one before
+    expect(within(first).getAllByRole('cell')).toHaveLength(2)
+    const [nothing] = within(first).getAllByRole('cell')
+    expect(nothing).toBeEmptyDOMElement()
+    expect(nothing).toHaveClass('max-sm:sr-only', 'sm:table-cell')
+
+    const [why] = within(second).getAllByRole('cell')
+    expect(why).toHaveTextContent('Late')
+    expect(why).not.toHaveClass('max-sm:sr-only')
+  })
+
+  it('puts short values on one line under the name, with a dot between two', () => {
+    renderTable({
+      columns: [
+        columns[1],
+        {
+          id: 'kind',
+          header: 'Kind',
+          cell: (row) => (row.id === 't2' ? null : row.kind),
+          onSmall: 'line',
+        },
         {
           id: 'when',
           header: 'When',
-          cell: () => 'Dec 20, 2026, 1:59 AM',
-          nowrap: true,
+          cell: (row) => (row.id === 't3' ? null : 'Dec 20'),
+          onSmall: 'line',
         },
       ],
     })
-    const [time] = screen.getAllByText('Dec 20, 2026, 1:59 AM')
-    expect(time).toHaveClass('xl:whitespace-nowrap')
-    // Only where the table is wide: narrower, it wraps at its spaces
-    expect(time).not.toHaveClass('whitespace-nowrap')
+    const dotsOf = (row: HTMLElement) =>
+      within(row)
+        .getAllByRole('cell')
+        .map((cell) => within(cell).queryByText('·') !== null)
+    const [, first, second, third] = screen.getAllByRole('row')
+    // Behind the first: a line that wraps never begins with a dot
+    expect(dotsOf(first)).toEqual([true, false])
+    expect(within(first).getAllByRole('cell')[0]).toHaveTextContent(/·$/)
+    // Only the date is there, and only the kind: nothing to set apart
+    expect(dotsOf(second)).toEqual([false, false])
+    expect(dotsOf(third)).toEqual([false, false])
+    // They say by themselves what they are
+    expect(within(first).queryByText('When')).toBeNull()
+    for (const dot of screen.getAllByText('·')) {
+      expect(dot).toHaveAttribute('aria-hidden', 'true')
+      expect(dot).toHaveClass('sm:hidden')
+    }
   })
 
-  it('keeps amounts, counts and times on one line in a wide table without being asked', () => {
-    renderTable()
-    // The numeric column
-    expect(screen.getAllByText('$120.00')[0]).toHaveClass(
-      'xl:whitespace-nowrap'
-    )
-    // A column of words wraps at its spaces, as before
-    expect(screen.getAllByText('ref-1')[0]).not.toHaveClass(
-      'xl:whitespace-nowrap'
-    )
+  it('puts one value across from the name, and keeps room for it', () => {
+    renderTable({
+      columns: [columns[0], { ...columns[2], onSmall: 'aside' }],
+    })
+    const [state] = screen.getAllByRole('cell')
+    expect(state).toHaveClass('absolute', 'right-4', 'sm:static')
+    expect(within(state).queryByText('State')).toBeNull()
+    expect(screen.getAllByRole('rowheader')[0]).toHaveClass('pr-28')
+  })
+})
+
+describe('DataTable: rows of one height', () => {
+  const long = 'The provider stayed down for longer than the last attempt'
+  const reason = (
+    patch: Partial<DataTableColumn<Transfer>>
+  ): DataTableColumn<Transfer>[] => [
+    columns[0],
+    {
+      id: 'why',
+      header: 'Why',
+      cell: () => long,
+      ...patch,
+    } as (typeof columns)[0],
+  ]
+  const value = () => screen.getAllByText(long)[0]
+
+  it('keeps every value on one line in the table, and wraps it on a phone', () => {
+    renderTable({ columns: reason({}) })
+    expect(value()).toHaveClass('sm:whitespace-nowrap')
+    expect(value()).not.toHaveClass('whitespace-nowrap')
+    expect(value().closest('td')).toHaveClass('sm:h-11', 'sm:align-middle')
+  })
+
+  it('cuts a long value in the column that takes the room left, with all of it in the title', () => {
+    renderTable({ columns: reason({ grow: true }) })
+    expect(value()).toHaveClass('sm:truncate')
+    expect(value()).toHaveAttribute('title', long)
+  })
+
+  it('lets a sentence wrap that has to be read whole, and then every row starts at its top', () => {
+    renderTable({ columns: reason({ nowrap: false }) })
+    expect(value()).not.toHaveClass('sm:whitespace-nowrap')
+    expect(screen.getAllByRole('rowheader')[0]).toHaveClass('sm:align-top')
+  })
+})
+
+describe('DataTable: columns for one width', () => {
+  it.each([
+    ['wideOnly', ['sm:hidden', 'xl:table-cell']],
+    ['smallOnly', ['sm:hidden']],
+    ['hideOnSmall', ['hidden', 'sm:table-cell']],
+  ] as const)(
+    'shows the header of a %s column where its cells show',
+    (only, classes) => {
+      renderTable({
+        columns: [
+          columns[0],
+          { ...columns[3], hideOnSmall: false, [only]: true },
+        ],
+      })
+      expect(screen.getAllByRole('columnheader')[1]).toHaveClass(...classes)
+      for (const cell of screen.getAllByRole('cell')) {
+        expect(cell).toHaveClass(...classes)
+      }
+    }
+  )
+})
+
+describe('DataTable: a column of amounts', () => {
+  const amounts: Record<string, DataTableAmount | null> = {
+    t1: { value: '-1234.5', symbol: '$' },
+    t2: { value: '0.12345678', currency: 'ACUSD' },
+    t3: null,
+  }
+  const show = (unit?: string, from = amounts) =>
+    renderTable({
+      columns: [
+        columns[0],
+        {
+          id: 'amount',
+          header: 'Amount',
+          amount: (row) => from[row.id],
+          unit,
+        },
+      ],
+    })
+  /** What the style sheet writes to keep room. It is no text of the page. */
+  const roomIn = (cell: HTMLElement) => ({
+    digits: cell.querySelector('[data-digits]')?.getAttribute('data-digits'),
+    code: cell.querySelector('[data-widest]')?.getAttribute('data-widest'),
+  })
+
+  it('writes them as amounts, to the right, and nothing for none', () => {
+    show()
+    const [dollars, tokens, none] = screen.getAllByRole('cell')
+    expect(dollars.textContent).toBe('Amount\u2212$1,234.50')
+    expect(tokens.textContent).toBe('Amount0.12345678 ACUSD')
+    expect(dollars).toHaveClass('tabular-nums', 'sm:text-right')
+    expect(none).toBeEmptyDOMElement()
+  })
+
+  it('puts their decimal marks under each other, whatever they have behind them', () => {
+    show()
+    const [dollars, tokens] = screen.getAllByRole('cell')
+    // Two decimals next to eight, and no code next to the longest one
+    expect(roomIn(dollars)).toEqual({ digits: '000000', code: ' ACUSD' })
+    expect(roomIn(tokens)).toEqual({ digits: undefined, code: ' ACUSD' })
+    // The heading ends where the numbers do
+    expect(roomIn(screen.getAllByRole('columnheader')[1]).code).toBe(' ACUSD')
+  })
+
+  it('keeps the room of a code the column can have, also while no row has one', () => {
+    const dollars = { value: '5.00', symbol: '$' }
+    show('ACUSD', { t1: dollars, t2: dollars, t3: dollars })
+    expect(roomIn(screen.getAllByRole('cell')[0]).code).toBe(' ACUSD')
+  })
+
+  it('keeps no room where nobody needs it', () => {
+    const dollars = { value: '5.00', symbol: '$' }
+    show(undefined, { t1: dollars, t2: dollars, t3: null })
+    expect(roomIn(screen.getAllByRole('cell')[0])).toEqual({
+      digits: undefined,
+      code: undefined,
+    })
   })
 })
 

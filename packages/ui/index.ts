@@ -51,6 +51,7 @@ export * from './InfoRow'
 export * from './LineChart'
 export * from './ProgressBar'
 export * from './Sparkline'
+export * from './ShortId'
 export * from './StatusPill'
 export * from './Timeline'
 
