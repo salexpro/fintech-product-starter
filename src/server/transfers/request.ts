@@ -2,7 +2,6 @@ import 'server-only'
 
 import { getAsset, type AssetCode } from '~domain/money/assets'
 import { MoneyError, parseDecimal } from '~domain/money/decimal'
-import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { ApiProblem } from '~server/http/problem'
 
@@ -28,13 +27,4 @@ export function readAmount(
       errors: [{ path, message: error.message }],
     })
   }
-}
-
-/**
- * The idempotency key a request was sent with. defineRoute has checked
- * it by the time a handler runs. The transfer keeps it as well, under
- * a unique index of its own (ADR 0005, layer three).
- */
-export function idempotencyKeyOf(request: Request): string | null {
-  return request.headers.get(IDEMPOTENCY_KEY_HEADER)
 }

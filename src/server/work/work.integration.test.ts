@@ -241,6 +241,7 @@ describe('runBackgroundWork', () => {
     expect(await run()).toEqual({
       stopped: false,
       outOfTime: false,
+      alerts: { status: 'done', opened: 0, closed: 0, sent: 0 },
       outbox: expect.objectContaining({ claimed: 0, done: 0 }),
       sweepers: [],
       handled: 0,

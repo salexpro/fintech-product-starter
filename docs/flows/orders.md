@@ -10,7 +10,8 @@ Nothing shows an order as filled before a fill is posted to the ledger.
 - Server: `src/server/orders`
 - Tables: `orders` and `order_fills` in `src/server/db/schema/orders.ts`
 - Routes: `src/app/api/v1/instruments` and `src/app/api/v1/orders`
-- Screens: `/app/trade`, `/app/trade/[symbol]`, `/app/orders` and
+- Screens: `/app/trade`, `/app/trade/[symbol]` with the chart, the form,
+  what the customer holds and their open orders, `/app/orders` and
   `/app/orders/[orderId]`, from `src/components/trade`
 - Providers: [market data](../providers/market-data.md) and
   [the broker](../providers/broker.md)
@@ -66,10 +67,12 @@ starter does not have.
 
 A request outside them is answered 422 with the field that is wrong.
 
-Prices are shown on screen with every decimal of the price scale, four,
-as `$128.4000` (`Price` in `src/components/trade`). A quote that
-refreshes then keeps its width, and a limit price such as `$10.0001` is
-never shown rounded. Dollar amounts, such as a cost, keep two decimals.
+A price that an order rests on is shown with every decimal of the price
+scale, four, as `$128.4000` (`Price` in `src/components/trade`): in the
+form, on the order and on its fills. A quote that refreshes then keeps
+its width, and a limit price such as `$10.0001` is never shown rounded.
+Where a price is only there to look at, on a chart, in the list of shares
+and on the home page, it has two decimals, as dollar amounts have.
 
 ## What a buy and a sell set aside
 
@@ -105,11 +108,24 @@ A sell brings the broker's payment into the bank. Without it, a gain
 from selling would sit in clearing and the bank would hold less than
 the customers are owed, so a withdrawal of the gain could not be paid.
 
-The mock broker settles each fill at once, so the order flow posts
-`trade.settled` in the same transaction as the fill. A fill that moves
-no cents posts nothing. A real broker settles later, in a batch. A real
-adapter posts `trade.settled` when the broker's settlement report
-arrives, and until then `plat:clearing` holds the net owed.
+The order flow posts `trade.settled` in the same transaction as the fill,
+as if the broker paid at once. A fill that moves no cents posts nothing. A
+real broker settles later, in a batch. A real adapter posts
+`trade.settled` when the broker's settlement report arrives, and until
+then `plat:clearing` holds the net owed.
+
+**What a customer may do goes by the real day.** The broker says with each
+fill when it settles, and `order_fills` keeps it as `settles_at`. What a
+sale brought in buys other shares at once and does not leave before
+([money from a sale](../limits.md#money-from-a-sale-that-has-not-settled)).
+So with the mock, `plat:bank` has the cash of a sale before a broker would
+have paid it, and the customer cannot take it out in that time.
+
+The journal could wait for the day as well. That takes a sweeper that
+posts it and makes up for its lost runs, and the bank movements of
+[reconciliation](../reconciliation.md), the statements of the mock bank and
+the demo's written past would all have to follow it. With a real broker the
+report does that work, so it is not built here.
 
 ### The cents of a fill
 
@@ -145,10 +161,10 @@ moves the shares and leaves out the dollar legs, and its row in
 POST /api/v1/orders
   requireCapability(trade)
   quote from market data, worst price, amount to lock
-  post the lock                      trade.buy.locked or trade.sell.locked
   insert the order                   created
   transition, audit row
   outbox: order.created
+  post the lock                      trade.buy.locked or trade.sell.locked
   kickBackgroundWork()
   201 with the order, created
 
@@ -163,12 +179,13 @@ orders.poll sweeper                  (each run of background work)
     or, once, for a market order past its 15 minutes:
   outbox: order.time_ended, key time_ended
   counts as stuck: orders two days old, and orders past their end
-    behind an unfinished event
+    behind a dead event
 
 order.poll handler                   (outbox, under the order's lock)
   broker.getOrder
-  each new fill: order_fills row and its journal
-  partially_filled, or the final state and the release
+  each new fill: order_fills row
+  post the journals of the new fills, and the release at the end, at once
+  partially_filled, or the final state
 
 POST /api/v1/orders/{orderId}/cancel
   cancel_requested_at set, audit row
@@ -182,11 +199,18 @@ order.cancel_requested handler
 order.time_ended handler
   broker.cancelOrder, key = order-cancel:<orderId>
   the same as a cancel, with the reason MARKET_TIME_ENDED
+
+order.account_paused handler         (appended when staff freeze the account)
+  broker.cancelOrder, key = order-cancel:<orderId>
+  the same as a cancel, with the reason ACCOUNT_PAUSED
 ```
 
 - Every handler locks the order row `FOR UPDATE` and returns quietly
   when the order has already moved past its step, because an event can
   be delivered again.
+- A fill of a sale takes the customer's row as well, after the order's
+  (`lockCustomerMoney`). A withdrawal that is asked for at that moment then
+  sees the dollars together with the day they settle, or neither.
 - The broker's idempotency key names the order and the step, never the
   event (`providerKey` in `src/server/providers/key.ts`):
   `order-submit:<orderId>` to place it and `order-cancel:<orderId>` to
@@ -217,11 +241,17 @@ order.time_ended handler
   cancel the rest, a fill that came first stands, and the rest of the
   lock comes back. The order ends `cancelled` with the reason
   `MARKET_TIME_ENDED`.
+- An order of an account that is frozen, or was since the customer placed
+  it, does not go to the broker. It ends `rejected` with the reason
+  `ACCOUNT_PAUSED`, and the whole lock comes back. When an earlier try got no
+  answer, the broker is asked whether it has the order (`findOrder`), and one
+  it has is cancelled. So is every order it holds
+  ([freezing an account](account-freeze.md)).
 - Polling stops two days after an order was placed
   (`ORDER_POLLING_MAX_AGE_MS`), a day past the end of the longest
   order. An order still open then is left for a person: the sweeper
   counts it under `stuck` on every run, as it does an order past its
-  end that an unfinished event holds back. See
+  end that a dead event holds back. See
   [the runbook](../runbooks/stuck-background-work.md).
 - Waiting on the broker is polling. Polls come after 2, 2, 3, 5, 8, 12,
   20, 30 and 45 seconds, and then once a minute (`orderPollDelayMs`),
@@ -233,8 +263,8 @@ order.time_ended handler
   so an order someone watches keeps moving. The screen asks again every
   2 seconds for the first minute after the order's last step, then
   every 30 seconds, then every 60 (`pollInterval`), stops once it is
-  final or after a 4xx, and then loads the balances again. A refresh
-  that fails keeps the order on screen with a short notice.
+  final or after a 4xx, and then loads the balances and the total again.
+  A refresh that fails keeps the order on screen with a short notice.
 
 ## Idempotency
 
@@ -249,9 +279,11 @@ The four layers of [ADR 0005](../adr/0005-four-layer-idempotency.md):
    order that filled in part before it ended replays its 201: "start
    again with a new key" would invite a second buy of the part that
    went through, so the answer names the order instead.
-3. `orders` keeps the key, unique per customer.
+3. `orders` keeps the key, unique per customer, and the order's id is
+   made from the two.
 4. Every journal is posted once by its kind and reference. A fill is
-   kept once per order and broker fill id.
+   kept once per order and broker fill id, and its id is made from the
+   two.
 
 ## API
 
@@ -275,7 +307,7 @@ money out, so a restricted account may still do it.
 | `PRICE_UNAVAILABLE`         | 503    | Market data gave no price. Try again shortly |
 
 Outbox events: `order.created`, `order.poll`, `order.cancel_requested`,
-`order.time_ended`.
+`order.time_ended`, `order.account_paused`.
 Sweeper: `orders.poll`. Audit actions, one for every move a customer
 can see or that moves money: `orders.order.placed`,
 `orders.order.submitted`, `orders.order.partially_filled`,

@@ -12,7 +12,7 @@ export const getHealthContract = defineContract({
   path: '/api/health',
   summary: 'Whether the app can serve requests',
   description:
-    'Answers 200 when the app is up and, if it has a database, can reach it. A deployment without a database reports `not_configured` and is healthy.',
+    'Answers 200 when the app is up and, if it has a database, can reach it. A deployment without a database reports `not_configured` and is healthy. One that keeps its ledger in a database apart has to reach that as well, within two seconds.',
   tag: 'System',
   auth: 'public',
   permission: null,
@@ -27,6 +27,10 @@ export const getHealthContract = defineContract({
       body: z.object({
         status: z.literal('ok'),
         database: z.enum(['ok', 'not_configured']),
+        ledger: z.literal('ok').optional().meta({
+          description:
+            'Only from a deployment whose ledger has a database of its own.',
+        }),
       }),
     },
   },
@@ -34,7 +38,8 @@ export const getHealthContract = defineContract({
     {
       status: 503,
       code: API_ERROR_CODES.service_unavailable,
-      description: 'The database is configured and cannot be reached.',
+      description:
+        'The database is configured and cannot be reached, or that of the ledger does not answer. Then `ledger` is `unreachable`.',
     },
   ],
 })

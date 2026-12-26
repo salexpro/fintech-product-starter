@@ -11,7 +11,7 @@ describe('StepUpButton', () => {
   it('keeps its name and says in its description that a code is needed', () => {
     render(<StepUpButton>Sign out other sessions</StepUpButton>)
     expect(button()).toHaveAccessibleDescription(
-      'Asks for your authenticator code first'
+      'Asks you to verify it is you first'
     )
     expect(button()).toHaveAttribute('data-step-up', 'required')
   })
@@ -41,7 +41,7 @@ describe('StepUpButton', () => {
     await userEvent.tab()
     expect(button()).toHaveFocus()
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
-      'Asks for your authenticator code first'
+      'Asks you to verify it is you first'
     )
   })
 

@@ -13,9 +13,15 @@ const PILL: Record<TransferDisplayState, StatusPillStatus> = {
   failed: 'failed',
 }
 
+/** The pill of a state, for a place that draws its own. */
+export function transferPill(state: TransferDisplayState): {
+  status: StatusPillStatus
+  label: string
+} {
+  return { status: PILL[state], label: TRANSFER_DISPLAY_LABELS[state] }
+}
+
 /** Where a transfer stands, as the customer is told. */
 export function TransferStatusPill({ state }: { state: TransferDisplayState }) {
-  return (
-    <StatusPill status={PILL[state]} label={TRANSFER_DISPLAY_LABELS[state]} />
-  )
+  return <StatusPill {...transferPill(state)} />
 }

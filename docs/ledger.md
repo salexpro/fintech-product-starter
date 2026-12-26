@@ -10,6 +10,11 @@ the rules the database enforces.
 - Tables: `src/server/db/schema/ledger.ts`
 - Triggers: `src/server/db/migrations/0002_ledger_guards.sql`
 
+The balances are in Postgres, the default, or in TigerBeetle
+([choosing the store](#choosing-the-ledger-store)). The model and the
+journals are the same. What this page says about balance rows and locks is
+about Postgres.
+
 ## The model
 
 A **journal** records one business event, such as "deposit settled". It
@@ -198,12 +203,13 @@ which can be zero, and then its journal has only the two share legs
 reference. For a buy the platform pays the broker: clearing is debited
 (its owed amount shrinks to zero) and the bank is credited (its cash
 shrinks). For a sell the broker pays the platform: the bank is debited
-and clearing is credited. The mock broker settles each fill at once, so
-the order flow posts it in the same transaction as the fill, for the
-fill's cents (a fill of no cents posts nothing). A real broker settles
-later in a batch. A real adapter posts `trade.settled` when the
-broker's settlement report arrives, and `plat:clearing` holds the net
-owed meanwhile.
+and clearing is credited. The order flow posts it in the same transaction
+as the fill, for the fill's cents (a fill of no cents posts nothing). A
+real broker settles later in a batch. A real adapter posts `trade.settled`
+when the broker's settlement report arrives, and `plat:clearing` holds the
+net owed meanwhile. What a customer may send out does not go by this journal
+but by the day the broker named with the fill
+([money from a sale](limits.md#money-from-a-sale-that-has-not-settled)).
 
 With settlement posted, the bank's cash equals what the platform owes
 in dollars: every customer's dollars in every bucket plus the reserve
@@ -250,6 +256,11 @@ The balance checks in the database are plain `CHECK` constraints, so they
 hold for a script, a migration or a query typed by hand as much as for
 the application.
 
+With the ledger in TigerBeetle there are no balance rows, and the two
+floors are flags on its accounts, which it checks for every transfer. The
+rows about journals and entries hold there too, for the register that
+Postgres keeps.
+
 ### What the database does not check
 
 - `TRUNCATE` and schema changes. Row triggers do not fire for them. The
@@ -271,20 +282,27 @@ A journal carries a `uniqHash`: the SHA-256 of its kind, its reference
 and its entries in a canonical order. The memo is not part of it, and
 the order the entries were listed in does not change it.
 
-`post(tx, journal)`:
+`post(tx, about, ...journals)` takes the journals of one commit point and
+the record they are about: a transfer, an order or a conversion. Only
+TigerBeetle needs the record
+([its turns](ledger-tigerbeetle.md#turns)). In Postgres
+(`src/server/ledger/postgres`) this is what a post does:
 
-1. Inserts the journal row with `ON CONFLICT DO NOTHING`.
-2. If a row with that hash already exists, returns it with
-   `replayed: true` and stops. No entry is written and no balance moves.
-3. Otherwise looks up the accounts, creates any missing balance rows at
-   zero and locks the rows with `SELECT ... FOR UPDATE`, ordered by
-   account, asset and bucket.
-4. Refuses the journal with `InsufficientFundsError` if a balance would
-   go below its floor.
-5. Updates the balances and inserts the entries.
+1. Inserts each journal row with `ON CONFLICT DO NOTHING`.
+2. A journal whose hash is stored already is answered with that row and
+   `replayed: true`. None of its entries is written and no balance moves
+   for it.
+3. For the new ones, looks up the accounts, creates any missing balance
+   rows at zero and locks every row they touch at once, with
+   `SELECT ... FOR UPDATE`, ordered by account, asset and bucket.
+4. Takes the journals in the order given, each against the balances the
+   ones before it left. It refuses with `InsufficientFundsError` if a
+   balance would go below its floor at any of them.
+5. Updates each balance once and inserts the entries.
 
-All of it runs inside the caller's transaction, in a savepoint, so a
-refused journal leaves nothing behind and the caller can carry on.
+All of it runs inside the caller's transaction, in a savepoint, so when
+one journal is refused the others of the call go back with it, nothing
+is left behind and the caller can carry on.
 
 Consequences:
 
@@ -297,11 +315,154 @@ Consequences:
   is unique too, so `deposit.settled` for one transfer cannot be posted
   with a different amount. `post` throws `JournalConflictError`, because
   that is a bug and not a retry.
-- **Journals on the same rows queue up.** They lock balance rows in one
-  fixed order, so they wait for each other instead of deadlocking.
+- **Posts on the same rows queue up.** Each locks its balance rows at
+  once and in one fixed order, so they wait for each other instead of
+  deadlocking. That holds for a transaction that posts once. One that
+  posts twice holds the rows of the first call while it waits for those
+  of the second.
 
 The ledger hash is the last of four idempotency layers. See
 [ADR 0005](adr/0005-four-layer-idempotency.md).
+
+## One post at each commit point
+
+A commit point is one transaction that takes a record from one state to
+the next. A flow collects the journals of the step and posts them with
+one call: a fill with its cash settlement and the release of what is
+left, or the reverts of everything a failed conversion posted.
+`src/server/ledger/commit-points.integration.test.ts` walks the flows
+and checks that none posts twice in one transaction. The build of the
+demo world is the exception: all its steps are one transaction.
+
+- **A lock is the last write.** A request that sets money aside, for a
+  withdrawal, an order or a conversion, writes the record, its first
+  transition, the audit row and the outbox event first, and posts the
+  lock last (`postNew`), all in one savepoint. Nothing in it can fail
+  after the lock, and a refused lock takes the rest back. The route then
+  stores its answer in the same transaction, so a failure there takes back
+  all of it, the lock too.
+- **A retry is about the same record.** A journal is a replay only under
+  the same reference. The id of a fill is made from its order and the
+  broker's id for it, and the id of a withdrawal, a deposit, an order or
+  a conversion from the customer and the idempotency key
+  (`src/server/db/record-id.ts`). So a run that was lost before its
+  commit and the run after it post under the same reference. The amount
+  can differ in one case: the lock of a market buy, which takes a fresh
+  price each time. In Postgres the lost run leaves nothing to collide
+  with. In TigerBeetle it can have left its lock, and then the key of the
+  request is spent.
+- **A decision that moves nothing is posted too,** with no journals. In
+  Postgres that does nothing. In TigerBeetle it keeps a lost run that
+  decided something else from landing later.
+- **Every reference is a UUID**: the id of the record, or a made-up one
+  where there is no record, as for `pnpm persona:fund`.
+
+## What a chart is read from
+
+What a customer has in all, now and over time, is worked out when it is
+asked for ([`src/server/portfolio`](../src/server/portfolio),
+[`src/domain/portfolio`](../src/domain/portfolio)). No table keeps a total,
+so none can be out of step with the ledger
+([ADR 0024](adr/0024-totals-are-worked-out.md)).
+
+- **The total of now** comes from the balances: `available`, `locked` and
+  `due` of each asset, at its price of now. Each asset is rounded down to
+  the cent before they are added, so the lines on the screen add up to the
+  total above them. What is set aside is still the customer's. A `pending`
+  deposit does not count: the bank may send it back.
+- **The past** is what they have now, with every change since then taken
+  back, at the prices of that moment. The changes are read from
+  `ledger_entries`. A move between two buckets that both count is no change.
+- **So the line ends at the total beside it,** and agrees with the movements
+  under it.
+
+**A change has the date of its record** and not `posted_at`: when the
+transfer settled or came back, when the broker filled the order, when the
+conversion was confirmed. That is the app's clock, as for
+[the bank's side](reconciliation.md). A fill the app heard of a minute late
+stands where the broker made it. `posted_at` is for a journal without a
+record. Other clocks do not break the order of things: no change is later than
+now, and no fill is before its order.
+
+**Money in and money out** are the changes from every journal but those of
+trades and conversions, which only turn one thing somebody has into another.
+So a new kind counts as money from outside until somebody says otherwise, and
+never as a gain. What is left of the difference between the first point and the last is what the
+prices did, and it is zero to the cent for an account without shares.
+
+**What the shares somebody holds have cost** is worked out in the same way,
+from the fills of their orders (`costOf`). It is the average cost. A buy adds
+the cents it moved, a sale takes its part out at the average, and a position
+that went to zero starts again. So a sale never changes the average of what is
+left, and the gain beside a share is its value less what was paid for it. It
+is rounded once, at the end. Only the fills since the position was last zero
+count, and 10,000 of them take tens of milliseconds. It is there to look at
+and not for a tax return, which may count lot by lot.
+
+Each chart reads all entries of one customer, through the index on the
+account. `portfolio.integration.test.ts` there looks at the plan of Postgres
+for an account with 10,000 of them, among ten others of that size. The test
+of the route goes through four weeks of one customer: every flow, each
+total counted by hand, and every point against the balance of that moment.
+
+With the ledger in TigerBeetle the balances are there, and the entries are
+still read here. What happens when one is ahead:
+[what a chart shows meanwhile](ledger-tigerbeetle.md#what-a-chart-shows-meanwhile).
+
+## The order of locks
+
+Two transactions that take the same two locks in another order wait for each
+other for ever, until Postgres ends one of them. So everything takes them in
+one order, and leaves out what it does not need:
+
+1. **The record**: a transfer, a hold, an order, a conversion. A Travel Rule
+   record goes with its transfer. Whoever changes one holds the transfer, so
+   its own row can come at any point after that.
+2. **The customer's row.** These take it:
+   - whatever a customer asks for that moves money, and a new address
+     (`requireCapability`);
+   - each hand-over to a provider, until the provider has answered
+     (`holdStanding`);
+   - whoever adds up what the customer moved, or changes what that comes to:
+     a deposit that settles or comes back, a sale that fills, staff who let
+     money go or change a level (`lockCustomerMoney`);
+   - a freeze, and letting the account go on (`lockCustomer`);
+   - each step by which somebody gets back into the account (`lockPerson`). It
+     takes the person's row right after it.
+
+   What lets somebody in comes after both: the sessions, a sign-in that waits
+   for its code, the authenticator app and the backup codes.
+
+3. **A request for a second person.**
+4. **The address of a send.** The request for the send takes it, and each step
+   that hands something over, so the customer cannot remove it meanwhile. A
+   removal takes the address and nothing before it.
+5. **The ledger**: the balance rows of a post, sorted by account, asset and
+   bucket. With the ledger in TigerBeetle there are none to lock. What a post
+   writes here then is about one record, and goes with it.
+
+What belongs to one request alone, its idempotency record and its code,
+comes before all of them. `lock-order.integration.test.ts` in
+`src/server/customers` runs the flows with every lock written down, and holds
+them to this order.
+
+**Everybody who takes the customer's row has it alone**, also who only wants
+it to stay as it is. Two that shared it and then both wanted it alone would
+each wait for the other. And Postgres lets everybody who shares a row go
+before somebody who waits for the whole of it, so a freeze would wait for as
+long as new payouts or requests kept coming. In line, it waits for those that
+came before it, and for nobody else.
+
+That has a price: **the calls to providers for one customer go one at a
+time.** While a bank takes five seconds to answer, the next payout of that
+customer waits, and so does what they ask for. A run of background work that
+stands in line does nothing else meanwhile, so the other events it has claimed
+wait with it.
+
+The row is taken with `FOR NO KEY UPDATE`, so a row of another table that only
+points at the customer is written meanwhile. The onboarding of a business
+takes it with `FOR UPDATE`, and before the application: it changes the kind of
+the customer, and other tables point at that as well.
 
 ## Checking the ledger
 
@@ -311,26 +472,33 @@ lists, all empty when it is healthy:
 - `assetImbalances`: assets whose entries, over the whole ledger, do not
   sum to zero
 - `unbalancedJournals`: journals whose entries do not balance
-- `balanceMismatches`: balance rows that differ from the sum of their
-  entries
+- `balanceMismatches`: balances that differ from the sum of their entries.
+  With the ledger in TigerBeetle these are its own, and one shows here also
+  while a lost request waits for its lock to be given back
+  ([more](ledger-tigerbeetle.md#balances-and-health))
 
 It reads every entry, so run it from a scheduled job or an ops page.
 
+Whether the ledger agrees with the bank is another question, which
+[reconciliation](reconciliation.md) answers from the bank's statements. It
+reads the entries in Postgres, with either store.
+
 `createBook()` in `src/domain/ledger/book.ts` is the same model in
-memory. The integration tests post a random run of journals to Postgres
-and to a book, and require the two to agree on every outcome and every
-balance.
+memory. The contract of a ledger store (`test/contracts/ledger-store.ts`)
+posts a random run of journals to the store and to a book, and requires
+the two to agree on every outcome and every balance.
 
 ## Choosing the ledger store
 
-Which database holds the ledger is chosen once, when the app starts,
-and the choice holds for every flow. This document describes Postgres,
-the store this version ships, where a money move commits together with
-its record,
-its audit row and its outbox event. A product whose core is a high
-volume of transfers on a few hot accounts may be better served by
-TigerBeetle, a database built for ledgers, chosen from the start.
-[ADR 0013](adr/0013-ledger-store.md) says how to choose, and
-[docs/ledger-tigerbeetle.md](ledger-tigerbeetle.md) describes the
-TigerBeetle choice: how the model maps, how the two databases stay
-consistent, and what changes in the code.
+Which database holds the balances is chosen once, when the app first
+starts, and the choice holds for every flow. In Postgres, the default, a
+money move commits together with its record, its state change, and any
+audit row and outbox event. In TigerBeetle it does not: the balances are
+there, the journals are in a register here, and the two can disagree for a
+while. What you get for it is that posts on a busy account do not wait for
+its row.
+
+[ADR 0013](adr/0013-ledger-store.md) says how to choose.
+[The ledger in TigerBeetle](ledger-tigerbeetle.md) says what you need
+before you start on it, how the two databases stay together, and what
+happens at each point where they can come apart.

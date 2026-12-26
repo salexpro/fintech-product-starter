@@ -46,9 +46,9 @@ export const INELIGIBLE_REASONS = [
   'ACCOUNT_CLOSED',
   /** Staff or a rule holds the account. The customer can look, not act. */
   'ACCOUNT_RESTRICTED',
-  /** The identity checks have not passed yet. */
+  /** The checks of the person, or of the business, have not passed yet. */
   'IDENTITY_NOT_VERIFIED',
-  /** The identity application was declined for good. Only support can help. */
+  /** The application was declined for good. Only support can help. */
   'IDENTITY_DECLINED',
   /** Sending money out needs a second factor, and there is none set up. */
   'SECOND_FACTOR_REQUIRED',
@@ -136,12 +136,23 @@ export const INELIGIBLE_REASON_COPY: Record<IneligibleReason, string> = {
   CUSTOMER_REQUIRED:
     'This is for customers, and your sign-in has no access to a customer account.',
   ACCOUNT_CLOSED: 'This account is closed.',
+  // Never why. It may be a case, and telling can be an offence
   ACCOUNT_RESTRICTED:
-    'Your account is restricted for now. Contact support to learn more.',
+    'Your account is paused. You can see everything and move nothing. Contact support.',
   IDENTITY_NOT_VERIFIED:
-    'Verify your identity first. Until then you cannot move money.',
+    'Finish verification first. Until then you cannot move money.',
   IDENTITY_DECLINED:
     'We could not verify you and cannot take a new application. Contact support.',
   SECOND_FACTOR_REQUIRED:
     'Set up an authenticator app first. Sending money out needs a code from it.',
+}
+
+/** The same reasons in a few words about the customer, for staff. */
+export const INELIGIBLE_REASON_STAFF_COPY: Record<IneligibleReason, string> = {
+  CUSTOMER_REQUIRED: 'The customer role was taken away',
+  ACCOUNT_CLOSED: 'The account is closed',
+  ACCOUNT_RESTRICTED: 'The account is frozen',
+  IDENTITY_NOT_VERIFIED: 'Not verified yet',
+  IDENTITY_DECLINED: 'Declined, and no new application is taken',
+  SECOND_FACTOR_REQUIRED: 'No authenticator app is set up',
 }

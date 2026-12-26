@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { priceBand } from '~domain/market/walk'
+import type { BusinessDetailsInput } from '~domain/business/details'
 import type { InstrumentSymbol } from '~domain/money/assets'
 import type { OnboardingAnswers } from '~domain/onboarding/answers'
 
@@ -34,6 +35,8 @@ export const WORLD_CUSTOMER_KEYS = [
   'kofi',
   'elena',
   'ines',
+  'mila',
+  'mara',
 ] as const
 export type WorldCustomerKey = (typeof WORLD_CUSTOMER_KEYS)[number]
 
@@ -74,7 +77,7 @@ export const WORLD_CUSTOMERS: readonly WorldCustomer[] = [
     name: 'Elena Ruiz',
     email: 'elena.ruiz@example.org',
     leaves:
-      'An order and a conversion that are no longer polled, each waiting for a person',
+      'An order and a conversion that are no longer polled, and a deposit the bank kept a fee from',
   },
   {
     key: 'ines',
@@ -83,6 +86,22 @@ export const WORLD_CUSTOMERS: readonly WorldCustomer[] = [
     email: 'ines.moreau@example.org',
     leaves:
       'A withdrawal whose first outbox event died while screening was down',
+  },
+  {
+    key: 'mila',
+    id: 'world_mila_brandt',
+    name: 'Mila Brandt',
+    email: 'mila.brandt@example.org',
+    leaves:
+      'A business application whose company differs from the register, for a reviewer',
+  },
+  {
+    key: 'mara',
+    id: 'world_mara_lind',
+    name: 'Mara Lind',
+    email: 'mara.lind@example.org',
+    leaves:
+      'An ACUSD send to a provider the Travel Rule vendor cannot reach, for a reviewer',
   },
 ]
 
@@ -101,10 +120,40 @@ export const NOOR_ANSWERS: OnboardingAnswers = {
   expectedActivity: null,
 }
 
+const HOLDING = {
+  shareBps: 5_000,
+  control: null,
+  isSeniorManager: false,
+  politicallyExposed: false,
+  throughCompany: false,
+} as const
+
+/** What Mila Brandt, who owns half of it, sends for Example Freight. */
+export const MILA_BUSINESS: BusinessDetailsInput = {
+  company: 'example_freight',
+  applicant: { country: 'DE', authority: 'director', ...HOLDING },
+  people: [{ person: 'ivo_lund', isDirector: false, ...HOLDING }],
+}
+
+/** What Dana Ortiz's business has to spend: one deposit that settled. */
+export const DANA_DEPOSIT = 2_400_00n
+
 /** Kofi Mensah's own wallet, made up. */
 export const KOFI_WALLET = {
   label: 'Cold wallet',
   address: '0x5eed000000000000000000000000000000000c0f',
+} as const
+
+/** Mara Lind's account at a provider that is not on the list, made up. */
+export const MARA_WALLET = {
+  label: 'Exchange account',
+  address: '0x5eed000000000000000000000000000000000a11',
+} as const
+
+/** The address a stranger saved in Casey Wells's account, made up. */
+export const STRANGER_WALLET = {
+  label: 'New wallet',
+  address: '0x5eed000000000000000000000000000000000bad',
 } as const
 
 const SHARE = 1_000_000n
@@ -117,7 +166,7 @@ const SHARE = 1_000_000n
  */
 export const JORDAN_STORY = {
   /** Two deposits that settled, from checking and from savings. */
-  settledDeposits: [1_200_00n, 800_00n],
+  settledDeposits: [3_000_00n, 800_00n],
   /** A deposit the bank sent back before it settled. */
   returnedDeposit: 250_13n,
   /**
@@ -134,25 +183,41 @@ export const JORDAN_STORY = {
    * expires, a day after it was placed.
    */
   openBuy: { symbol: 'NOVA', quantity: 4n * SHARE },
-  /** Dollars converted to ACUSD, confirmed. */
-  mint: 200_00n,
+  /**
+   * Dollars converted to ACUSD, confirmed. The demo's largest
+   * conversion. Every tour spends 25.00 of the ACUSD, and every visitor
+   * is the same Jordan, so this is 80 tours between two resets.
+   */
+  mint: 2_000_00n,
   /** A bank withdrawal that settled. */
   settledWithdrawal: 150_00n,
   /** A bank withdrawal parked after the bank stayed down. */
   parkedWithdrawal: 90_17n,
 } as const
 
-/** The amounts of the made-up customers' stories. */
+/** The amounts of the other customers' stories. */
 export const QUEUE_STORIES = {
   tomas: { deposit: 900_00n, heldWithdrawal: 640_66n },
   priya: { lateReturnedDeposit: 600_14n, withdrawal: 560_00n },
   kofi: { deposit: 400_00n, mint: 300_00n, send: 120_170000n },
   elena: {
     deposit: 600_00n,
+    /** The bank keeps 1.00 of it (statementOutcomes). */
+    depositWithFee: 310_18n,
     stuckBuy: { symbol: 'NOVA', quantity: 5n * SHARE },
     stuckMint: 250_00n,
   },
   ines: { deposit: 700_00n, withdrawal: 320_00n },
+  mara: { deposit: 300_00n, mint: 200_00n, send: 85_000000n },
+  /** What a stranger sent from the account: one left, and one was stopped. */
+  casey: { gone: 350_000000n, stopped: 480_000000n },
+} as const
+
+/** A credit on the bank's statement that no record of ours fits. */
+export const UNKNOWN_CREDIT = {
+  direction: 'in',
+  amount: 75_00n,
+  description: 'Incoming payment, no reference',
 } as const
 
 /**

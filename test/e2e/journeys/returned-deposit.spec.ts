@@ -17,19 +17,17 @@ test('a deposit the bank sends back never shows as done, and never reaches the b
   // here on
   const statesSent: string[] = []
   const availableSent: bigint[] = []
-  page.on('response', async (response) => {
+  page.context().on('response', async (response) => {
     const path = new URL(response.url()).pathname
     try {
       if (/^\/api\/v1\/transfers\/[\w-]+$/.test(path)) {
         const { transfer } = await response.json()
         statesSent.push(transfer.state)
       }
-      if (path === '/api/v1/balances') {
-        const { balances } = await response.json()
-        for (const balance of balances) {
-          if (balance.asset.code === 'USD') {
-            availableSent.push(units(balance.available))
-          }
+      if (path === '/api/v1/balances' || path === '/api/v1/portfolio') {
+        const { balances, positions } = await response.json()
+        for (const { asset, available } of balances ?? positions) {
+          if (asset.code === 'USD') availableSent.push(units(available))
         }
       }
     } catch {
@@ -42,6 +40,10 @@ test('a deposit the bank sends back never shows as done, and never reaches the b
   // moment it would have settled (docs/providers/rails.md)
   const id = await test.step('Jordan asks for a deposit of $120.13', () =>
     requestDeposit(page, '120.13'))
+
+  // The home page stays open beside it, and asks again while money moves
+  const home = await page.context().newPage()
+  await home.goto('/app')
 
   await test.step('it says it is processing, and adds nothing that can be spent', async () => {
     await expect(statusOf(page)).toHaveText('Processing')
@@ -64,8 +66,14 @@ test('a deposit the bank sends back never shows as done, and never reaches the b
   await test.step('the list shows it as returned too', async () => {
     await page.goto('/app/transfers')
     await expect(
-      page.getByRole('link', { name: /Deposit .* \$120\.13 Returned/ })
+      page.getByRole('link', { name: /^Deposit .* Returned \+\$120\.13$/ })
     ).toBeVisible()
+  })
+
+  await test.step('the home page learns of it by itself', async () => {
+    const latest = home.getByRole('link', { name: /^Deposit .* \+\$120\.13$/ })
+    await expect(latest).toContainText('Returned', BACKGROUND)
+    await home.close()
   })
 
   await test.step('the balance is as it was before', async () => {

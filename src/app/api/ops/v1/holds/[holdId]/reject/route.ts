@@ -17,7 +17,7 @@ export const POST = defineRoute(rejectHoldContract)(async ({
   session,
 }) => {
   // A write route always runs in a transaction
-  const hold = await decideHoldRequest(db as Tx, {
+  const { body: answer } = await decideHoldRequest(db as Tx, {
     holdId: params.holdId,
     action: 'reject',
     expectedVersion: body.expectedVersion,
@@ -33,5 +33,5 @@ export const POST = defineRoute(rejectHoldContract)(async ({
   })
   // The flow learns of it from the event, as soon as this commits
   kickBackgroundWork()
-  return { status: 200, body: hold }
+  return { status: 200, body: answer }
 })

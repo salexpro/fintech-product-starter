@@ -47,6 +47,49 @@ export const DEMO_DESTINATION_LABELS = [
 ] as const
 export type DemoDestinationLabel = (typeof DEMO_DESTINATION_LABELS)[number]
 
+/**
+ * The people a visitor of the demo can say receives at an address, for
+ * the same reason. Every one is made up.
+ */
+export const DEMO_RECIPIENT_NAMES = [
+  'Nadia Ferro',
+  'Oskar Blom',
+  'Lena Quist',
+] as const
+
+/**
+ * The names an API key can have in the demo. Like an address's name, a
+ * key's name is shown to every visitor and kept in the audit log, so a
+ * visitor picks one instead of typing one.
+ */
+export const DEMO_API_KEY_NAMES = [
+  'Accounting system',
+  'Data pipeline',
+  'Support tool',
+] as const
+
+/**
+ * The names a passkey can be given in the demo. A name is kept in the
+ * audit log, which every visitor can read as staff, so a visitor picks
+ * one. A new passkey starts with the name of its provider, which the
+ * server knows from a fixed list too.
+ */
+export const DEMO_PASSKEY_NAMES = [
+  'My laptop',
+  'My phone',
+  'Password manager',
+  'Security key',
+] as const
+
+/**
+ * The one URL a webhook endpoint can have in the demo. Nothing is sent
+ * there or anywhere else outside the app: in demo mode every delivery
+ * goes to the sink inside it (src/server/demo/webhook-sink.ts). The
+ * address is a made-up one, so a visitor sees what a real one looks
+ * like.
+ */
+export const DEMO_WEBHOOK_URL = 'https://webhook-sink.example.org/demo'
+
 /** A count of requests in a window, as the rate limits take it. */
 export interface DemoBudget {
   /** Writes allowed in one window. */
@@ -58,7 +101,9 @@ export interface DemoBudget {
  * How many writes the demo takes in ten minutes, counted on top of each
  * route's own limit. Reads are never counted.
  *
- * Per address: one network, which may be one person or an office.
+ * Per address: one network, which may be one person or an office that
+ * looks at the demo together. The tour is six writes, so sixteen people
+ * there can take it in the same ten minutes.
  * Per session: one visitor. Every visitor gets a session of their own,
  * also when several pick the same persona, so one of them cannot spend
  * what the others have.
@@ -66,17 +111,17 @@ export interface DemoBudget {
  * as a backstop that keeps the database from filling up, not a limit a
  * visitor meets.
  *
- * The tour is about a dozen writes, so none is in its way.
+ * The tour is fewer than ten writes, so none is in its way.
  */
 export const DEMO_WRITE_BUDGET = {
-  perAddress: { limit: 60, windowSeconds: 600 },
+  perAddress: { limit: 100, windowSeconds: 600 },
   perSession: { limit: 40, windowSeconds: 600 },
   perPerson: { limit: 1_000, windowSeconds: 600 },
 } as const satisfies Record<string, DemoBudget>
 
 /**
  * How many writes one address makes in a UTC day, on top of the budgets
- * above. Sixty in ten minutes, kept up all day, is thousands: enough to
+ * above. A hundred in ten minutes, kept up all day, is thousands: enough to
  * fill the queues and Jordan's history for every visitor after. A day
  * of the tour and some trying out is far less.
  */
@@ -91,6 +136,7 @@ export const DEMO_LIMIT_CODES = {
   order_too_large: 'DEMO_ORDER_TOO_LARGE',
   conversion_too_large: 'DEMO_CONVERSION_TOO_LARGE',
   label_not_offered: 'DEMO_LABEL_NOT_OFFERED',
+  webhook_url_fixed: 'DEMO_WEBHOOK_URL_FIXED',
   person_fixed: 'DEMO_PERSON_FIXED',
   switch_already_on: 'DEMO_SWITCH_ALREADY_ON',
   switch_once_an_hour: 'DEMO_SWITCH_ONCE_AN_HOUR',
@@ -179,9 +225,86 @@ export function checkDemoDestinationLabel(label: string): DemoCheck {
   })
 }
 
+/** The same for a whole new address: its name, and who receives there. */
+export function checkDemoDestination(input: {
+  label: string
+  recipientName: string | null
+}): DemoCheck {
+  const label = checkDemoDestinationLabel(input.label)
+  if (!label.ok || input.recipientName === null) return label
+  const offered: readonly string[] = DEMO_RECIPIENT_NAMES
+  if (offered.includes(input.recipientName.trim())) return OK
+  return refuse({
+    code: DEMO_LIMIT_CODES.label_not_offered,
+    field: 'details.recipientName',
+    message: `In the demo, choose a person from the list: ${DEMO_RECIPIENT_NAMES.join(', ')}.`,
+  })
+}
+
+/** Whether a name for an API key is one the demo offers. */
+export function checkDemoApiKeyName(name: string): DemoCheck {
+  const offered: readonly string[] = DEMO_API_KEY_NAMES
+  if (offered.includes(name.trim())) return OK
+  return refuse({
+    code: DEMO_LIMIT_CODES.label_not_offered,
+    field: 'name',
+    message: `In the demo, choose a name from the list: ${DEMO_API_KEY_NAMES.join(', ')}.`,
+  })
+}
+
+/** Whether a name for a passkey is one the demo offers. */
+export function checkDemoPasskeyName(name: string): DemoCheck {
+  const offered: readonly string[] = DEMO_PASSKEY_NAMES
+  if (offered.includes(name.trim())) return OK
+  return refuse({
+    code: DEMO_LIMIT_CODES.label_not_offered,
+    field: 'name',
+    message: `In the demo, choose a name from the list: ${DEMO_PASSKEY_NAMES.join(', ')}.`,
+  })
+}
+
+/** Whether a webhook URL is the demo's sink. */
+export function checkDemoWebhookUrl(url: string): DemoCheck {
+  if (url.trim() === DEMO_WEBHOOK_URL) return OK
+  return refuse({
+    code: DEMO_LIMIT_CODES.webhook_url_fixed,
+    field: 'url',
+    message: `In the demo, webhooks go to a sink inside the app, at ${DEMO_WEBHOOK_URL}, and nowhere else.`,
+  })
+}
+
 /** The demo's cap on one transfer of a kind and asset, in minor units. */
-function demoTransferCap(kind: TransferKind, asset: TransferAsset): bigint {
+export function demoTransferCap(
+  kind: TransferKind,
+  asset: TransferAsset
+): bigint {
   return kind === 'deposit' ? DEMO_MAX_DEPOSIT : DEMO_MAX_WITHDRAWAL[asset]
+}
+
+/** What a money form's button shows: whether it is off, and why. */
+interface ButtonView<State extends string> {
+  state: State
+  disabled: boolean
+  reason: string | null
+}
+
+/**
+ * The button of a money form in the demo, off with the cap as its
+ * reason when the amount entered is past the demo's cap. The form names
+ * the cap in its hint, so the sentence under the button names the same
+ * one, never the product's larger limit beside it.
+ *
+ * `sizeStates` are the states that are about the size of the amount, or
+ * come after it. A state before the amount is read, such as loading,
+ * keeps its own words.
+ */
+export function demoCapped<View extends ButtonView<string>>(
+  view: View,
+  check: DemoCheck,
+  sizeStates: readonly View['state'][]
+): View {
+  if (check.ok || !sizeStates.includes(view.state)) return view
+  return { ...view, disabled: true, reason: check.message }
 }
 
 /**

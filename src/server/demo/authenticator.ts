@@ -12,8 +12,9 @@ import { demoMode } from './mode'
 
 /**
  * The demo's stand-in for an authenticator app on a phone. A visitor
- * signed in as a demo person who has one sees its code in a panel, so
- * they can try a step-up without an app of their own.
+ * signed in as a demo person who has one is offered its code by the
+ * dialog that asks for it, so they can try a step-up without an app of
+ * their own.
  *
  * It works because the personas' secrets are public (credentials.ts).
  * It answers with the code and how long it lasts, never the secret,

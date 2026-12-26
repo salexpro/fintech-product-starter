@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
 import type { ReactNode } from 'react'
 
+import { SkipLink } from '~components/app/SkipLink'
 import { DemoBanner } from '~components/demo/DemoBanner'
 import { getMeta } from '~lib/metadata'
 import { siteConfig } from '~lib/site'
@@ -37,11 +38,20 @@ export const viewport: Viewport = {
   initialScale: 1,
 }
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default function RootLayout({
+  children,
+  tour,
+}: {
+  children: ReactNode
+  /** The bar of the demo's tour (src/app/@tour). Empty but in its build. */
+  tour?: ReactNode
+}) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
       <body className="min-h-dvh">
+        <SkipLink />
         <DemoBanner />
+        {tour}
         {children}
       </body>
     </html>

@@ -1,6 +1,6 @@
-import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 
+import { atEachWidth, expectNoViolations, WIDTHS } from '../support/axe'
 import {
   BACKGROUND,
   buyAtMarket,
@@ -21,21 +21,6 @@ import { expect, test } from '../support/test'
  * a machine can: names, roles, contrast, landmarks, structure. Keyboard
  * use and screen reader reading still need a person.
  */
-
-const WIDTHS = [
-  { name: 'phone', viewport: { width: 320, height: 640 } },
-  { name: 'desktop', viewport: { width: 1280, height: 800 } },
-] as const
-
-/** Every rule axe has for WCAG 2.2 at levels A and AA, and its best practices. */
-const RULES = [
-  'wcag2a',
-  'wcag2aa',
-  'wcag21a',
-  'wcag21aa',
-  'wcag22aa',
-  'best-practice',
-]
 
 /**
  * Opens each page, waits for its content, and runs the checks on it.
@@ -61,43 +46,6 @@ async function checkOne(page: Page, path: string) {
   await expectNoViolations(page, path)
 }
 
-/** Runs the checks on the page as it is now, a dialog open included. */
-async function expectNoViolations(page: Page, what: string) {
-  // A dialog that is still fading in has colours no one reads: wait
-  // for every animation that ends to have ended. A spinner's never does.
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every(
-        (animation) =>
-          animation.playState !== 'running' ||
-          animation.effect?.getComputedTiming().endTime === Infinity
-      )
-  )
-  const { violations, passes } = await new AxeBuilder({ page })
-    .withTags(RULES)
-    .analyze()
-  // The rules ran on the page, and not on an empty document
-  expect(passes.length).toBeGreaterThan(0)
-  // One line per problem and element, so a failure reads on its own
-  const found = violations.flatMap((violation) =>
-    violation.nodes.map(
-      (node) =>
-        `${violation.id} (${violation.impact}): ${violation.help} at ${node.target.join(' ')}`
-    )
-  )
-  const width = page.viewportSize()?.width
-  expect.soft(found, `axe on ${what} at ${width} px`).toEqual([])
-}
-
-/** The checks on what the page shows now, at each width in turn. */
-async function atEachWidth(page: Page, what: string) {
-  for (const { viewport } of WIDTHS) {
-    await page.setViewportSize(viewport)
-    await expectNoViolations(page, what)
-  }
-}
-
 /** Opens each page and checks it at each width. */
 async function checkAtEachWidth(page: Page, paths: string[]) {
   for (const path of paths) {
@@ -119,20 +67,26 @@ const CUSTOMER_PAGES = [
   '/app/trade/ACME',
   '/app/orders',
   '/app/convert',
+  '/app/more',
   '/app/settings/security',
 ]
 
 const OPS_PAGES = [
   '/ops',
   '/ops/kyc',
+  '/ops/kyb',
   '/ops/holds',
+  '/ops/travel-rule',
   '/ops/transfers',
+  '/ops/reconciliation',
   '/ops/orders',
   '/ops/conversions',
+  '/ops/alerts',
   '/ops/outbox',
   '/ops/ledger',
   '/ops/audit',
   '/ops/users',
+  '/ops/integrations',
 ]
 
 for (const { name, viewport } of WIDTHS) {
@@ -148,8 +102,13 @@ for (const { name, viewport } of WIDTHS) {
       const jordan = await signedIn('jordan')
       const transferId = await requestDeposit(jordan, '20.00')
       await check(jordan, [...CUSTOMER_PAGES, `/app/transfers/${transferId}`])
-      // Onboarding as a customer who has not started it
-      await check(await signedIn('sam'), ['/app/onboarding'])
+      // As a customer who has nothing yet, and has not started onboarding
+      await check(await signedIn('sam'), [
+        '/app',
+        '/app/deposit',
+        '/app/trade/ACME',
+        '/app/onboarding',
+      ])
     })
 
     test('the ops console', async ({ signedIn }) => {
@@ -172,6 +131,46 @@ for (const { name, viewport } of WIDTHS) {
     })
   })
 }
+
+test('the ledger page with the ledger in TigerBeetle', async ({ signedIn }) => {
+  const riley = await signedIn('riley')
+  // This app has its ledger in Postgres, so the answer is changed on its way
+  const journal = {
+    foundAt: '2026-03-02T09:00:00.000Z',
+    reference: 'b5d7c1e2-0000-4000-8000-000000000001',
+  }
+  await riley.route('**/api/ops/v1/ledger/health', async (route) => {
+    const response = await route.fetch()
+    const tigerBeetle = {
+      comparedAt: '2026-03-02T09:20:00.000Z',
+      differences: [
+        {
+          type: 'only_in_tigerbeetle',
+          description: 'Postgres has no record of it.',
+          whatToDo: 'Look for a dead event of the record in the outbox.',
+          count: 1,
+          journals: [{ ...journal, kind: 'withdrawal.settled', isStuck: true }],
+        },
+        {
+          type: 'orphaned_lock',
+          description: 'A request was lost after it had locked money.',
+          whatToDo: 'Nothing, for the first ten minutes.',
+          count: 120,
+          journals: [
+            { ...journal, kind: 'withdrawal.locked', isStuck: false },
+            { ...journal, kind: 'trade.buy.locked', isStuck: true },
+          ],
+        },
+      ],
+    }
+    const body = { ...(await response.json()), balanced: false, tigerBeetle }
+    await route.fulfill({ response, json: body })
+  })
+  await checkAtEachWidth(riley, ['/ops/ledger'])
+  await expect(
+    riley.getByRole('heading', { name: 'Only in TigerBeetle: 1 journal' })
+  ).toBeVisible()
+})
 
 test('records and dialogs, at both widths', async ({ signedIn, browser }) => {
   const jordan = await signedIn('jordan')

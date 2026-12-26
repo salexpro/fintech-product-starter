@@ -2,11 +2,9 @@ import Link from 'next/link'
 import { ArrowDownToLine, ArrowUpFromLine } from 'lucide-react'
 
 import { Button } from '@acme/ui'
+import { PageHeader } from '~components/app/PageHeader'
 import { TransferList } from '~components/transfers/TransferList'
-import {
-  NoCustomerAccount,
-  TransferPageHeader,
-} from '~components/transfers/TransferPageParts'
+import { NoCustomerAccount } from '~components/transfers/TransferPageParts'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
 import { getPageCustomer } from '~server/pages/customer'
@@ -24,15 +22,13 @@ export default async function TransfersPage() {
   const customer = await getPageCustomer(access.session.user.id)
 
   return (
-    <div className="flex max-w-3xl flex-col gap-8">
-      <TransferPageHeader
-        back={false}
+    <div className="flex flex-col gap-6">
+      <PageHeader
         title="Transfers"
-        description="Money in from your bank, and out to your bank or to an address, newest first."
         actions={
           customer && (
             <div className="flex gap-2">
-              <Button asChild variant="outline">
+              <Button asChild>
                 <Link href="/app/deposit">
                   <ArrowDownToLine aria-hidden />
                   Deposit

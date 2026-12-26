@@ -10,8 +10,10 @@ import {
   addDestination,
   coolOffHours,
   destinationView,
+  listedDestinationView,
   listDestinations,
 } from '~server/transfers'
+import { counterpartiesOrNull } from '~server/travel-rule/vendor'
 
 export const GET = defineRoute(listDestinationsContract)(async ({
   db,
@@ -20,10 +22,12 @@ export const GET = defineRoute(listDestinationsContract)(async ({
 }) => {
   const customer = await requireCustomer(db, session)
   const destinations = await listDestinations(db, customer.id)
+  const providers = await counterpartiesOrNull()
   return {
     status: 200,
     body: {
-      destinations: destinations.map((row) => destinationView(row, now)),
+      destinations: destinations.map((row) => listedDestinationView(row, now)),
+      providers,
       coolOffHours: coolOffHours(),
     },
   }
@@ -45,6 +49,7 @@ export const POST = defineRoute(addDestinationContract)(async ({
     customerId: customer.id,
     label: body.label,
     address: body.address,
+    details: { providerId: null, recipientName: null, ...body.details },
     actor: { type: 'user', id: session.user.id },
     requestId,
     now,

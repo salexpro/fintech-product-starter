@@ -20,16 +20,22 @@ import {
   TRANSFER_KINDS,
   TRANSFER_RAILS,
 } from '~domain/transfers/transfer'
+import { TRAVEL_RULE_STATES } from '~domain/travel-rule/record'
 import { API_ERROR_CODES } from '~lib/api/problem'
 
 import { defineContract, type RouteProblem } from '../contract'
 import {
   actionGateSchemas,
+  approvalPendingProblem,
   auditTrailSchema,
+  customerNameSchema,
   decimalAmountSchema,
   expectedVersionSchema,
+  onlyAskSchema,
+  ledgerAheadProblem,
   ledgerPostingSchema,
   pageLimit,
+  recordApprovalSchema,
   staleRecordProblem,
   timelineEntrySchema,
   versionSchema,
@@ -89,6 +95,7 @@ const opsTransferSummaryShape = {
     description: 'The reason in a few words, when there are words for it.',
   }),
   customerId: z.uuid(),
+  customerName: customerNameSchema,
   asset: z.string().meta({ description: 'USD or ACUSD.' }),
   amount: decimalAmountSchema,
   providerReference: z.string().nullable().meta({
@@ -111,6 +118,9 @@ export const opsTransferSummarySchema = z.object(opsTransferSummaryShape).meta({
 const transferOutboxEventSchema = z
   .object({
     id: z.string().meta({ description: 'The order it was appended in.' }),
+    eventId: z.uuid().meta({
+      description: 'The id the outbox knows it by: `getOutboxEvent` takes it.',
+    }),
     type: z.string().meta({ description: 'Such as transfer.status_due.' }),
     status: z.enum(OUTBOX_STATUSES),
     attempts: z.int().min(0),
@@ -144,6 +154,10 @@ export const opsTransferSchema = z
     nextAttemptAt: z.iso.datetime().nullable().meta({
       description: 'When the provider is asked next. Null while nothing waits.',
     }),
+    waitsUntil: z.iso.datetime().nullable().meta({
+      description:
+        'Until when a withdrawal is not handed over, because the customer got back into their account a short while ago. Nobody can end that early. Null for every other transfer.',
+    }),
     completedAt: z.iso.datetime().nullable(),
     settledAt: z.iso.datetime().nullable(),
     counterparty: z
@@ -164,6 +178,10 @@ export const opsTransferSchema = z
       userId: z.string(),
       name: z.string().nullable(),
       email: z.string().nullable(),
+      businessName: z.string().nullable().meta({
+        description:
+          'The approved legal name of a business. Null for a person, whose name is above.',
+      }),
       status: z.enum(CUSTOMER_STATUSES),
       verified: z.boolean(),
     }),
@@ -209,11 +227,22 @@ export const opsTransferSchema = z
       })
       .nullable()
       .meta({ description: 'That hold, when it can be read.' }),
+    travelRule: z
+      .object({ state: z.enum(TRAVEL_RULE_STATES), stateLabel: z.string() })
+      .nullable()
+      .meta({
+        description:
+          'Where the Travel Rule record of a send to an address stands. Null for any other transfer, for one from before the records, and for a role that does not read them.',
+      }),
     payout: z
       .object({
         payable: z.boolean(),
         because: z.string().nullable().meta({
           description: 'Why not, in words. Null when the customer is payable.',
+        }),
+        frozenSince: z.boolean().meta({
+          description:
+            'Whether the account was frozen after the customer asked for this payout, or after a person last sent it on. It then stops at its hand-over, also once the account goes on, and only a person who sends it back lets it go out.',
         }),
       })
       .nullable()
@@ -239,13 +268,21 @@ export const opsTransferSchema = z
     }),
     exits: z
       .array(
-        z.object({ to: transferExitSchema, effect: transferExitEffectSchema })
+        z.object({
+          to: transferExitSchema,
+          effect: transferExitEffectSchema,
+          secondPerson: z.boolean().meta({
+            description:
+              'Whether it needs a second person now. Carrying on does only where it decides about money the system stopped, by the reason of the park or by a freeze since.',
+          }),
+        })
       )
       .meta({
         description:
           'The ways out of `parked` the machine allows for this transfer, in order. Empty while it is not parked.',
       }),
     actions: transferActionsSchema,
+    approval: recordApprovalSchema,
   })
   .meta({
     id: 'OpsTransfer',
@@ -285,6 +322,10 @@ export const listOpsTransfersContract = defineContract({
     query: z.object({
       state: opsTransferStateSchema.optional().meta({
         description: 'One state, such as `parked`. Every state when left out.',
+      }),
+      view: z.enum(['stuck']).optional().meta({
+        description:
+          '`stuck`: only those that do not go on without a person, as the home of the console counts them. Parked, behind a dead outbox event, or with an answer of the provider that cannot be read.',
       }),
       kind: z.enum(TRANSFER_KINDS).optional().meta({
         description: '`deposit` or `withdrawal`. Both when left out.',
@@ -344,7 +385,7 @@ export const resolveTransferContract = defineContract({
   path: '/api/ops/v1/transfers/{transferId}/resolve',
   summary: 'Resolve a parked transfer',
   description:
-    'Sends a parked transfer back to the state it was parked from, to carry on, or on to an end: `settled` posts the settlement, `failed` and `returned` undo what was posted. Send one of its `exits` as `to`, why as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one, and is refused for a transfer of your own customer account.',
+    'Sends a parked transfer back to the state it was parked from, to carry on, or on to an end: `settled` posts the settlement, `failed` and `returned` undo what was posted. Send one of its `exits` as `to`, why as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one, and is refused for a transfer of your own customer account. From the amount of SECOND_APPROVAL_FROM on, an end, and carrying on where the `exits` say `secondPerson`, changes nothing, files a request for a second person and answers 202.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:transfers:resolve',
@@ -358,14 +399,21 @@ export const resolveTransferContract = defineContract({
       to: transferExitSchema,
       note: transferResolveNoteSchema,
       expectedVersion: expectedVersionSchema,
+      onlyAsk: onlyAskSchema,
     }),
   },
   responses: {
     200: { description: 'The transfer, resolved.', body: opsTransferSchema },
+    202: {
+      description: 'Filed for a second person. The transfer is still parked.',
+      body: opsTransferSchema,
+    },
   },
   problems: [
     notFound,
     staleRecordProblem,
+    ledgerAheadProblem,
+    approvalPendingProblem,
     {
       status: 409,
       code: TRANSFER_OPS_ERROR_CODES.not_parked,

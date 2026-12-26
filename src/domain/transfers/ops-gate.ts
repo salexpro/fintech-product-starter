@@ -1,3 +1,5 @@
+import { HOLD_OPS_COPY } from '~domain/compliance/hold-copy'
+import type { HoldReason } from '~domain/compliance/holds'
 import type { Permission } from '../authz/permissions'
 import {
   DEMO_JOURNEY_CODES,
@@ -314,6 +316,33 @@ export function exitEffectOf(
   return 'resume'
 }
 
+/** What the question whether a way out passes a freeze needs of a transfer. */
+export interface FreezeFacts {
+  kind: TransferKind
+  /**
+   * Whether the account was frozen after the customer asked for it, or after
+   * a person last sent it on (wasFrozenSince in src/domain/customers).
+   */
+  frozenSince: boolean
+}
+
+/**
+ * Whether a way out sends a payout on to its hand-over, where a freeze stops
+ * it. No freeze stops a deposit that was tried, nor a payout the provider has.
+ */
+export const sendsPayoutOn = (kind: TransferKind, to: TransferExit): boolean =>
+  kind === 'withdrawal' && (to === 'created' || to === 'submitting')
+
+/**
+ * Whether carrying on takes a payout past a freeze. What a customer asked for
+ * before a freeze stops at its hand-over, whatever it was parked for, and a
+ * person who carries on lets it go out after all.
+ */
+export const passesFreeze = (
+  { kind, frozenSince }: FreezeFacts,
+  to: TransferExit
+): boolean => frozenSince && sendsPayoutOn(kind, to)
+
 /** One way out of `parked` for a transfer, and what it does. */
 export interface TransferExitOption {
   to: TransferExit
@@ -342,6 +371,22 @@ export const EXIT_EFFECT_LABELS: Record<ExitEffect, string> = {
   return: 'Mark returned',
 }
 
+/**
+ * The words on the button. A deposit parked at `settled` is one the bank
+ * took back: there is no step to carry on with, only a loss to accept.
+ */
+export const exitLabelOf = (
+  parkedFrom: TransferState,
+  to: TransferExit
+): string =>
+  parkedFrom === 'settled' && to === 'settled'
+    ? 'Keep it settled'
+    : EXIT_EFFECT_LABELS[exitEffectOf(parkedFrom, to)]
+
+/** Said wherever a person can fail a payout the provider may have. */
+export const PROVIDER_MAY_HAVE_WARNING =
+  'The provider may have taken this payout. Ask it first, and settle it if there is one. Failing a payout the provider took pays the customer twice.'
+
 /** What carrying on does, by kind and the step it goes back to. */
 const RESUME_LINES: Record<
   TransferKind,
@@ -355,7 +400,7 @@ const RESUME_LINES: Record<
     pending:
       'Carry on from the step it stopped at: the bank is asked where it stands again, with a fresh set of checks.',
     settled:
-      'Keep it settled and watch for the return again. Nothing moves in the ledger.',
+      'Keep it settled although the bank took the money back. The customer keeps the money and the platform bears the loss. This is final: the bank is not asked about this deposit again.',
   },
   withdrawal: {
     created:
@@ -390,10 +435,18 @@ const END_LINES: Record<
 export function exitLineOf(
   kind: TransferKind,
   parkedFrom: TransferState,
-  to: TransferExit
+  to: TransferExit,
+  /** What carrying on depends on: why it was parked, and a freeze since. */
+  stopped: { reason?: string | null; frozenSince?: boolean } = {}
 ): string {
   const effect = exitEffectOf(parkedFrom, to)
   if (effect !== 'resume') return END_LINES[kind][effect]
+  if (stopped.reason === TRANSFER_REASONS.customer_not_payable) {
+    return 'Pay it out after all. It stopped because the customer could not be paid. They are checked once more, and the payout goes out only if they can be paid now.'
+  }
+  if (passesFreeze({ kind, frozenSince: stopped.frozenSince ?? false }, to)) {
+    return 'Pay it out after all. The account was frozen after the customer asked for it, so it would not go out by itself. The customer is checked once more, and the payout goes out only if they can be paid now.'
+  }
   return (
     RESUME_LINES[kind][parkedFrom] ??
     'Carry on from the step it stopped at. Background work takes it from there.'
@@ -536,7 +589,17 @@ const PARK_REASON_COPY: Readonly<Record<string, ParkReasonCopy>> = {
   [TRANSFER_REASONS.customer_not_payable]: {
     label: 'The customer could not be paid',
     meaning:
-      'When the payout was due, the customer was not active or had lost the customer role. Nothing was sent.',
+      'When the payout was due, the account was frozen or had been since the customer asked, or the customer role was gone. Nothing was sent.',
+  },
+  [TRANSFER_REASONS.destination_removed]: {
+    label: 'The customer removed the address',
+    meaning:
+      'The customer took the address off their list after an earlier try that may have reached the custodian. Carrying on parks it again. Ask the custodian whether it holds the send, then settle it or mark it failed.',
+  },
+  [TRANSFER_REASONS.travel_rule_not_satisfied]: {
+    label: 'No satisfied Travel Rule record',
+    meaning:
+      'The payout of this send came due without one, as for a send from before the app kept them. Carrying on parks it again. Ask the custodian whether it holds the send, then settle it or mark it failed.',
   },
 }
 
@@ -568,10 +631,26 @@ const REASON_LABELS: Readonly<Record<string, string>> = {
   [TRANSFER_REASONS.send_failed_on_network]: 'The send failed on the network',
   [TRANSFER_REASONS.screening_released]: 'Released after a review',
   [TRANSFER_REASONS.screening_rejected]: 'Rejected after a review',
-  [TRANSFER_REASONS.destination_removed]: 'The customer removed the address',
+  [TRANSFER_REASONS.destination_removed]:
+    PARK_REASON_COPY[TRANSFER_REASONS.destination_removed].label,
   [TRANSFER_REASONS.customer_not_payable]:
     PARK_REASON_COPY[TRANSFER_REASONS.customer_not_payable].label,
+  [TRANSFER_REASONS.account_frozen]:
+    'The account was frozen before it was sent',
+  [TRANSFER_REASONS.travel_rule_satisfied]:
+    'Its Travel Rule record is satisfied',
+  [TRANSFER_REASONS.recipient_not_confirmed]:
+    'The provider did not confirm the recipient',
+  [TRANSFER_REASONS.travel_rule_declined]:
+    'The provider declined the Travel Rule details',
+  [TRANSFER_REASONS.travel_rule_rejected]: 'Rejected at the Travel Rule review',
+  [TRANSFER_REASONS.travel_rule_missing]:
+    'Made before Travel Rule records, so stopped',
+  [TRANSFER_REASONS.travel_rule_not_satisfied]:
+    PARK_REASON_COPY[TRANSFER_REASONS.travel_rule_not_satisfied].label,
   [TRANSFER_REASONS.resumed]: 'Sent back to carry on',
+  [TRANSFER_REASONS.ended_by_lost_run]:
+    'Ended by a step that was lost. Only the ledger kept it',
   PROVIDER_REJECTED: 'The provider refused it',
   ...TRANSFER_RESOLVE_NOTE_LABELS,
 }
@@ -579,5 +658,9 @@ const REASON_LABELS: Readonly<Record<string, string>> = {
 /** A reason code of a transfer in a few words, or null for one this file does not know. */
 export function transferReasonLabel(reason: string | null): string | null {
   if (reason === null) return null
-  return Object.hasOwn(REASON_LABELS, reason) ? REASON_LABELS[reason] : null
+  if (Object.hasOwn(REASON_LABELS, reason)) return REASON_LABELS[reason]
+  // Why screening held it, in the words of the hold
+  return Object.hasOwn(HOLD_OPS_COPY, reason)
+    ? HOLD_OPS_COPY[reason as HoldReason].label
+    : null
 }

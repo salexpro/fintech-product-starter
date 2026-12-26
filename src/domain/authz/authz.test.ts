@@ -72,6 +72,32 @@ describe('the permission matrix', () => {
       ops_admin: true,
       auditor: false,
     },
+    'ops:customers:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    // One person is enough to stop money. Letting an account go on takes
+    // an admin who asks, and somebody else who approves
+    'ops:customers:freeze': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: false,
+    },
+    'ops:customers:unfreeze': {
+      customer: false,
+      ops_reviewer: false,
+      ops_admin: true,
+      auditor: false,
+    },
+    'ops:second-factor:remove': {
+      customer: false,
+      ops_reviewer: false,
+      ops_admin: true,
+      auditor: false,
+    },
     'ops:kyc:read': {
       customer: false,
       ops_reviewer: true,
@@ -84,6 +110,18 @@ describe('the permission matrix', () => {
       ops_admin: true,
       auditor: false,
     },
+    'ops:kyb:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:kyb:decide': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: false,
+    },
     'ops:holds:read': {
       customer: false,
       ops_reviewer: true,
@@ -91,6 +129,42 @@ describe('the permission matrix', () => {
       auditor: true,
     },
     'ops:holds:decide': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: false,
+    },
+    'ops:approvals:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:approvals:decide': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: false,
+    },
+    'ops:limits:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:limits:change': {
+      customer: false,
+      ops_reviewer: false,
+      ops_admin: true,
+      auditor: false,
+    },
+    'ops:travel-rule:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:travel-rule:decide': {
       customer: false,
       ops_reviewer: true,
       ops_admin: true,
@@ -120,6 +194,18 @@ describe('the permission matrix', () => {
       ops_admin: true,
       auditor: false,
     },
+    'ops:recon:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:recon:resolve': {
+      customer: false,
+      ops_reviewer: false,
+      ops_admin: true,
+      auditor: false,
+    },
     'ops:outbox:read': {
       customer: false,
       ops_reviewer: true,
@@ -143,6 +229,30 @@ describe('the permission matrix', () => {
       ops_reviewer: false,
       ops_admin: true,
       auditor: true,
+    },
+    'ops:alerts:read': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:alerts:take': {
+      customer: false,
+      ops_reviewer: true,
+      ops_admin: true,
+      auditor: false,
+    },
+    'ops:integrations:read': {
+      customer: false,
+      ops_reviewer: false,
+      ops_admin: true,
+      auditor: true,
+    },
+    'ops:integrations:manage': {
+      customer: false,
+      ops_reviewer: false,
+      ops_admin: true,
+      auditor: false,
     },
   }
 
@@ -196,10 +306,12 @@ describe('the permission matrix', () => {
     )
   })
 
-  it('leaves the actions that move or return money, and background work, to admins', () => {
+  it('leaves the actions that move or return money, limits, and background work, to admins', () => {
     for (const permission of [
       'ops:transfers:resolve',
       'ops:orders:resolve',
+      'ops:recon:resolve',
+      'ops:limits:change',
       'ops:outbox:manage',
     ] as const) {
       expect(
@@ -226,13 +338,21 @@ describe('the permission matrix', () => {
     expect(permissionsFor(['customer', 'auditor'])).toEqual([
       'ops:console:access',
       'ops:users:read',
+      'ops:customers:read',
       'ops:kyc:read',
+      'ops:kyb:read',
       'ops:holds:read',
+      'ops:travel-rule:read',
       'ops:transfers:read',
       'ops:orders:read',
+      'ops:recon:read',
+      'ops:approvals:read',
+      'ops:limits:read',
       'ops:outbox:read',
       'ops:ledger:read',
       'ops:audit:read',
+      'ops:alerts:read',
+      'ops:integrations:read',
     ])
     expect(permissionsFor(['auditor', 'ops_admin'])).toEqual([...PERMISSIONS])
   })

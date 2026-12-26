@@ -42,7 +42,7 @@ async function sent() {
   )
 }
 
-const submit = () => screen.getByRole('button', { name: 'Deposit' })
+const submit = () => screen.getByRole('button', { name: /^Deposit/ })
 
 describe('DepositForm', () => {
   it('says the product limits, or the demo cap in demo mode', () => {
@@ -62,6 +62,35 @@ describe('DepositForm', () => {
     )
     expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
       'From $1.00 to $5,000.00 per deposit in the demo.'
+    )
+  })
+
+  it('names one largest amount in demo mode: the cap, in the hint and in the refusal', async () => {
+    renderWith(
+      <DemoCapsProvider on>
+        <DepositForm onCreated={vi.fn()} />
+      </DemoCapsProvider>,
+      seededClient()
+    )
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Amount'), '999999')
+    await user.click(submit())
+    const field = screen.getByLabelText('Amount')
+    expect(field).toHaveAccessibleDescription(
+      /In the demo, a deposit is at most \$5,000\.00\./
+    )
+    // Never the product's limit beside the demo's
+    expect(field).not.toHaveAccessibleDescription(/25,000/)
+    expect(await sent()).toEqual([])
+  })
+
+  it('names the product limit outside demo mode', async () => {
+    renderWith(<DepositForm onCreated={vi.fn()} />, seededClient())
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Amount'), '999999')
+    await user.click(submit())
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      /The largest deposit is \$25,000\.00\./
     )
   })
 
@@ -126,7 +155,12 @@ describe('DepositForm', () => {
 
   it('asks for an amount and an account', async () => {
     renderWith(<DepositForm onCreated={vi.fn()} />, seededClient())
+    // On, and says only what it does until there is an amount to send
+    expect(submit()).toBeEnabled()
+    expect(submit()).toHaveTextContent(/^Deposit$/)
+    expect(submit()).toHaveClass('h-12', 'w-full')
     await userEvent.click(submit())
+    await waitFor(() => expect(screen.getByLabelText('Amount')).toHaveFocus())
 
     const alerts = await screen.findAllByRole('alert')
     expect(alerts.map((alert) => alert.textContent)).toEqual([
@@ -144,7 +178,8 @@ describe('DepositForm', () => {
     const onCreated = vi.fn()
     renderWith(<DepositForm onCreated={onCreated} />, seededClient())
 
-    const user = await fillTransfer('120.50')
+    const user = await fillTransfer('1,120.5')
+    expect(submit()).toHaveTextContent(/^Deposit \$1,120\.50$/)
     await user.click(submit())
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
@@ -157,12 +192,12 @@ describe('DepositForm', () => {
     expect(write).toEqual({
       url: '/api/v1/deposits',
       key: expect.stringMatching(/^[0-9a-f-]{36}$/),
-      body: { amount: '120.50', fundingSourceId: 'fs_demo_checking' },
+      body: { amount: '1120.5', fundingSourceId: 'fs_demo_checking' },
     })
     // Nothing on screen claims success before the server answers
     expect(onCreated).not.toHaveBeenCalled()
 
-    answer(json({ transfer: transfer({ amount: '120.50' }) }, 201))
+    answer(json({ transfer: transfer({ amount: '1120.50' }) }, 201))
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(transfer().id))
   })
 
@@ -221,7 +256,7 @@ describe('DepositForm', () => {
     expect(submit()).toBeDisabled()
     expect(
       screen.getByText(
-        'Verify your identity first. Until then you cannot move money.'
+        'Finish verification first. Until then you cannot move money.'
       )
     ).toBeInTheDocument()
   })

@@ -42,6 +42,13 @@ export interface BrokerFill {
   /** Price of one whole share, at the price scale. */
   price: bigint
   executedAt: Date
+  /**
+   * When the broker pays for a sale, or is paid for a buy. In the US that is
+   * the first business day after the trade at the latest, unless both sides
+   * agreed on another (17 CFR 240.15c6-1). What a sale brought in does not
+   * leave the platform before (docs/limits.md).
+   */
+  settlesAt: Date
 }
 
 export interface BrokerOrder {
@@ -96,6 +103,16 @@ export interface BrokerPort {
   placeOrder(input: PlaceBrokerOrderInput): Promise<{ ref: string }>
   /** Where an order stands, with all its fills. */
   getOrder(ref: string, now: Date): Promise<BrokerOrder>
+  /**
+   * The order that was placed under this key, or null when there is none
+   * and a call that is still on its way will make none. It places nothing.
+   *
+   * The app asks it when it must not place an order any more, and an
+   * earlier call may have got through without an answer. A null gives the
+   * customer's money back, so an adapter that cannot be sure throws a
+   * retryable error instead.
+   */
+  findOrder(key: string, now: Date): Promise<BrokerOrder | null>
   /**
    * Asks the broker to stop an order. It answers with where the order
    * stands after that: cancelled, or already in a final state, in

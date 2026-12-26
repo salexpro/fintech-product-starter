@@ -7,7 +7,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react'
-import { ShieldCheck } from 'lucide-react'
+import { KeyRound, ShieldCheck } from 'lucide-react'
 
 import { Button } from '../Button'
 import {
@@ -19,6 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../Dialog'
+import { Divider } from '../Divider'
 import { Field } from '../Field'
 import { LoadingSpinner } from '../LoadingSpinner'
 import { OTPInput } from '../OTPInput'
@@ -35,8 +36,14 @@ export interface StepUpCodeField {
 export interface StepUpDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** Name what is approved, such as "Send 5.00 ACUSD", when it is one thing. */
   title?: ReactNode
-  /** What the person is verifying for, in a sentence. */
+  /**
+   * What the person checks before they give the code, such as who a payment
+   * goes to: an InfoList. It is read out with the description.
+   */
+  details?: ReactNode
+  /** How to verify and what for, in a sentence. */
   description?: ReactNode
   /**
    * `ready` shows the code field. `loading` waits to learn how the
@@ -49,7 +56,20 @@ export interface StepUpDialogProps {
    * what `describeError` returns.
    */
   onVerify: (code: string) => Promise<void>
-  /** Turns a rejection into the message under the field. */
+  /**
+   * Offers a passkey above the code field. Runs when its button is
+   * pressed, and works like `onVerify`: resolve once the server has
+   * confirmed it, and reject to stay open. The person can then go on
+   * with the code.
+   */
+  onUsePasskey?: () => Promise<void>
+  passkeyLabel?: string
+  /**
+   * Turn off for someone who has a passkey and no authenticator app:
+   * there is no code they could enter.
+   */
+  codeField?: boolean
+  /** Turns a rejection into the message under the field or the passkey. */
   describeError?: (error: unknown) => ReactNode
   /** Shown instead of the field when the state is `unavailable`. */
   unavailable?: ReactNode
@@ -88,14 +108,23 @@ const defaultError = () =>
  * answer closes the dialog. While a check is running the dialog cannot
  * be closed, so a person is not left wondering whether it went through.
  * The code is sent as soon as the last digit is in.
+ *
+ * With `onUsePasskey`, a passkey is offered first and the code under it.
+ *
+ * A code that approves one payment says which: the amount in the `title`,
+ * and who gets it in the `details`, above the code.
  */
 export function StepUpDialog({
   open,
   onOpenChange,
   title = 'Verify it is you',
+  details,
   description = 'Enter the 6-digit code from your authenticator app.',
   state = 'ready',
   onVerify,
+  onUsePasskey,
+  passkeyLabel = 'Use a passkey',
+  codeField = true,
   describeError = defaultError,
   unavailable = 'Set up an authenticator app first. You can do that in your security settings.',
   codeLength = 6,
@@ -105,20 +134,26 @@ export function StepUpDialog({
   cancelLabel = 'Cancel',
 }: StepUpDialogProps) {
   const [code, setCode] = useState('')
-  const [pending, setPending] = useState(false)
+  const [checking, setChecking] = useState<'code' | 'passkey' | null>(null)
+  const pending = checking !== null
+  const [passkeyError, setPasskeyError] = useState<ReactNode>(null)
   const [error, setError] = useState<ReactNode>(null)
   const input = useRef<HTMLInputElement>(null)
   const verifyButton = useRef<HTMLButtonElement>(null)
+  const passkeyButton = useRef<HTMLButtonElement>(null)
+  const offersPasskey = onUsePasskey !== undefined
+  const offersCode = state === 'ready' && codeField
   // Set by `fill`: Verify takes the focus once the code is in, and so
   // is enabled
   const focusVerify = useRef(false)
 
   // The dialog can open before it knows how the person can verify. The
-  // code field takes the focus when it appears, not the Cancel button
-  // that happened to be there first.
+  // first way to do it takes the focus when it appears, not the Cancel
+  // button that happened to be there first.
   useEffect(() => {
-    if (open && state === 'ready') input.current?.focus()
-  }, [open, state])
+    if (!open || state !== 'ready') return
+    ;(offersPasskey ? passkeyButton : input).current?.focus()
+  }, [open, state, offersPasskey])
 
   useEffect(() => {
     if (!focusVerify.current || code.length !== codeLength) return
@@ -139,25 +174,47 @@ export function StepUpDialog({
     if (!next) {
       setCode('')
       setError(null)
+      setPasskeyError(null)
     }
     onOpenChange(next)
   }
 
   const verify = async (value: string) => {
     if (pending || value.length !== codeLength) return
-    setPending(true)
+    setChecking('code')
     setError(null)
+    setPasskeyError(null)
     try {
       await onVerify(value)
-      setPending(false)
+      setChecking(null)
       setCode('')
       onOpenChange(false)
     } catch (failure) {
-      setPending(false)
+      setChecking(null)
       setCode('')
       setError(describeError(failure))
       // Back to the field, ready for the next code
       requestAnimationFrame(() => input.current?.focus())
+    }
+  }
+
+  const applyPasskey = async () => {
+    if (pending || !onUsePasskey) return
+    setChecking('passkey')
+    setError(null)
+    setPasskeyError(null)
+    try {
+      await onUsePasskey()
+      setChecking(null)
+      setCode('')
+      onOpenChange(false)
+    } catch (failure) {
+      setChecking(null)
+      setPasskeyError(describeError(failure))
+      // The other way is right there, or there is only this one
+      requestAnimationFrame(() =>
+        (input.current ?? passkeyButton.current)?.focus()
+      )
     }
   }
 
@@ -174,10 +231,10 @@ export function StepUpDialog({
         onInteractOutside={(event) => pending && event.preventDefault()}
         onEscapeKeyDown={(event) => pending && event.preventDefault()}
         onOpenAutoFocus={(event) => {
-          // Straight to the code, not to the close button
+          // Straight to the first way to verify, not to the close button
           if (state !== 'ready') return
           event.preventDefault()
-          input.current?.focus()
+          ;(offersPasskey ? passkeyButton : input).current?.focus()
         }}
       >
         <form onSubmit={submit} noValidate className="flex min-h-0 flex-col">
@@ -189,7 +246,20 @@ export function StepUpDialog({
               <ShieldCheck />
             </span>
             <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{description}</DialogDescription>
+            {details ? (
+              <DialogDescription asChild>
+                {/* As wide as the code field: the header leaves room for
+                    the close button, which is above this */}
+                <div className="-mr-8 flex flex-col gap-3">
+                  <div className="mt-1.5 border-y border-border py-3">
+                    {details}
+                  </div>
+                  <p>{description}</p>
+                </div>
+              </DialogDescription>
+            ) : (
+              <DialogDescription>{description}</DialogDescription>
+            )}
           </DialogHeader>
           <DialogBody className="flex flex-col gap-3">
             {state === 'loading' && (
@@ -202,7 +272,28 @@ export function StepUpDialog({
                 {unavailable}
               </p>
             )}
-            {state === 'ready' && (
+            {state === 'ready' && offersPasskey && (
+              <>
+                <Button
+                  ref={passkeyButton}
+                  variant="outline"
+                  fullWidth
+                  loading={checking === 'passkey'}
+                  disabled={checking === 'code'}
+                  onClick={() => void applyPasskey()}
+                >
+                  <KeyRound aria-hidden />
+                  {passkeyLabel}
+                </Button>
+                {passkeyError && (
+                  <p role="alert" className="text-caption text-danger-100">
+                    {passkeyError}
+                  </p>
+                )}
+                {offersCode && <Divider label="or" />}
+              </>
+            )}
+            {offersCode && (
               <Field
                 label={codeLabel}
                 error={error ? <span role="alert">{error}</span> : undefined}
@@ -221,7 +312,7 @@ export function StepUpDialog({
                 />
               </Field>
             )}
-            {state === 'ready' && codeHelp && (
+            {offersCode && codeHelp && (
               <CodeHelp render={codeHelp} fill={fill} />
             )}
           </DialogBody>
@@ -233,12 +324,16 @@ export function StepUpDialog({
             >
               {state === 'unavailable' ? 'Close' : cancelLabel}
             </Button>
-            {state !== 'unavailable' && (
+            {state !== 'unavailable' && codeField && (
               <Button
                 ref={verifyButton}
                 type="submit"
-                loading={pending}
-                disabled={state !== 'ready' || code.length !== codeLength}
+                loading={checking === 'code'}
+                disabled={
+                  (pending && checking !== 'code') ||
+                  state !== 'ready' ||
+                  code.length !== codeLength
+                }
               >
                 {verifyLabel}
               </Button>

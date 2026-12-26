@@ -39,6 +39,9 @@ const DEPOSIT_DISPLAY: Record<DepositState, TransferDisplayState> = {
 const WITHDRAWAL_DISPLAY: Record<WithdrawalState, TransferDisplayState> = {
   created: 'processing',
   held: 'in_review',
+  // Also while a person looks at the Travel Rule record: the customer
+  // is not told that one does
+  exchanging: 'processing',
   submitting: 'processing',
   submitted: 'processing',
   settled: 'completed',

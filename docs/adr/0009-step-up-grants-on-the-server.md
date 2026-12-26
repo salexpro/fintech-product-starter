@@ -24,19 +24,14 @@ request it unlocks. Where it is remembered decides how safe it is.
 ## Decision
 
 A verification becomes a **grant**: a row in `step_up_grants` for one
-user, one session and one scope. The browser never holds it.
+user, one session and one scope. The browser never holds it. Where money
+can leave or somebody gets access it is for one request as well, which
+[ADR 0023](0023-a-code-approves-one-payment.md) added later.
 
-- **Scopes and windows are policy** (`src/domain/step-up/policy.ts`):
-
-  | Scope                                                      | Window | Use  |
-  | ---------------------------------------------------------- | ------ | ---- |
-  | `withdrawal:create`                                        | 300 s  | Once |
-  | `ops:transfer:resolve`, `ops:order:resolve`                | 300 s  | Once |
-  | `destination:add`, `api_key:create`, `api_key:rotate`      | 300 s  | Many |
-  | `security:change`                                          | 600 s  | Many |
-  | `ops:hold:release`, `ops:role:assign`, `ops:outbox:switch` | 600 s  | Many |
-  | `ops:outbox:requeue`                                       | 600 s  | Many |
-
+- **Scopes and windows are policy** (`src/domain/step-up/policy.ts`). Each
+  scope says how long a grant lasts, five or ten minutes, and what it covers:
+  one request, the next write, or every write in that time.
+  [The list](../step-up.md#scopes) is in one place.
 - **One guard reads grants**: `requireStepUp(scope)` in
   `src/server/auth/step-up-guard.ts`. `defineRoute` calls it for every
   route whose contract names a scope, and a test fails if anything else
@@ -54,13 +49,14 @@ user, one session and one scope. The browser never holds it.
 - **A credential that cannot show a prompt gets a 400.** An API key can
   never answer a challenge, so it is told that plainly.
 - **One proof, one grant.** The grant stores what the proof was, such
-  as the time step of a TOTP code, under a unique index. A code that was
+  as the time step of a TOTP code or the id of a passkey challenge,
+  under a unique index. A code that was
   seen cannot be turned into a second grant.
 - **A grant cannot be edited.** A trigger allows one change to a row:
   `consumed_at` set, once.
 - **The browser keeps a note, not a credential.** A memory-only store
-  remembers which scopes the person verified for, so the interface does
-  not ask twice. Nothing depends on it. A wrong note costs one extra
+  remembers what the person verified for, so the interface does not ask
+  twice. Nothing depends on it. A wrong note costs one extra
   prompt.
 
 ### The kill switch is an environment variable

@@ -12,22 +12,22 @@ import {
   Skeleton,
   type DataTableColumn,
 } from '@acme/ui'
+import { amountDisplayOf } from '~components/ops/format'
 import { TEXT_LINK } from '~components/ops/text-link'
 import { errorMessage } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
-import {
-  amountText,
-  ledgerHealthQueryOptions,
-  type LedgerHealth,
-} from './ledger-query'
+import { ledgerHealthQueryOptions, type LedgerHealth } from './ledger-query'
+import { LedgerAmount } from './LedgerAmount'
+import { LedgerComparison } from './LedgerComparison'
 
 type Mismatch = LedgerHealth['balanceMismatches'][number]
 
 const LINK =
   'rounded-control text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring'
 
-const mismatchColumns: DataTableColumn<Mismatch>[] = [
+/** `cached` is what the store of the ledger says: a table, or TigerBeetle. */
+const mismatchColumns = (store: string): DataTableColumn<Mismatch>[] => [
   {
     id: 'account',
     header: 'Account',
@@ -47,15 +47,21 @@ const mismatchColumns: DataTableColumn<Mismatch>[] = [
   },
   {
     id: 'cached',
-    header: 'In the cache',
-    numeric: true,
-    cell: (row) => amountText(row.cached, row.asset),
+    header: store,
+    unit: 'ACUSD',
+    amount: ({ cached, asset }) => ({
+      value: cached,
+      ...amountDisplayOf(asset),
+    }),
   },
   {
     id: 'entries',
     header: 'In the entries',
-    numeric: true,
-    cell: (row) => amountText(row.entries, row.asset),
+    unit: 'ACUSD',
+    amount: ({ entries, asset }) => ({
+      value: entries,
+      ...amountDisplayOf(asset),
+    }),
   },
 ]
 
@@ -64,6 +70,9 @@ const mismatchColumns: DataTableColumn<Mismatch>[] = [
  * journal balances, and every balance the cache holds equals its
  * entries. Anything else means a write went around post(), and each
  * list says where to look.
+ *
+ * With the ledger in TigerBeetle the balances are its own, a request that
+ * was lost makes them differ as well, and what to do is said below them.
  */
 export function LedgerHealthPanel() {
   const health = useQuery(ledgerHealthQueryOptions())
@@ -106,15 +115,25 @@ export function LedgerHealthPanel() {
             {data.summary}
           </InfoCard>
 
+          {data.tigerBeetle && (
+            <LedgerComparison comparison={data.tigerBeetle} />
+          )}
+
           {data.balanceMismatches.length > 0 && (
             <Card padding="none" className="overflow-hidden">
               <DataTable
-                columns={mismatchColumns}
+                columns={mismatchColumns(
+                  data.tigerBeetle ? 'In TigerBeetle' : 'In the cache'
+                )}
                 rows={data.balanceMismatches}
                 rowKey={(row) =>
                   `${row.account.code}:${row.asset}:${row.bucket.code}`
                 }
-                caption="Balances the cache holds that the entries disagree with"
+                caption={
+                  data.tigerBeetle
+                    ? 'Balances in TigerBeetle that the entries disagree with'
+                    : 'Balances the cache holds that the entries disagree with'
+                }
                 showCaption
                 empty={{ title: 'None' }}
               />
@@ -123,12 +142,13 @@ export function LedgerHealthPanel() {
 
           {data.assetImbalances.length > 0 && (
             <Card padding="sm">
-              <h3 className="text-label text-fg">Assets that do not balance</h3>
+              <h2 className="text-label text-fg">Assets that do not balance</h2>
               <ul className="text-body-sm text-fg">
                 {data.assetImbalances.map((row) => (
                   <li key={row.asset}>
                     Every {row.asset} entry together comes to{' '}
-                    {amountText(row.net, row.asset)}, not zero.
+                    <LedgerAmount amount={row.net} asset={row.asset} />, not
+                    zero.
                   </li>
                 ))}
               </ul>
@@ -137,9 +157,9 @@ export function LedgerHealthPanel() {
 
           {data.unbalancedJournals.length > 0 && (
             <Card padding="sm">
-              <h3 className="text-label text-fg">
+              <h2 className="text-label text-fg">
                 Journals that do not balance
-              </h3>
+              </h2>
               <ul className="text-body-sm text-fg">
                 {data.unbalancedJournals.map((row) => (
                   <li key={`${row.journalId}:${row.asset}`}>
@@ -149,7 +169,8 @@ export function LedgerHealthPanel() {
                     >
                       {row.journalId}
                     </Link>{' '}
-                    is off by {amountText(row.net, row.asset)}.
+                    is off by{' '}
+                    <LedgerAmount amount={row.net} asset={row.asset} />.
                   </li>
                 ))}
               </ul>

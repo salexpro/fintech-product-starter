@@ -58,6 +58,8 @@ describe('the mock broker', () => {
           quantity: 2_000_000n,
           price,
           executedAt: actsAt,
+          // The first of March is a Sunday
+          settlesAt: new Date('2026-03-02T14:00:00.000Z'),
         },
       ],
       reason: null,

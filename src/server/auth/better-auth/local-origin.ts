@@ -13,7 +13,9 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
  * says "the page and the server are the same local app" and nothing
  * wider: a page on any other origin is still refused.
  */
-export function localOriginOf(request: Request | undefined): string[] {
+export function localOriginOf(
+  request: Pick<Request, 'url'> | undefined
+): string[] {
   if (!request) return []
   let url: URL
   try {

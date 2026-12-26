@@ -112,6 +112,19 @@ export function formatDecimal(units: bigint, scale: number): string {
   return units < 0n ? `-${text}` : text
 }
 
+/** A decimal, and no more than any of these bounds, in minor units. */
+export function atMost(
+  value: string,
+  scale: number,
+  bounds: readonly bigint[]
+): string {
+  const least = bounds.reduce(
+    (units, bound) => (bound < units ? bound : units),
+    parseDecimal(value, scale)
+  )
+  return formatDecimal(least, scale)
+}
+
 /**
  * How a division that does not come out even picks its result.
  *

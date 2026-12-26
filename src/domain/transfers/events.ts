@@ -21,6 +21,12 @@ export const TRANSFER_EVENTS = {
    * released its hold. Next: the payout is handed to the provider.
    */
   cleared: 'transfer.cleared',
+  /**
+   * The Travel Rule record of a send has a step due: the first one, a
+   * question to the provider, or a look at an address the customer
+   * removed. Next: src/server/travel-rule/handler.ts.
+   */
+  travel_rule_due: 'transfer.travel_rule_due',
   /** It is time to ask the provider where a transfer stands. */
   status_due: 'transfer.status_due',
 } as const
@@ -68,6 +74,36 @@ export function transferClearedEvent(
     type: TRANSFER_EVENTS.cleared,
     key: onceKey('cleared', resumes),
   }
+}
+
+/**
+ * One event per step of the Travel Rule record. `step` is the number of
+ * the step, which the record counts, or `address_removed`.
+ *
+ * `customerFreezes` is for a step that a person asked for again: how often
+ * the account had been frozen by then. A send that a freeze stopped may take
+ * this step after all, until the next one (src/server/customers/standing.ts).
+ */
+export function travelRuleDueEvent(
+  transferId: string,
+  step: number | 'address_removed',
+  customerFreezes?: number
+): OutboxEventInput {
+  return {
+    aggregateType: TRANSFER_AGGREGATE,
+    aggregateId: transferId,
+    type: TRANSFER_EVENTS.travel_rule_due,
+    key: `travel_rule:${step}`,
+    ...(customerFreezes === undefined ? {} : { payload: { customerFreezes } }),
+  }
+}
+
+/** The freezes that a person had seen who asked for this step again, or null. */
+export function freezesWhenAskedAgain(
+  payload: Record<string, unknown>
+): number | null {
+  const { customerFreezes } = payload
+  return typeof customerFreezes === 'number' ? customerFreezes : null
 }
 
 /**

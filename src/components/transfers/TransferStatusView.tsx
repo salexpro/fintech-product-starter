@@ -9,16 +9,19 @@ import {
   AmountDisplay,
   Button,
   Card,
-  CardDescription,
-  CardHeader,
   CardTitle,
+  cardVariants,
+  cn,
   ContentState,
   InfoList,
   InfoRow,
   Skeleton,
   Timeline,
 } from '@acme/ui'
+import { Columns } from '~components/app/Columns'
+import { stepTime, When } from '~components/app/When'
 import { balancesQueryKey } from '~components/balances/balances-query'
+import { portfolioQueryKey } from '~components/balances/portfolio-queries'
 import { displayCopyFor } from '~domain/transfers/display'
 import {
   FAILURE_ACTION_LABELS,
@@ -38,6 +41,8 @@ import {
   transferQueryOptions,
   type ApiTransfer,
 } from './transfer-queries'
+import { TransferIcon } from './transfer-row'
+import { transferSteps } from './transfer-steps'
 import { TransferStatusPill } from './TransferStatusPill'
 
 /** Where a person goes from a failure: to try again, or to ask. */
@@ -50,8 +55,31 @@ const ACTION_HREF = {
 } as const
 
 /** The words under the state: what it means, and what to do. */
-function Explanation({ transfer }: { transfer: ApiTransfer }) {
+function Explanation({
+  transfer,
+  waits,
+}: {
+  transfer: ApiTransfer
+  /** It goes out later, because of a recovery. */
+  waits: boolean
+}) {
   const { kind, rail, state, failureCode } = transfer
+  if (waits) {
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <p className="text-body-sm text-fg-muted">
+          You got back into your account a short while ago. To keep your money
+          safe, this payment waits, and then goes out by itself. If you did not
+          ask for it, tell us before then.
+        </p>
+        <Button asChild variant="outline" size="sm">
+          <a href={ACTION_HREF.contact_support.withdrawal}>
+            {FAILURE_ACTION_LABELS.contact_support.withdrawal}
+          </a>
+        </Button>
+      </div>
+    )
+  }
   if ((state === 'failed' || state === 'returned') && failureCode) {
     const copy = failureCopyFor({ kind, rail, code: failureCode })
     return (
@@ -82,6 +110,62 @@ function Explanation({ transfer }: { transfer: ApiTransfer }) {
   )
 }
 
+/** How long a transfer usually takes, from the page that knows. */
+export interface UsualTime {
+  seconds: number
+  /** The same as people read it: "Within half a minute". */
+  words: string
+}
+
+/** This much past its usual time, a transfer is no longer on time. */
+const LATE_AFTER = 3
+
+/**
+ * When the money is there: the moment it was, or while it is on its way
+ * how long it usually takes. One that is past its time says that. One in
+ * review has no time to promise.
+ */
+function Arrival({
+  transfer,
+  waitsUntil,
+  usual,
+  now,
+}: {
+  transfer: ApiTransfer
+  /** Before when it does not go out. */
+  waitsUntil: string | null
+  usual: UsualTime | null
+  /** When the server was last asked. */
+  now: number
+}) {
+  const { kind, state, createdAt, completedAt } = transfer
+  if (waitsUntil) {
+    return (
+      <InfoRow
+        label="Goes out after"
+        value={<When at={waitsUntil} withTime />}
+      />
+    )
+  }
+  if (state === 'completed' && completedAt) {
+    return (
+      <InfoRow
+        label={kind === 'deposit' ? 'Arrived' : 'Sent'}
+        value={<When at={completedAt} withTime />}
+      />
+    )
+  }
+  if (state !== 'processing' || usual === null) return null
+  const waited = (now - Date.parse(createdAt)) / 1000
+  const isLate = waited > (usual.seconds + 10) * LATE_AFTER
+  return (
+    <InfoRow
+      label={kind === 'deposit' ? 'Should arrive' : 'Should be sent'}
+      value={isLate ? 'Later than usual' : usual.words}
+    />
+  )
+}
+
 /** Said when a check failed and the page shows what it had. */
 export function StaleNotice() {
   return (
@@ -93,8 +177,9 @@ export function StaleNotice() {
 }
 
 /**
- * One transfer as its customer sees it: the state, the amount, what it
- * means, and the steps so far.
+ * One transfer as its customer sees it: the amount, the state and what it
+ * means, when it should be there, and the steps, the one still to come
+ * included.
  *
  * Everything on it is what the server sent. While the transfer is not
  * final the page asks again, and each ask keeps the transfer moving on
@@ -108,7 +193,14 @@ export function StaleNotice() {
  * line that says so. The error card is only for a page with nothing to
  * show.
  */
-export function TransferStatusView({ transferId }: { transferId: string }) {
+export function TransferStatusView({
+  transferId,
+  usual = null,
+}: {
+  transferId: string
+  /** Null when nobody has said how long such a transfer takes. */
+  usual?: UsualTime | null
+}) {
   const queryClient = useQueryClient()
   const query = useQuery({
     ...transferQueryOptions(transferId),
@@ -122,6 +214,7 @@ export function TransferStatusView({ transferId }: { transferId: string }) {
           }),
   })
   const transfer = query.data?.transfer
+  const waitsUntil = query.data?.waitsUntil ?? null
   const final = transfer?.final ?? false
   // An id that names no transfer of this customer: trying again will
   // not change that, so the page says so and offers the list instead
@@ -131,21 +224,26 @@ export function TransferStatusView({ transferId }: { transferId: string }) {
     query.error.status === 404
 
   useEffect(() => {
-    if (final)
-      void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
+    if (!final) return
+    void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
+    void queryClient.invalidateQueries({ queryKey: portfolioQueryKey })
   }, [final, queryClient])
+
+  const status = query.isPending
+    ? 'loading'
+    : notFound
+      ? 'empty'
+      : showsLoadError(query)
+        ? 'error'
+        : 'ready'
 
   return (
     <ContentState
-      status={
-        query.isPending
-          ? 'loading'
-          : notFound
-            ? 'empty'
-            : showsLoadError(query)
-              ? 'error'
-              : 'ready'
-      }
+      status={status}
+      className={cn(
+        (status === 'empty' || status === 'error') &&
+          cardVariants({ padding: 'none' })
+      )}
       minHeight="16rem"
       loadingLabel="Loading the transfer"
       loading={
@@ -176,43 +274,41 @@ export function TransferStatusView({ transferId }: { transferId: string }) {
       }}
     >
       {transfer && query.data && (
-        <div className="flex flex-col gap-4">
-          {query.isError && <StaleNotice />}
-          <Card className="flex flex-col gap-5">
-            <CardHeader>
-              <div className="flex items-center justify-between gap-3">
-                <CardTitle as="h2">
-                  {transfer.kind === 'deposit' ? 'Deposit' : 'Withdrawal'}
-                </CardTitle>
-                <TransferStatusPill state={transfer.state} />
+        <Columns
+          aside={
+            <Card padding="none" className="gap-5 p-5 sm:p-6">
+              <CardTitle as="h2">Steps</CardTitle>
+              <Timeline
+                steps={transferSteps(transfer, query.data.timeline)}
+                formatTime={stepTime}
+              />
+            </Card>
+          }
+        >
+          <Card padding="none" className="gap-5 p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-4">
+                <TransferIcon kind={transfer.kind} />
+                <AmountDisplay
+                  value={transfer.amount}
+                  {...displayOfAsset(transfer.asset.code, transfer.asset.scale)}
+                  size="xl"
+                  className="text-fg"
+                />
               </div>
-              <CardDescription>
-                {transfer.kind === 'deposit'
-                  ? 'From your bank account to your balance.'
-                  : transfer.rail === 'bank'
-                    ? 'From your balance to your bank account.'
-                    : 'From your balance to an address outside the platform.'}
-              </CardDescription>
-            </CardHeader>
-            <AmountDisplay
-              value={transfer.amount}
-              {...displayOfAsset(transfer.asset.code, transfer.asset.scale)}
-              size="lg"
-              className="text-fg"
-            />
-            <div aria-live="polite">
-              <Explanation transfer={transfer} />
+              <TransferStatusPill state={transfer.state} />
             </div>
-            {transfer.fundingSource && (
-              <InfoList>
+            <div aria-live="polite">
+              <Explanation transfer={transfer} waits={waitsUntil !== null} />
+            </div>
+            <InfoList className="border-t border-border pt-5">
+              {transfer.fundingSource && (
                 <InfoRow
                   label={transfer.kind === 'deposit' ? 'From' : 'To'}
                   value={describeFundingSource(transfer.fundingSource)}
                 />
-              </InfoList>
-            )}
-            {transfer.destination && (
-              <InfoList>
+              )}
+              {transfer.destination && (
                 <InfoRow
                   label="To"
                   value={
@@ -226,16 +322,21 @@ export function TransferStatusView({ transferId }: { transferId: string }) {
                     </span>
                   }
                 />
-              </InfoList>
-            )}
+              )}
+              <InfoRow
+                label="Asked for"
+                value={<When at={transfer.createdAt} withTime />}
+              />
+              <Arrival
+                transfer={transfer}
+                waitsUntil={waitsUntil}
+                usual={usual}
+                now={query.dataUpdatedAt}
+              />
+            </InfoList>
+            {query.isError && <StaleNotice />}
           </Card>
-          <Card className="flex flex-col gap-4">
-            <CardHeader>
-              <CardTitle as="h2">Steps</CardTitle>
-            </CardHeader>
-            <Timeline steps={query.data.timeline} />
-          </Card>
-        </div>
+        </Columns>
       )}
     </ContentState>
   )

@@ -3,7 +3,8 @@ import 'server-only'
 import type { z } from 'zod'
 
 import type { Permission } from '~domain/authz/permissions'
-import type { StepUpScope } from '~domain/step-up/policy'
+import type { ApiKeyScope } from '~domain/integrations/api-keys'
+import { isOpenInStaffHold, type StepUpScope } from '~domain/step-up/policy'
 import type { ProblemCode } from '~lib/api/problem'
 import { demoProblemsOf } from '~server/demo/limits'
 
@@ -25,6 +26,13 @@ export const ROUTE_AUTH_KINDS = [
    * 503 and runs nothing.
    */
   'cron',
+  /**
+   * Another system of the business, with an API key as a bearer token
+   * (src/server/integrations/api-keys.ts). Only the partner API under
+   * /api/partner takes one, and it takes nothing else: no session, no
+   * cookie. It only reads.
+   */
+  'api_key',
 ] as const
 export type RouteAuth = (typeof ROUTE_AUTH_KINDS)[number]
 
@@ -81,10 +89,24 @@ export interface RouteContract<
   auth: Auth
   /** The permission the caller's roles must hold, if any. */
   permission: Permission | null
-  /** The step-up scope a fresh grant is needed for, if any. */
+  /**
+   * The scope the API key must hold. Set on a route with `auth:
+   * 'api_key'`, and only there.
+   */
+  keyScope?: ApiKeyScope
+  /**
+   * The step-up scope a fresh grant is needed for, if any. A scope whose
+   * grant covers one request (coversOneRequest) guards one route, and
+   * that route takes no query, since a request for a code names none.
+   */
   stepUp: StepUpScope | null
   /** Whether the route takes an Idempotency-Key and runs its work once. */
   idempotent: boolean
+  /**
+   * True for a POST that changes nothing. It is one only because what it
+   * takes has no place in a URL, such as the name somebody looks for.
+   */
+  readsOnly?: true
   /**
    * The kind of record the route creates, such as `transfer`, when that
    * record can later fail or be cancelled. Null for a route whose result
@@ -98,6 +120,16 @@ export interface RouteContract<
   resource: Resource
   /** Requests allowed per caller and window, if limited. */
   rateLimit: RateLimitRule | null
+  /**
+   * `own` for a write whose handler does its work on connections of its
+   * own, as anything that goes through Better Auth does. The route then
+   * holds no transaction around it, and hands it the pool.
+   *
+   * With one around it, each request would hold a connection and wait for
+   * another. A few at once take every connection of the instance, and each
+   * waits for the others.
+   */
+  transaction?: 'own'
   request: Request
   /** The successful answers, by status. Errors are problem documents. */
   responses: Responses
@@ -139,6 +171,12 @@ export function defineContract<
   )
   check(
     contract,
+    !contract.readsOnly ||
+      (method === 'POST' && !contract.idempotent && contract.stepUp === null),
+    'readsOnly is for a POST with no key and no step-up'
+  )
+  check(
+    contract,
     /^\/api(\/(\{[A-Za-z][A-Za-z0-9]*\}|[a-z0-9][a-z0-9.-]*))+$/.test(path),
     'path must look like /api/things/{thingId}'
   )
@@ -171,6 +209,29 @@ export function defineContract<
     contract.resource === null || /^[a-z][a-z0-9_]*$/.test(contract.resource),
     'resource must be a name in snake_case'
   )
+  check(
+    contract,
+    contract.transaction !== 'own' ||
+      (!contract.idempotent && contract.stepUp === null),
+    'a key and a step-up are spent in the transaction of the route, so it cannot leave that to its handler'
+  )
+
+  const partner = isPartnerPath(path)
+  check(
+    contract,
+    partner === (contract.auth === 'api_key'),
+    'a route under /api/partner takes an API key, and only such a route does'
+  )
+  check(
+    contract,
+    (contract.auth === 'api_key') === (contract.keyScope !== undefined),
+    'a route that takes an API key names the scope it needs, and no other route does'
+  )
+  check(
+    contract,
+    contract.auth !== 'api_key' || method === 'GET',
+    'the partner API only reads'
+  )
 
   if (contract.auth !== 'session') {
     check(
@@ -196,6 +257,9 @@ export function defineContract<
 const describe = {
   unauthenticated: 'There is no session, or it has ended.',
   cronUnauthenticated: 'The bearer token is missing or is not the CRON_SECRET.',
+  keyUnauthenticated:
+    'The API key is missing, unknown, revoked or expired. Every one of these reads the same.',
+  keyScope: 'The API key does not hold the scope this route needs.',
   cronNotConfigured:
     'This deployment has no CRON_SECRET, so its scheduled routes are off.',
   forbidden: "The caller's role does not hold the permission.",
@@ -203,7 +267,9 @@ const describe = {
     "The credential is not a person's session, such as an API key. The ops console is for people.",
   crossSite: 'A browser sent this write from another site.',
   stepUpRequired:
-    'There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.',
+    'There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.',
+  staffHold:
+    'The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.',
   stepUpNotSupported:
     'The credential cannot show a prompt, so it can never verify.',
   stepUpUnavailable: 'The grant could not be checked. Nothing was changed.',
@@ -229,6 +295,25 @@ const describe = {
 export const isOpsPath = (path: string) => path.startsWith('/api/ops/')
 
 /**
+ * Whether the route is closed to a member of staff who got back into their own
+ * account a short while ago: whatever the console changes, but a freeze.
+ * Whoever took over a reviewer has more than one account to empty.
+ */
+export const isClosedInStaffHold = ({
+  path,
+  method,
+  readsOnly,
+  stepUp,
+}: RouteContract): boolean =>
+  isOpsPath(path) &&
+  method !== 'GET' &&
+  !readsOnly &&
+  !(stepUp && isOpenInStaffHold(stepUp))
+
+/** Whether a path is one of the partner API's routes, which take a key. */
+export const isPartnerPath = (path: string) => path.startsWith('/api/partner/')
+
+/**
  * Every problem a route can answer with: the ones its settings imply
  * and the ones it lists itself. The OpenAPI document is built from
  * this, so the reference shows exactly what defineRoute can send.
@@ -237,9 +322,14 @@ export function problemsOf(contract: RouteContract): RouteProblem[] {
   const { request } = contract
   const session = contract.auth === 'session'
   const cron = contract.auth === 'cron'
+  const keyed = contract.auth === 'api_key'
   const hasInput = Boolean(request.params ?? request.query ?? request.body)
   const usesDatabase =
-    session || cron || contract.rateLimit !== null || contract.idempotent
+    session ||
+    cron ||
+    keyed ||
+    contract.rateLimit !== null ||
+    contract.idempotent
   const problems: (RouteProblem | false)[] = [
     session && {
       status: 401,
@@ -250,6 +340,16 @@ export function problemsOf(contract: RouteContract): RouteProblem[] {
       status: 401,
       code: 'UNAUTHENTICATED',
       description: describe.cronUnauthenticated,
+    },
+    keyed && {
+      status: 401,
+      code: 'UNAUTHENTICATED',
+      description: describe.keyUnauthenticated,
+    },
+    keyed && {
+      status: 403,
+      code: 'FORBIDDEN',
+      description: describe.keyScope,
     },
     cron && {
       status: 503,
@@ -272,6 +372,11 @@ export function problemsOf(contract: RouteContract): RouteProblem[] {
       status: 403,
       code: 'FORBIDDEN',
       description: describe.forbidden,
+    },
+    isClosedInStaffHold(contract) && {
+      status: 403,
+      code: 'RECOVERY_HOLD',
+      description: describe.staffHold,
     },
     contract.rateLimit !== null && {
       status: 429,

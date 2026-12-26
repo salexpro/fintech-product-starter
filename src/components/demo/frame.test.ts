@@ -46,7 +46,7 @@ describe('pages that fill the screen', () => {
       .sort()
     expect(framed).toEqual([
       'app/(auth)/layout.tsx',
-      'app/(demo)/layout.tsx',
+      'app/(demo)/layout.demo.tsx',
       'app/error.tsx',
       'app/not-found.tsx',
       'components/app/AreaNotice.tsx',
@@ -60,7 +60,7 @@ describe('pages that fill the screen', () => {
     expect(css).toContain('body:has(> [data-demo-banner]) > &')
     expect(css).toContain('body:has(> [data-demo-banner]) {')
     expect(
-      readFileSync(join(src, 'components', 'demo', 'DemoBanner.tsx'), 'utf8')
+      readFileSync(join(src, 'components', 'demo', 'DemoBannerBar.tsx'), 'utf8')
     ).toContain('data-demo-banner')
   })
 })

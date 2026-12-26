@@ -2,9 +2,9 @@ import type { DemoAuthenticatorView } from './use-demo-authenticator'
 import { groupCode } from './use-demo-authenticator'
 
 /**
- * The code and its seconds left, or why there is none yet: the part the
- * panel and the step-up dialog share. The seconds tick every second and
- * are not announced: a countdown read aloud would drown everything.
+ * The code and its seconds left, or why there is none yet. The seconds tick
+ * every second and are not announced: a countdown read aloud would drown
+ * everything.
  */
 export function DemoAuthenticatorStatus({
   view,

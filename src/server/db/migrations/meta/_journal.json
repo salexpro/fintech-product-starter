@@ -358,6 +358,167 @@
       "when": 1796428799883,
       "tag": "0050_demo_journeys",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1797685321275,
+      "tag": "0051_integrations",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797685325231,
+      "tag": "0052_integrations_row_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797702410660,
+      "tag": "0053_webhook_app_error",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797702466759,
+      "tag": "0054_integrations_lookup_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1797885772211,
+      "tag": "0055_passkeys",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1797890286564,
+      "tag": "0056_business_onboarding",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1797891651525,
+      "tag": "0057_reconciliation",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797892628855,
+      "tag": "0058_reconciliation_last_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797894512682,
+      "tag": "0059_travel_rule",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797897199465,
+      "tag": "0060_second_approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798027413612,
+      "tag": "0061_ledger_store",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798069375294,
+      "tag": "0062_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798114352884,
+      "tag": "0063_step_up_request",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798115300007,
+      "tag": "0064_hold_release_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1798143369595,
+      "tag": "0065_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1798148725354,
+      "tag": "0066_customer_names",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798148725975,
+      "tag": "0067_customer_times",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798148726612,
+      "tag": "0068_customer_freeze",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798148727246,
+      "tag": "0069_fill_settlement",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1798151933282,
+      "tag": "0070_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798151934391,
+      "tag": "0071_recovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798151935643,
+      "tag": "0072_second_factor",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798159155552,
+      "tag": "0073_idle_transactions",
+      "breakpoints": true
     }
   ]
 }

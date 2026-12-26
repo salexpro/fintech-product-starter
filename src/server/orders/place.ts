@@ -17,10 +17,12 @@ import {
   type OrderType,
 } from '~domain/orders/order'
 import { writeAudit } from '~server/audit/write'
+import { freezesOf } from '~server/customers/standing'
 import type { Tx } from '~server/db/client'
+import { requestRecordId } from '~server/db/record-id'
 import { orders } from '~server/db/schema'
 import { InsufficientFundsError } from '~server/ledger/errors'
-import { post } from '~server/ledger/post'
+import { postNew } from '~server/ledger/post'
 import { append } from '~server/outbox/append'
 import { marketDataProvider } from '~server/providers/marketData'
 import { recordTransition } from '~server/transitions/record'
@@ -39,8 +41,9 @@ export interface PlaceOrderInput {
   /** At the price scale. For a limit order, and only for one. */
   limitPrice: bigint | null
   /**
-   * The Idempotency-Key of the request that placed it. Kept on the row,
-   * where a unique index refuses a second order under the same key.
+   * The Idempotency-Key of the request that placed it. The order's id
+   * is made from it, and it is kept on the row, so a second order under
+   * the same key is refused.
    */
   idempotencyKey?: string | null
   /** The app's clock. The quote, the row and the expiry use it. */
@@ -58,19 +61,21 @@ export interface PlaceOrderInput {
  * 2. Works out the worst price the order may fill at, and for a buy
  *    the dollars that covers. A market order takes the quote and the
  *    buffer, a limit order its own price.
- * 3. Locks those dollars, or the shares of a sell, in the ledger.
- * 4. Writes the order in its first state, `created`, with its first
+ * 3. Writes the order in its first state, `created`, with its first
  *    transition, an audit row and the outbox event that hands it to the
  *    broker.
+ * 4. Locks those dollars, or the shares of a sell, in the ledger. The
+ *    lock is the last write, so nothing can fail after it and leave
+ *    money set aside for no order.
  *
  * Nothing is sent to the broker here. The outbox handler does that
  * after the transaction commits, and the caller should kick background
  * work so it happens at once.
  *
  * It throws OrderRefusedError when the customer does not have the
- * dollars or the shares, or when there is no price. The lock is
- * posted before the row is written, and a refused journal leaves
- * nothing behind, so the transaction is still clean after a refusal.
+ * dollars or the shares, or when there is no price. All of it is
+ * written in a savepoint, so a refusal leaves nothing behind and the
+ * transaction is still clean.
  *
  * It throws RangeError for an input the API would never let through,
  * such as a quantity outside the limits.
@@ -109,83 +114,86 @@ export async function placeOrder(
   const worstPrice = worstPriceFor({ side, type, quotePrice, limitPrice })
   const lockedAmount =
     side === 'buy' ? buyLockFor({ symbol, quantity, price: worstPrice }) : 0n
-  const orderId = crypto.randomUUID()
+  const orderId = requestRecordId('orders', customerId, input.idempotencyKey)
 
-  // The lock first: a refusal then leaves no row to clean up
-  try {
-    await post(
-      tx,
-      side === 'buy'
-        ? buyLocked({ orderId, customerId, amount: lockedAmount })
-        : sellLocked({ orderId, customerId, symbol, quantity })
-    )
-  } catch (error) {
-    if (!(error instanceof InsufficientFundsError)) throw error
-    const code =
-      side === 'buy'
-        ? ORDER_ERROR_CODES.insufficient_funds
-        : ORDER_ERROR_CODES.insufficient_shares
-    throw new OrderRefusedError(code, ORDER_REFUSAL_COPY[code], {
-      cause: error,
+  return tx.transaction(async (savepoint) => {
+    const [order] = await savepoint
+      .insert(orders)
+      .values({
+        id: orderId,
+        customerId,
+        symbol,
+        side,
+        type,
+        quantity,
+        limitPrice,
+        quotePrice,
+        worstPrice,
+        state: 'created',
+        lockedAmount,
+        expiresAt:
+          type === 'limit'
+            ? new Date(now.getTime() + LIMIT_ORDER_LIFETIME_MS)
+            : null,
+        idempotencyKey: input.idempotencyKey ?? null,
+        customerFreezes: freezesOf(customerId),
+        // From the app's clock, to the millisecond: the list pages on it
+        createdAt: now,
+      })
+      .returning()
+
+    await recordTransition(savepoint, {
+      aggregateType: ORDER_AGGREGATE,
+      aggregateId: order.id,
+      from: null,
+      to: 'created',
+      detail: { symbol, side, type },
+      actor: input.actor,
+      requestId: input.requestId,
     })
-  }
-
-  const [order] = await tx
-    .insert(orders)
-    .values({
-      id: orderId,
-      customerId,
-      symbol,
-      side,
-      type,
-      quantity,
-      limitPrice,
-      quotePrice,
-      worstPrice,
-      state: 'created',
-      lockedAmount,
-      expiresAt:
-        type === 'limit'
-          ? new Date(now.getTime() + LIMIT_ORDER_LIFETIME_MS)
-          : null,
-      idempotencyKey: input.idempotencyKey ?? null,
-      // From the app's clock, to the millisecond: the list pages on it
-      createdAt: now,
+    await writeAudit(savepoint, {
+      actor: input.actor,
+      trigger: input.trigger,
+      requestId: input.requestId,
+      action: 'orders.order.placed',
+      entity: { type: 'order', id: order.id },
+      after: {
+        symbol,
+        side,
+        type,
+        quantity,
+        limitPrice,
+        quotePrice,
+        worstPrice,
+        lockedAmount,
+      },
     })
-    .returning()
+    await append(savepoint, {
+      aggregateType: ORDER_AGGREGATE,
+      aggregateId: order.id,
+      type: ORDER_EVENTS.created,
+      key: 'created',
+      payload: { orderId: order.id },
+    })
 
-  await recordTransition(tx, {
-    aggregateType: ORDER_AGGREGATE,
-    aggregateId: order.id,
-    from: null,
-    to: 'created',
-    detail: { symbol, side, type },
-    actor: input.actor,
-    requestId: input.requestId,
+    try {
+      await postNew(
+        savepoint,
+        { type: 'order', id: order.id },
+        side === 'buy'
+          ? buyLocked({ orderId, customerId, amount: lockedAmount })
+          : sellLocked({ orderId, customerId, symbol, quantity })
+      )
+    } catch (error) {
+      if (!(error instanceof InsufficientFundsError)) throw error
+      const code =
+        side === 'buy'
+          ? ORDER_ERROR_CODES.insufficient_funds
+          : ORDER_ERROR_CODES.insufficient_shares
+      throw new OrderRefusedError(code, ORDER_REFUSAL_COPY[code], {
+        cause: error,
+      })
+    }
+    return order
   })
-  await writeAudit(tx, {
-    actor: input.actor,
-    trigger: input.trigger,
-    requestId: input.requestId,
-    action: 'orders.order.placed',
-    entity: { type: 'order', id: order.id },
-    after: {
-      symbol,
-      side,
-      type,
-      quantity,
-      limitPrice,
-      quotePrice,
-      worstPrice,
-      lockedAmount,
-    },
-  })
-  await append(tx, {
-    aggregateType: ORDER_AGGREGATE,
-    aggregateId: order.id,
-    type: ORDER_EVENTS.created,
-    key: 'created',
-    payload: { orderId: order.id },
-  })
-  return order
 }

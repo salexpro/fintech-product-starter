@@ -40,14 +40,19 @@ build it with `pnpm build-storybook`.
   and round the digits as text (`lib/amount.ts`) and never turn a value
   into a number, so large and precise amounts stay exact. Compare two
   amounts with `compareDecimals`.
-- **Amount entry works with either decimal mark.** In `AmountInput` a
-  typed "," or "." is always the decimal point, so a phone keypad with
-  either key works. The field adds the grouping itself, in its `locale`
-  (en-US by default), and the value it reports always uses ".". A paste
-  can be in any common style, such as "1.234,56" or "1 234,56". One that
-  could be read two ways, such as "1,234", or that has a word other than
-  a currency, such as "$22.3K" or "50 cents", is refused and reported
-  through `onPasteRefused`.
+- **Amount entry reads what a person types as a person would.** In
+  `AmountInput` "12,5" and "12.5" are the same amount, so a phone keypad
+  with either key works. A mark before three digits stands between groups:
+  "1,500.00" and "1.500,00" are both 1500. With more than two decimals
+  "1,500" could also be 1.5, and the marks of the field's `locale` (en-US
+  by default) decide. Whenever a typed mark was taken for grouping, or
+  could have been, the field says in full what it read, under itself. It
+  groups the digits it shows, and the value it reports always uses ".".
+- **A paste is refused when it reads two ways.** It can be in any common
+  style, such as "1.234,56" or "1 234,56". One that could be two amounts,
+  such as "1,234", or that has a word other than a currency, such as
+  "$22.3K" or "50 cents", is refused and reported through
+  `onPasteRefused`.
 - **No app or domain imports.** The kit knows nothing about Next.js, the
   API or the ledger. The app passes in the asset's code, symbol and
   decimals.
@@ -74,7 +79,28 @@ build it with `pnpm build-storybook`.
   through `aria-controls`, so a tab list always renders a `TabsContent`
   for every tab, with the content inside it. A switch between two views
   of one list, with no panel of its own for each choice, is a radio
-  group (`RadioCardGroup`), not tabs.
+  group, not tabs: `SegmentedControl` for a few short words, such as how
+  far back a chart goes, and `RadioCardGroup` for choices that need a
+  sentence. Give a choice a `name` when its label is short for something:
+  "1W" is read out as "1 week".
+- **A chart can be read without seeing it.** `LineChart` and `BarChart`
+  are one stop for the Tab key each. The arrow keys go from value to
+  value, and Home and End to the ends. A screen reader hears each value
+  as that of a slider, and has a table of them. The colour of a line says
+  nothing alone: write the change next to it, with its sign. `Sparkline`
+  has no words of its own and is hidden from a screen reader, so the row
+  it stands in has to say the change.
+- **A chart does not move.** It is drawn on the server, in parts of its
+  width, and nothing is measured in the browser. Times are written in the
+  browser, for the zone of the person who reads, in places that are kept
+  for them. The room for a reading is there before there is one. While
+  another range loads, pass `loading` and the old line steps back.
+- **A chart draws what it gets.** Values are decimal strings, and
+  `formatValue` writes them. `lib/chart.ts` turns them into numbers for
+  one thing, to know where to draw. One value is a level line. With none
+  the chart draws nothing, so say why in its place with `ContentState`.
+- **`AssetMark` stands next to a name, `CurrencyBadge` alone.** The mark
+  is hidden from a screen reader, because the row writes what it is.
 - **A story that starts open gets its own frame.** Use `inOwnFrame`
   from `.storybook/own-frame` on any story that opens a dialog, a list
   or a toast on load, with a closed story before it.

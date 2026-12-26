@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   pgTable,
@@ -53,6 +54,11 @@ export const kycApplications = pgTable(
     customerId: uuid('customer_id')
       .notNull()
       .references(() => customers.id),
+    /** Always `person`: with the foreign key below, never a business. */
+    customerKind: text('customer_kind')
+      .$type<'person'>()
+      .notNull()
+      .default('person'),
     state: text('state').$type<ApplicationState>().notNull().default('draft'),
     /**
      * How many times the application was sent to the provider. It goes
@@ -97,6 +103,15 @@ export const kycApplications = pgTable(
       .$onUpdate(() => new Date()),
   },
   (table) => [
+    check(
+      'kyc_applications_customer_kind_check',
+      oneOf(table.customerKind, ['person'])
+    ),
+    foreignKey({
+      name: 'kyc_applications_customer_kind_fk',
+      columns: [table.customerId, table.customerKind],
+      foreignColumns: [customers.id, customers.kind],
+    }),
     check(
       'kyc_applications_state_check',
       oneOf(table.state, APPLICATION_STATES)

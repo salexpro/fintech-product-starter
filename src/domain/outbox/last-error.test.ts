@@ -7,7 +7,7 @@ import {
 } from './last-error'
 
 // The drain writes an event's last error as the chain of causes, root
-// first (describeError in src/server/outbox/drain.ts). These are the
+// first (src/server/describe-error.ts). These are the
 // shapes it writes.
 
 describe('lastErrorInWords', () => {

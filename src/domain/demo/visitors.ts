@@ -24,6 +24,9 @@ export const AUTHENTICATOR_SETUPS_PER_VISITOR = 5
 /** Where a new customer lands: the first step of onboarding. */
 export const VISITOR_START_PATH = '/app/onboarding'
 
+/** Where one who starts as a business lands. */
+export const BUSINESS_START_PATH = '/app/business'
+
 /** Why the demo did not let a visitor in. */
 export const DEMO_ERROR_CODES = {
   /** This address started as many new customers as it may today. */

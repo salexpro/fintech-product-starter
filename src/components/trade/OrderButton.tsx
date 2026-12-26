@@ -7,9 +7,10 @@ import type { OrderButtonView } from '~domain/orders/button'
 
 /**
  * The button that places an order. Everything it shows comes from one
- * state (orderButtonView in src/domain/orders/button.ts): the label,
- * whether it can be pressed and the sentence under it, so a live
- * button never sits next to a reason it should be off.
+ * state (orderButtonView in src/domain/orders/button.ts): the label, with
+ * how many shares once the order can be placed, and whether it can be
+ * pressed. What is wrong with a field is not said here: the form says it
+ * under that field, after a press.
  *
  * When what it needs failed to load, it offers to load it again with
  * `onRetry`.
@@ -38,7 +39,8 @@ export function OrderButton({
         <p
           id={reasonId}
           aria-live="polite"
-          className="text-center text-body-sm text-fg-muted"
+          // A short wait is not worth a line that comes and goes
+          className={view.busy ? 'sr-only' : 'text-body-sm text-fg-muted'}
         >
           {view.reason}
         </p>

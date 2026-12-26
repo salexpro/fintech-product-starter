@@ -12,7 +12,6 @@ import { ledgerAccounts, ledgerBalances } from '~server/db/schema'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
-import { post } from '~server/ledger/post'
 import {
   createTestAuth,
   createTestUser,
@@ -22,6 +21,8 @@ import {
 } from '~test/setup/test-auth'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { onPostgres } from '~test/setup/test-ledger'
+import { postJournals as post } from '~test/setup/test-ledger'
 
 import { GET as getLedgerHealth } from './health/route'
 import { GET as getJournal } from './journals/[journalId]/route'
@@ -114,8 +115,8 @@ async function journals(query: Record<string, string>) {
 /** A funded customer: two journals, deposit.initiated and deposit.settled. */
 async function fundedCustomer(cents = 100_00n) {
   const customer = await createTestCustomer(t)
-  await fundTestCustomer(t, customer.id, cents)
-  return customer
+  const funding = await fundTestCustomer(t, customer.id, cents)
+  return { ...customer, funding }
 }
 
 describe('every role against every ledger route', () => {
@@ -159,63 +160,74 @@ describe('every role against every ledger route', () => {
 })
 
 describe('GET /api/ops/v1/ledger/health', () => {
-  it('says the ledger balances, then reports a cached balance its entries disagree with', async () => {
-    const customer = await fundedCustomer(250_00n)
+  it('says the ledger balances', async () => {
+    await fundedCustomer(250_00n)
     const healthy = (await (
       await call('getLedgerHealth', { cookie: reviewer.cookie })
     ).json()) as LedgerHealth
     expect(healthy).toEqual({
       balanced: true,
-      summary:
-        'The ledger balances, and every cached balance agrees with its entries.',
+      summary: `The ledger balances, and every ${onPostgres ? 'cached balance' : 'balance in TigerBeetle'} agrees with its entries.`,
       assetImbalances: [],
       unbalancedJournals: [],
       balanceMismatches: [],
+      // Nothing has compared the two yet
+      ...(!onPostgres && {
+        tigerBeetle: { comparedAt: null, differences: [] },
+      }),
     })
+  })
 
-    // A write that went around post(): the cache says one cent more
-    const code = customerAccountCode(customer.id)
-    const [account] = await t.db
-      .select({ id: ledgerAccounts.id })
-      .from(ledgerAccounts)
-      .where(eq(ledgerAccounts.code, code))
-    const row = and(
-      eq(ledgerBalances.accountId, account.id),
-      eq(ledgerBalances.asset, 'USD'),
-      eq(ledgerBalances.bucket, 'available')
-    )
-    await t.db
-      .update(ledgerBalances)
-      .set({ amount: sql`${ledgerBalances.amount} + 1` })
-      .where(row)
-    try {
-      const response = await call('getLedgerHealth', {
-        cookie: reviewer.cookie,
-      })
-      expect(response.status).toBe(200)
-      const drifted = (await response.json()) as LedgerHealth
-      expect(drifted.balanced).toBe(false)
-      expect(drifted.summary).toContain(
-        '1 cached balance disagrees with the entries'
+  // Nobody can change a balance in TigerBeetle. What can differ there is in
+  // src/server/ledger/tigerbeetle/post.integration.test.ts
+  it.runIf(onPostgres)(
+    'reports a cached balance its entries disagree with',
+    async () => {
+      const customer = await fundedCustomer(250_00n)
+      // A write that went around post(): the cache says one cent more
+      const code = customerAccountCode(customer.id)
+      const [account] = await t.db
+        .select({ id: ledgerAccounts.id })
+        .from(ledgerAccounts)
+        .where(eq(ledgerAccounts.code, code))
+      const row = and(
+        eq(ledgerBalances.accountId, account.id),
+        eq(ledgerBalances.asset, 'USD'),
+        eq(ledgerBalances.bucket, 'available')
       )
-      expect(drifted.assetImbalances).toEqual([])
-      expect(drifted.balanceMismatches).toEqual([
-        {
-          account: { code, name: 'Customer' },
-          asset: 'USD',
-          bucket: { code: 'available', name: 'Available' },
-          cached: '250.01',
-          entries: '250.00',
-          description: `The cache says ${code} holds 250.01 USD in Available, and its entries add up to 250.00 USD.`,
-        },
-      ])
-    } finally {
       await t.db
         .update(ledgerBalances)
-        .set({ amount: sql`${ledgerBalances.amount} - 1` })
+        .set({ amount: sql`${ledgerBalances.amount} + 1` })
         .where(row)
+      try {
+        const response = await call('getLedgerHealth', {
+          cookie: reviewer.cookie,
+        })
+        expect(response.status).toBe(200)
+        const drifted = (await response.json()) as LedgerHealth
+        expect(drifted.balanced).toBe(false)
+        expect(drifted.summary).toContain(
+          '1 cached balance disagrees with the entries'
+        )
+        expect(drifted.assetImbalances).toEqual([])
+        expect(drifted.balanceMismatches).toEqual([
+          {
+            account: { code, name: 'Customer' },
+            asset: 'USD',
+            bucket: { code: 'available', name: 'Available' },
+            cached: '250.01',
+            entries: '250.00',
+            description: `The cache says ${code} holds 250.01 USD in Available, and its entries add up to 250.00 USD.`,
+          },
+        ])
+      } finally {
+        await t.db
+          .update(ledgerBalances)
+          .set({ amount: sql`${ledgerBalances.amount} - 1` })
+          .where(row)
+      }
     }
-  })
+  )
 })
 
 describe('GET /api/ops/v1/ledger/journals', () => {
@@ -243,9 +255,11 @@ describe('GET /api/ops/v1/ledger/journals', () => {
     expect(new Set(seen.map((journal) => journal.id)).size).toBe(2)
     const settled = seen.find((journal) => journal.kind === 'deposit.settled')
     expect(settled).toMatchObject({
-      reference: expect.stringContaining(customer.id),
+      reference: customer.funding,
       reversesJournalId: null,
-      amounts: [{ asset: 'USD', amount: '200.00' }],
+      // A deposit of 100.00: the journal posts it to two pairs of
+      // accounts, and the list shows it once
+      amounts: [{ asset: 'USD', amount: '100.00' }],
     })
   })
 
@@ -310,10 +324,9 @@ describe('GET /api/ops/v1/ledger/journals/{journalId}', () => {
       customerId: customer.id,
       amount: 42_50n,
     }
-    const { original, revert } = await withTx(t.db, async (tx) => ({
-      original: await post(tx, depositInitiated(input)),
-      revert: await post(tx, depositInitiated.revert(input)),
-    }))
+    const [original, revert] = await withTx(t.db, (tx) =>
+      post(tx, depositInitiated(input), depositInitiated.revert(input))
+    )
 
     const response = await call('getJournal', {
       cookie: reviewer.cookie,

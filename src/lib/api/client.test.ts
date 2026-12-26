@@ -142,6 +142,92 @@ describe('the API client', () => {
   })
 })
 
+describe('a request the server wants a code for', () => {
+  const problem = (status: number, code: string, scope?: string) =>
+    json(status, { status, code, scope }, PROBLEM_CONTENT_TYPE)
+  const wantsCode = (scope: string) => problem(403, 'STEP_UP_REQUIRED', scope)
+  const header = () => ({ [IDEMPOTENCY_KEY_HEADER]: crypto.randomUUID() })
+  const failure = async (sent: Promise<unknown>) => {
+    const error = await sent.catch((thrown: unknown) => thrown)
+    if (!(error instanceof ApiError)) throw new Error('Expected an ApiError')
+    return error
+  }
+  const withdrawal = {
+    amount: '5.00',
+    destinationId: '0198c1a0-0000-7000-8000-000000000001',
+  }
+
+  it('comes back with the error as it was sent, to ask the code for', async () => {
+    const { client, seen } = clientWith(() => wantsCode('withdrawal:create'))
+    const error = await failure(
+      client.POST('/api/v1/withdrawals', {
+        params: { header: header() },
+        body: withdrawal,
+      })
+    )
+    expect(error.refusedRequest).toEqual({ body: withdrawal })
+    // The copy is of what went out, not of what the caller holds
+    expect(error.refusedRequest?.body).toEqual(await seen[0].json())
+  })
+
+  it('names what the path names', async () => {
+    const { client } = clientWith(() => wantsCode('ops:role:assign'))
+    const error = await failure(
+      client.POST('/api/ops/v1/users/{userId}/roles', {
+        params: { path: { userId: 'u_2' }, header: header() },
+        body: { roles: ['auditor'] },
+      })
+    )
+    expect(error.refusedRequest).toEqual({
+      params: { userId: 'u_2' },
+      body: { roles: ['auditor'] },
+    })
+  })
+
+  it('is there after a session refresh as well', async () => {
+    let calls = 0
+    const { client } = clientWith(
+      () => {
+        calls += 1
+        return calls === 1
+          ? problem(401, 'UNAUTHENTICATED')
+          : wantsCode('withdrawal:create')
+      },
+      async () => true
+    )
+    const error = await failure(
+      client.POST('/api/v1/withdrawals', {
+        params: { header: header() },
+        body: withdrawal,
+      })
+    )
+    expect(calls).toBe(2)
+    expect(error.refusedRequest).toEqual({ body: withdrawal })
+  })
+
+  it('is left out where a code covers more than one request', async () => {
+    const { client } = clientWith(() => wantsCode('security:change'))
+    const error = await failure(
+      client.POST('/api/v1/me/sessions/revoke-others', {
+        params: { header: header() },
+      })
+    )
+    expect(error.code).toBe('STEP_UP_REQUIRED')
+    expect(error.refusedRequest).toBeUndefined()
+  })
+
+  it('is left out of every other failure', async () => {
+    const { client } = clientWith(() => problem(409, 'INSUFFICIENT_FUNDS'))
+    const error = await failure(
+      client.POST('/api/v1/withdrawals', {
+        params: { header: header() },
+        body: withdrawal,
+      })
+    )
+    expect(error.refusedRequest).toBeUndefined()
+  })
+})
+
 describe('idempotency keys in the client', () => {
   it('knows which routes take one, from the generated list', () => {
     for (const operation of Object.values(operations)) {

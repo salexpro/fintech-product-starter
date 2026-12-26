@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 
 import { getAsset } from '~domain/money/assets'
 import { formatDecimal } from '~domain/money/decimal'
@@ -18,7 +18,11 @@ import {
   findFundingSource,
   type FundingSource,
 } from '~domain/transfers/funding-sources'
-import { isClosedState, isInFlightState } from '~domain/transfers/states'
+import {
+  isClosedState,
+  isInFlightState,
+  type TransferState,
+} from '~domain/transfers/states'
 import {
   describeTransferMove,
   toneOfLatestStep,
@@ -30,12 +34,15 @@ import {
 } from '~domain/transfers/transfer'
 import type { Db, Executor, Tx } from '~server/db/client'
 import { readSnapshot } from '~server/db/snapshot'
+import { newestFirst } from '~server/db/newest-first'
 import { transfers, withdrawalDestinations } from '~server/db/schema'
 import {
   decodeCursor,
   encodeCursor,
   type PageCursor,
 } from '~server/http/cursor'
+import { getRouteRuntime } from '~server/http/runtime'
+import { recoveryHoldOf } from '~server/recovery/hold'
 import { timelineOf } from '~server/transitions/record'
 import { toTimeline } from '~server/transitions/timeline'
 
@@ -224,7 +231,7 @@ export async function listTransfers(
           : undefined
       )
     )
-    .orderBy(desc(transfers.createdAt), desc(transfers.id))
+    .orderBy(...newestFirst(transfers.createdAt, transfers.id))
     // One more than asked for, to learn whether there is a next page
     .limit(limit + 1)
 
@@ -269,12 +276,34 @@ export async function transferTimeline(
   })
 }
 
+/** Where a withdrawal is until it is handed to a bank or a custodian. */
+const NOT_GONE_YET: readonly TransferState[] = [
+  'created',
+  'held',
+  'exchanging',
+  'submitting',
+]
+
+/** Until when a withdrawal is not handed over, after a recovery. Or null. */
+export async function waitsUntil(
+  db: Executor,
+  { kind, state, customerId }: Transfer
+): Promise<Date | null> {
+  if (kind !== 'withdrawal' || !NOT_GONE_YET.includes(state)) return null
+  return recoveryHoldOf(db, customerId, getRouteRuntime().now())
+}
+
 /** One transfer as its customer's detail screen shows it. */
 export interface TransferDetail {
   /** The row, for the route's own decisions. Never sent as it is. */
   transfer: Transfer
   view: TransferView
   timeline: TimelineEntry[]
+  /**
+   * Until when a withdrawal waits before it goes out, after a recovery. Null
+   * for one in review: what it waits for is a decision, which has no time.
+   */
+  waitsUntil: Date | null
 }
 
 /**
@@ -296,7 +325,15 @@ export function transferDetail(
     const transfer = await transferOfCustomer(tx, customerId, transferId)
     if (!transfer) return null
     const [view] = await transferViews(tx, [transfer])
-    return { transfer, view, timeline: await transferTimeline(tx, transfer) }
+    return {
+      transfer,
+      view,
+      timeline: await transferTimeline(tx, transfer),
+      waitsUntil:
+        displayStateOf(transfer) === 'in_review'
+          ? null
+          : await waitsUntil(tx, transfer),
+    }
   })
 }
 

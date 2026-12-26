@@ -495,3 +495,53 @@ describe('the migration that writes the first moves', () => {
     ])
   })
 })
+
+describe('the migrations that count freezes and cut times to the millisecond', () => {
+  it('counts one for an account that was restricted before, and keeps milliseconds', async () => {
+    const restricted = await open(newUserId())
+    const active = await open(newUserId())
+    // As the code before it left them: the time from the database's clock
+    await t.db.execute(sql`
+      update customers set freezes = 0, created_at = '2026-01-02T03:04:05.678912Z'
+       where id in (${restricted.id}, ${active.id})`)
+    await t.db
+      .update(customers)
+      .set({ status: 'restricted' })
+      .where(eq(customers.id, restricted.id))
+
+    // What was written by hand, without the trigger, which is there by now
+    const updates = ['0067_customer_times', '0068_customer_freeze'].flatMap(
+      (name) =>
+        readFileSync(`${migrationsFolder}/${name}.sql`, 'utf8')
+          .split('--> statement-breakpoint')
+          .filter((statement) => /^UPDATE "customers"/m.test(statement))
+    )
+    expect(updates).toHaveLength(2)
+    for (const update of updates) await t.db.execute(sql.raw(update))
+
+    const { rows } = await t.pool.query<{ freezes: number; at: string }>(
+      `select freezes, extract(microseconds from created_at)::int % 1000 as micros
+         from customers where id = any($1) order by freezes`,
+      [[restricted.id, active.id]]
+    )
+    expect(rows).toEqual([
+      { freezes: 0, micros: 0 },
+      { freezes: 1, micros: 0 },
+    ])
+  })
+})
+
+describe('the time a customer was opened', () => {
+  it("comes from the app's clock, to the millisecond, as the list's cursor has it", async () => {
+    const before = Date.now()
+    const { id } = await open(newUserId())
+    const { rows } = await t.pool.query<{ created_at: Date; micros: number }>(
+      `select created_at, extract(microseconds from created_at)::int % 1000 as micros
+         from customers where id = $1`,
+      [id]
+    )
+    expect(rows[0].micros).toBe(0)
+    expect(rows[0].created_at.getTime()).toBeGreaterThanOrEqual(before)
+    expect(rows[0].created_at.getTime()).toBeLessThanOrEqual(Date.now())
+  })
+})

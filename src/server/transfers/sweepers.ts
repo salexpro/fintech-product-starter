@@ -1,16 +1,6 @@
 import 'server-only'
 
-import {
-  and,
-  asc,
-  count,
-  eq,
-  inArray,
-  lte,
-  or,
-  sql,
-  type SQL,
-} from 'drizzle-orm'
+import { and, asc, count, eq, inArray, lte, or, type SQL } from 'drizzle-orm'
 
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
 import { statusDueEvent } from '~domain/transfers/events'
@@ -24,11 +14,11 @@ import {
   type TransferRail,
 } from '~domain/transfers/transfer'
 import { withTx, type Db, type Executor } from '~server/db/client'
-import { outboxEvents, transfers } from '~server/db/schema'
+import { transfers } from '~server/db/schema'
 import { append } from '~server/outbox/append'
 import { deadlineAfter } from '~server/work/budget'
 import type { Sweeper, SweeperRegistry } from '~server/work/sweepers'
-import { noUnfinishedEvent } from '~server/work/unfinished'
+import { hasDeadEvent, noUnfinishedEvent } from '~server/work/unfinished'
 
 import { secondsAfter } from './moves'
 import { returnWindowSeconds } from './return-window'
@@ -156,12 +146,7 @@ export const transferStatusSweeper: Sweeper = {
  * console's home counts with too (src/server/ops/overview.ts).
  */
 export function stuckTransfer(): SQL {
-  const deadEvent = sql`exists (
-    select 1 from ${outboxEvents}
-     where ${outboxEvents.aggregateType} = ${TRANSFER_AGGREGATE}
-       and ${outboxEvents.aggregateId} = ${transfers.id}::text
-       and ${outboxEvents.status} = 'dead'
-  )`
+  const deadEvent = hasDeadEvent(TRANSFER_AGGREGATE, transfers.id)
   return or(
     and(inArray(transfers.state, [...IN_FLIGHT_STATES, 'held']), deadEvent),
     and(eq(transfers.state, 'settled'), eq(transfers.rail, 'bank'), deadEvent),

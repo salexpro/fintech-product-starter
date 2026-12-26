@@ -7,7 +7,12 @@ import type { StepUpScope } from '~domain/step-up/policy'
 import { errorMessage, isApiError } from '~lib/api/errors'
 
 import { isStepUpCancelled } from './step-up-ui'
-import { ensureStepUp, withStepUp, type StepUpDeps } from './with-step-up'
+import {
+  ensureStepUp,
+  withStepUp,
+  type StepUpDeps,
+  type StepUpSubject,
+} from './with-step-up'
 
 export type StepUpFormStatus =
   /** Nothing in flight. */
@@ -27,6 +32,13 @@ export interface StepUpFormOptions<
   schema: Schema
   /** The step-up scope of the route the form posts to. */
   scope: StepUpScope
+  /**
+   * What the code is for, from the values that passed the check: the
+   * request as `submit` will send it, and the words for the prompt. Where
+   * the scope covers one request and this is left out, the form sends
+   * first and is asked for a code then.
+   */
+  asksFor?: (values: z.output<Schema>) => StepUpSubject
   /** Sends the request. It runs after validation and verification. */
   submit: (values: z.output<Schema>) => Promise<Result>
   /**
@@ -56,8 +68,9 @@ export interface StepUpForm<Result> {
  * 1. Validate. A form with a mistake in it stops here, with field
  *    errors and no prompt.
  * 2. Verify. If this tab knows of no live grant, the person is asked
- *    now. Closing the prompt stops here, and nothing was sent. This
- *    step is skipped while the server's kill switch is on.
+ *    now, for the request the form is about to send. Closing the prompt
+ *    stops here, and nothing was sent. This step is skipped while the
+ *    server's kill switch is on.
  * 3. Submit. If the server still asks for verification (the grant ran
  *    out, or was spent in another tab), the person is asked once more
  *    and the request is sent again.
@@ -85,6 +98,7 @@ export function useStepUpForm<Schema extends z.ZodType, Result>(
     const {
       schema,
       scope,
+      asksFor,
       submit: send,
       onSuccess,
       enforced = true,
@@ -110,14 +124,16 @@ export function useStepUpForm<Schema extends z.ZodType, Result>(
     setFieldErrors({})
     setFormError(null)
     try {
+      const subject = asksFor?.(parsed.data) ?? {}
       if (enforced) {
         setStatus('verifying')
-        await ensureStepUp(scope, deps)
+        await ensureStepUp(scope, { ...deps, ...subject })
       }
 
       setStatus('submitting')
       const result = await withStepUp(() => send(parsed.data), {
         scope,
+        approval: subject.approval,
         ...deps,
       })
       setStatus('success')

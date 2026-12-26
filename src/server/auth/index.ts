@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { getDb } from '~server/db/client'
+import { getDb, getImmediateDb } from '~server/db/client'
 import { serverEnv } from '~server/env'
 
 import {
@@ -20,7 +20,11 @@ export { AUTH_PROVIDERS, type AuthProvider } from './provider'
 
 const adapters: Record<AuthProvider, () => AuthAdapter> = {
   'better-auth': () =>
-    createBetterAuthAdapter({ auth: getBetterAuth(), db: getDb() }),
+    createBetterAuthAdapter({
+      auth: getBetterAuth(),
+      db: getDb(),
+      immediateDb: getImmediateDb(),
+    }),
   auth0: createAuth0Adapter,
   clerk: createClerkAdapter,
 }

@@ -16,7 +16,9 @@ import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import { withTx } from '~server/db/client'
+import { fileApproval } from '~server/approvals/store'
 import {
+  customers,
   demoJourneys,
   kycApplications,
   outboxEvents,
@@ -36,27 +38,37 @@ import { setRouteRuntime } from '~server/http/runtime'
 import { append } from '~server/outbox/append'
 import { outboxHandlers } from '~server/outbox/handlers'
 import { outboxEventVersion } from '~server/outbox/ops-events'
+import { openTestBreak } from '~test/setup/test-break'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
 import { placeTestOrder, submitTestConversion } from '~test/setup/test-orders'
-import { parkedTestDeposit } from '~test/setup/test-transfer'
+import { parkedTestDeposit, reviewedTestSend } from '~test/setup/test-transfer'
+import { businessSteps } from '~test/support/business'
 import {
   onboardingHarness,
   type Caller,
   type OnboardingHarness,
 } from '~test/support/onboarding'
 
+import { POST as approveApproval } from './approvals/[approvalId]/approve/route'
+import { GET as getApproval } from './approvals/[approvalId]/route'
 import { GET as getOpsConversion } from './conversions/[conversionId]/route'
 import { POST as pollConversionAgain } from './conversions/[conversionId]/poll-again/route'
 import { POST as releaseHold } from './holds/[holdId]/release/route'
 import { GET as getHold } from './holds/[holdId]/route'
+import { POST as decideKybApplication } from './kyb/applications/[applicationId]/decision/route'
+import { GET as getKybApplication } from './kyb/applications/[applicationId]/route'
 import { POST as decideKycApplication } from './kyc/applications/[applicationId]/decision/route'
 import { GET as getKycApplication } from './kyc/applications/[applicationId]/route'
 import { POST as cancelOrderAtBroker } from './orders/[orderId]/cancel-at-broker/route'
 import { GET as getOpsOrder } from './orders/[orderId]/route'
 import { POST as requeueOutboxEvent } from './outbox/events/[eventId]/requeue/route'
 import { GET as getOutboxEvent } from './outbox/events/[eventId]/route'
+import { POST as approveTravelRule } from './travel-rule/[transferId]/approve/route'
+import { GET as getTravelRule } from './travel-rule/[transferId]/route'
 import { POST as resolveTransfer } from './transfers/[transferId]/resolve/route'
+import { POST as resolveReconBreak } from './reconciliation/breaks/[breakId]/resolve/route'
+import { GET as getReconBreak } from './reconciliation/breaks/[breakId]/route'
 import { GET as getOpsTransfer } from './transfers/[transferId]/route'
 
 // In demo mode one visitor as Riley or Morgan must not spoil another
@@ -113,12 +125,20 @@ const testMakeJourneyOrder = defineRoute(testOrderContract, {
 const handlers: Record<string, Handler> = {
   getHold,
   releaseHold,
+  getTravelRule,
+  approveTravelRule,
+  getApproval,
+  approveApproval,
   getOpsTransfer,
   resolveTransfer,
   getOpsOrder,
   cancelOrderAtBroker,
   getOpsConversion,
   pollConversionAgain,
+  getKybApplication,
+  decideKybApplication,
+  getReconBreak,
+  resolveReconBreak,
   getKycApplication,
   decideKycApplication,
   getOutboxEvent,
@@ -140,6 +160,8 @@ beforeAll(async () => {
     db: t.db,
     auth: h.memory.adapter,
     stepUpEnforcement: 'off',
+    // One person acts here. The request below is filed by hand
+    secondApprovalFrom: null,
     now: () => h.now(),
   })
   staff = await h.person(['ops_admin'])
@@ -152,6 +174,8 @@ afterAll(async () => {
 
 beforeEach(() => {
   demo.on = true
+  // Each test has a write budget of its own (DEMO_WRITE_BUDGET)
+  h.advance(601)
 })
 
 interface CallOptions {
@@ -310,7 +334,7 @@ const KINDS: Kind[] = [
       await madeBy(browser, 'transfer', hold.subjectId)
       return {
         params: { holdId: hold.id },
-        body: { expectedVersion: hold.version },
+        body: { expectedVersion: hold.version, note: 'KNOWN_COUNTERPARTY' },
       }
     },
   },
@@ -330,6 +354,53 @@ const KINDS: Kind[] = [
           note: 'DUPLICATE',
           expectedVersion: transfer.version,
         },
+      }
+    },
+  },
+  {
+    name: 'a Travel Rule record, through its transfer',
+    staff: 'Riley',
+    read: 'getTravelRule',
+    act: 'approveTravelRule',
+    action: 'approve',
+    make: async (browser) => {
+      const transfer = await reviewedTestSend(t, { now: h.now() })
+      await madeBy(browser, 'transfer', transfer.id)
+      return {
+        params: { transferId: transfer.id },
+        body: { note: 'DATA_SENT_ANOTHER_WAY', expectedVersion: 2 },
+      }
+    },
+  },
+  {
+    name: 'a request for a second person, through its hold',
+    staff: 'Riley',
+    read: 'getApproval',
+    act: 'approveApproval',
+    action: 'approve',
+    make: async (browser) => {
+      const hold = await openTestHold(t)
+      await madeBy(browser, 'transfer', hold.subjectId)
+      const customer = await t.db.query.customers.findFirst({
+        where: eq(customers.id, hold.customerId),
+      })
+      const asker = await h.person(['ops_reviewer'])
+      const request = await withTx(t.db, (tx) =>
+        fileApproval(tx, {
+          ask: { action: 'hold.release', payload: { direction: 'out' } },
+          subject: {
+            id: hold.id,
+            version: hold.version,
+            aboutUserId: customer!.userId,
+            money: hold,
+          },
+          requestedBy: asker.userId,
+          now: h.now(),
+        })
+      )
+      return {
+        params: { approvalId: request.id },
+        body: { expectedVersion: request.version },
       }
     },
   },
@@ -370,6 +441,25 @@ const KINDS: Kind[] = [
     },
   },
   {
+    name: 'a reconciliation break, through its transfer',
+    staff: 'Morgan',
+    read: 'getReconBreak',
+    act: 'resolveReconBreak',
+    action: 'EXPLAINED_OUTSIDE',
+    make: async (browser) => {
+      const transfer = await parkedTestDeposit(t, { now: h.now() })
+      await madeBy(browser, 'transfer', transfer.id)
+      const row = await openTestBreak(t, {
+        type: 'duplicate_at_bank',
+        transferId: transfer.id,
+      })
+      return {
+        params: { breakId: row.id },
+        body: { reason: 'EXPLAINED_OUTSIDE', expectedVersion: row.version },
+      }
+    },
+  },
+  {
     name: 'a dead event of a transfer',
     staff: 'Morgan',
     read: 'getOutboxEvent',
@@ -382,6 +472,22 @@ const KINDS: Kind[] = [
       return {
         params: { eventId: event.eventId },
         body: { note: 'FIX_RELEASED', expectedVersion: version },
+      }
+    },
+  },
+  {
+    name: 'a business application, submitted through its route',
+    staff: 'Riley',
+    read: 'getKybApplication',
+    act: 'decideKybApplication',
+    action: 'approve',
+    make: async (browser) => {
+      const customer = await h.customer()
+      if (browser) customer.headers.set('cookie', cookieOf(browser))
+      const { id, version } = await businessSteps(t, h).toReview(customer)
+      return {
+        params: { applicationId: id },
+        body: { decision: 'approve', expectedVersion: version },
       }
     },
   },

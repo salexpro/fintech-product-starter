@@ -26,8 +26,8 @@ export function EmergencyStopBanner({ initiallyOn }: { initiallyOn: boolean }) {
     >
       <OctagonPause aria-hidden className="mt-0.5 size-4 shrink-0" />
       <span>
-        The emergency stop is on. No outbox event is handled and no sweeper
-        runs, so nothing customers send moves on until it is off.{' '}
+        The emergency stop is on. Background work stands still, so nothing that
+        customers send moves on until it is off.{' '}
         <Link
           href="/ops/outbox"
           className="rounded-control font-medium underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"

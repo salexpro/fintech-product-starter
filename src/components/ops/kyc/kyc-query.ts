@@ -36,8 +36,8 @@ export const kycApplicationQueryOptions = (applicationId: string) =>
     readPolicy('getKycApplication')
   )
 
-/** The start of every key of the application lists, to refresh them all. */
-export const kycListsKey = ['listKycReviewQueue'] as const
+/** The start of every key of the application lists. */
+const kycListsKey = ['listKycReviewQueue'] as const
 
 /** One page of one list: the filters, and where the page starts. */
 export interface KycListPage {
@@ -117,7 +117,7 @@ const FLOW_REASONS: Record<string, string> = {
  */
 export function reasonWords(code: string): string {
   if (isDeclineReason(code)) return `${DECLINE_REASONS[code].label}.`
-  return FLOW_REASONS[code] ?? code
+  return Object.hasOwn(FLOW_REASONS, code) ? FLOW_REASONS[code] : code
 }
 
 /** The name of who applied, or what is known of them. */

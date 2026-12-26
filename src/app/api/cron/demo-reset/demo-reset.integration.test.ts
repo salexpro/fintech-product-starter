@@ -40,7 +40,7 @@ vi.mock('~server/auth', async (original) => ({
 }))
 
 // A shorter wait for the lock of demo work, for the test of a busy one
-const limits = vi.hoisted(() => ({ lock: '15s' }))
+const limits = vi.hoisted(() => ({ lock: 15_000 }))
 vi.mock('~server/demo/reset', async (original) => {
   const actual = await original<typeof import('~server/demo/reset')>()
   return {
@@ -241,9 +241,10 @@ describe('/api/cron/demo-reset in demo mode', () => {
     ['POST', POST],
     ['GET', GET],
   ] as const)(
-    '%s resets a world older than 6 hours, and says so',
+    '%s resets a world built before this night, and says so',
     async (method, handler) => {
-      await markedHoursAgo(7)
+      // At 02:10, and the night began at 03:00
+      await markedHoursAgo(2)
       const response = await call(handler, method)
       expect(response.status).toBe(200)
       expect(response.headers.get('cache-control')).toBe('no-store')
@@ -264,9 +265,11 @@ describe('/api/cron/demo-reset in demo mode', () => {
     ['POST', POST],
     ['GET', GET],
   ] as const)(
-    '%s skips a world younger than 6 hours, and says so',
+    '%s skips a world of this night, however late it comes, and says so',
     async (method, handler) => {
-      await markedHoursAgo(5)
+      // The platform's run came at 04:31, and this one at noon
+      clock = new Date('2026-12-03T12:31:00.000Z')
+      await markedHoursAgo(8)
       const meta = await demoMeta(t.db)
       const users = await usersNow()
       const response = await call(handler, method)
@@ -277,12 +280,19 @@ describe('/api/cron/demo-reset in demo mode', () => {
         builtAt: meta!.seededAt.toISOString(),
         durationMs: null,
         detail:
-          'Skipped: the world was built less than 6 hours ago. Send force=true to reset it anyway.',
+          'Skipped: the world was built since the night began at 03:00 UTC. Send force=true to reset it anyway.',
       })
       expect(await demoMeta(t.db)).toEqual(meta)
       expect(await usersNow()).toBe(users)
     }
   )
+
+  it('resets late when nothing did in the night', async () => {
+    clock = new Date('2026-12-03T12:31:00.000Z')
+    await markedHoursAgo(32)
+    const response = await call(POST, 'POST')
+    expect(await response.json()).toMatchObject({ status: 'reset', epoch: 2 })
+  }, 120_000)
 
   it('resets on the next night a world that was reset by hand the day before', async () => {
     // Reset by hand at 14:00, and the platform's run comes at 04:10
@@ -301,7 +311,7 @@ describe('/api/cron/demo-reset in demo mode', () => {
       await holder.query(
         "SELECT pg_advisory_xact_lock(hashtextextended('demo:reset', 0))"
       )
-      limits.lock = '200ms'
+      limits.lock = 200
       const response = await call(POST, 'POST', { query: '?force=true' })
       expect(response.status).toBe(409)
       expect(await response.json()).toMatchObject({

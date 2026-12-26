@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto'
 
+import { expectNoViolations } from '../support/axe'
 import {
   BACKGROUND,
   depositAndWait,
   expectStepUpRequired,
+  releaseHold,
   requestWithdrawal,
   statusOf,
 } from '../support/flows'
 import { balanceOf, balancesOnScreen, units } from '../support/money'
-import { freshCode } from '../support/personas'
 import { expect, test } from '../support/test'
 
 test('a withdrawal held by screening waits for a reviewer, who releases it behind a code', async ({
@@ -45,13 +46,16 @@ test('a withdrawal held by screening waits for a reviewer, who releases it behin
     await riley.goto('/ops/holds')
     await riley.getByRole('link', { name: '$57.66', exact: true }).click()
     await expect(
-      riley.getByRole('heading', { level: 1, name: 'Withdrawal of $57.66' })
+      riley.getByRole('heading', {
+        level: 1,
+        name: 'Withdrawal of $57.66, Jordan Lee',
+      })
     ).toBeVisible()
     await expect(statusOf(riley)).toHaveText('Open')
     // The hold of this very withdrawal, and why it was held
     await expect(
-      riley.getByRole('definition').filter({ hasText: transferId })
-    ).toBeVisible()
+      riley.getByRole('link', { name: 'Open the transfer' })
+    ).toHaveAttribute('href', `/ops/transfers/${transferId}`)
     await expect(riley.getByText('SCREENING_PROVIDER_REVIEW')).toBeVisible()
   })
 
@@ -62,25 +66,33 @@ test('a withdrawal held by screening waits for a reviewer, who releases it behin
     await expectStepUpRequired(
       await riley.request.post(`/api/ops/v1/holds/${holdId}/release`, {
         headers: { 'Idempotency-Key': randomUUID() },
-        data: { expectedVersion: version },
+        data: { expectedVersion: version, note: 'KNOWN_COUNTERPARTY' },
       })
     )
     await riley.reload()
     await expect(statusOf(riley)).toHaveText('Open')
   })
 
-  await test.step('Riley releases it, behind a fresh code', async () => {
-    await riley.getByRole('button', { name: 'Release' }).click()
-    const dialog = riley.getByRole('dialog', { name: 'Verify it is you' })
-    await expect(dialog.getByText('to release a hold')).toBeVisible()
-    await dialog
-      .getByRole('textbox', { name: 'Authenticator code' })
-      .fill(await freshCode('riley'))
+  await test.step('Riley releases it with a reason, behind a fresh code', async () => {
+    await releaseHold(riley, 'riley', {
+      label: 'Release',
+      amount: '$57.66',
+      reason: 'Checked with the customer',
+      whileAsked: async (dialog) => {
+        await expect(dialog).toContainText('Customer: Jordan Lee')
+        await expect(dialog).toContainText(/To: Bank account \*{4}\d{4}/)
+        await expectNoViolations(riley, 'the dialog that releases a hold')
+      },
+    })
     await expect(statusOf(riley)).toHaveText('Released')
     await expect(
       riley
         .getByRole('region', { name: 'Decision' })
         .getByText('Released. The transfer goes on to its next step.')
+    ).toBeVisible()
+    // Why it was released stays with the record
+    await expect(
+      riley.getByText('Checked with the customer. By Riley Chen.')
     ).toBeVisible()
   })
 

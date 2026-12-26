@@ -22,15 +22,20 @@ interface GreeterPort {
 const mockGreeter = (): GreeterPort => ({ greet: (name) => `Hello, ${name}` })
 
 describe('the kinds', () => {
-  it('are the seven the flows need', () => {
+  it('are the ones the app needs', () => {
     expect(PROVIDER_KINDS).toEqual([
       'kyc',
+      'kyb',
       'screening',
       'rails',
       'custody',
       'issuer',
       'broker',
       'marketData',
+      'statements',
+      'travelRule',
+      'alerts',
+      'email',
     ])
   })
 
@@ -195,12 +200,16 @@ describe('the deadline on every provider call', () => {
     'turns a %s call that hangs into a retryable PROVIDER_TIMEOUT',
     async (kind) => {
       vi.useFakeTimers()
-      const provider = defineProvider<typeof kind, SlowPort>(kind, {
-        mock: () => ({
-          place: () => new Promise<string>(() => {}),
-          label: 'x',
-        }),
-      } as never)
+      const hanging = () => ({
+        place: () => new Promise<string>(() => {}),
+        label: 'x',
+      })
+      const provider = defineProvider<typeof kind, SlowPort>(
+        kind,
+        Object.fromEntries(
+          PROVIDER_ADAPTERS[kind].map((name) => [name, hanging])
+        ) as never
+      )
 
       const call = provider.get().place('o1')
       const outcome = call.then(

@@ -156,7 +156,7 @@ describe('clerkReverificationFor', () => {
       level: 'second_factor',
       afterMinutes: 5,
     })
-    expect(clerkReverificationFor('ops:role:assign')).toEqual({
+    expect(clerkReverificationFor('security:change')).toEqual({
       level: 'second_factor',
       afterMinutes: 10,
     })

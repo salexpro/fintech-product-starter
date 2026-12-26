@@ -1,4 +1,4 @@
-import { eq, like } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { PERSONAS } from '~domain/demo/personas'
@@ -56,13 +56,9 @@ const figuresOf = async (key: string, asset: string) => {
   }
 }
 
+// Nothing else posts in this database
 const journalCount = async () =>
-  (
-    await t.db
-      .select({ id: ledgerJournals.id })
-      .from(ledgerJournals)
-      .where(like(ledgerJournals.reference, 'dev_fund_%'))
-  ).length
+  (await t.db.select({ id: ledgerJournals.id }).from(ledgerJournals)).length
 
 const refusal = async (attempt: Promise<unknown>) => {
   try {
@@ -86,7 +82,9 @@ describe('fundPersona', () => {
       journals: ['deposit.initiated', 'deposit.settled'],
     })
     expect(result.persona.name).toBe('Jordan Lee')
-    expect(result.reference).toMatch(/^dev_fund_[0-9a-f-]{36}$/)
+    expect(result.reference).toMatch(
+      /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+    )
     expect(await figuresOf('jordan', 'USD')).toEqual({
       available: before.available + 250_00n,
       pending: before.pending,
@@ -232,7 +230,7 @@ describe('fundPersona', () => {
 
   it('refuses a persona it does not know', async () => {
     expect(await refusal(fund({ key: 'alex', amount: '1' }))).toBe(
-      'There is no persona called "alex". The customers are jordan and sam.'
+      'There is no persona called "alex". The customers are jordan, sam, dana and casey.'
     )
   })
 
@@ -242,7 +240,7 @@ describe('fundPersona', () => {
       const before = await journalCount()
       const message = await refusal(fund({ key, amount: '100' }))
       expect(message).toMatch(
-        /has no customer record: staff hold no balances\. The customers are jordan and sam\./
+        /has no customer record: staff hold no balances\. The customers are jordan, sam, dana and casey\./
       )
       expect(await journalCount()).toBe(before)
     }
@@ -308,7 +306,7 @@ describe('fundPersona', () => {
 describe('the usage text', () => {
   it('names the customers, the assets, and what is left out and why', () => {
     expect(PERSONA_FUND_USAGE).toMatch(
-      /^Usage: pnpm persona:fund <jordan\|sam> <amount> \[USD\|ACUSD\]/
+      /^Usage: pnpm persona:fund <jordan\|sam\|dana\|casey> <amount> \[USD\|ACUSD\]/
     )
     expect(PERSONA_FUND_USAGE).toMatch(/Shares are not supported/)
     expect(PERSONA_FUND_USAGE).toMatch(/no transfer behind them/)

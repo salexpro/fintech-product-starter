@@ -1,0 +1,15 @@
+# Changes that break a client of the API on purpose.
+#
+# pnpm api:breaking fails on a breaking change that is not declared here,
+# and prints the line to add. Put the reason after the colon: why it is
+# worth it, and what a client does instead. One line for each change:
+#
+#   <fingerprint> <METHOD> <path> <rule>: <reason>
+#
+# A line counts only in the pull request that adds it. After that it is a
+# record, so leave it, and add new lines at the end. See docs/api.md.
+79ab797766cb POST /api/v1/destinations new-required-request-property: Every send needs to say who holds the wallet and who receives, for the Travel Rule. A client asks the customer and sends the answers as details.
+521d58b73bbf POST /api/ops/v1/holds/{holdId}/release new-required-request-property: Letting money go asks as much of a person as refusing it, so a release needs a reason. A client asks for one of the notes in HoldReleaseNote and sends its code.
+9ab16b5e690b GET /api/ops/v1/holds/{holdId} response-property-any-of-added: A released hold says why, where this was null before. The words are in noteLabel beside it. A client that shows the note of a rejection can show this one the same way.
+0d2537e9bf20 POST /api/ops/v1/holds/{holdId}/reject response-property-any-of-added: A released hold says why, where this was null before. The words are in noteLabel beside it. A client that shows the note of a rejection can show this one the same way.
+3cdf1b396762 POST /api/ops/v1/holds/{holdId}/release response-property-any-of-added: A released hold says why, where this was null before. The words are in noteLabel beside it. A client that shows the note of a rejection can show this one the same way.

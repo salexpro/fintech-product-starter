@@ -94,7 +94,9 @@ A late return comes one mock delay after the first answer that said
 inside the hour the app watches a transfer of the mock bank.
 
 The table is printed from `railsOutcomes` in the mock, and a test fails
-when the two disagree.
+when the two disagree. Cents ending in 18, 19, 21, 22 and 23 settle as
+any other amount, and come out wrong on the bank's statement
+([statements](statements.md#magic-amounts)).
 
 ## A real adapter
 

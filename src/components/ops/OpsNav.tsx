@@ -9,8 +9,11 @@ import { cn } from '@acme/ui'
 
 import type { OpsNavGroup } from './ops-nav'
 
+/** Every screen is under the home, so the home is current only by itself. */
+const HOME = { href: '/ops', label: 'Overview' }
+
 const isCurrent = (pathname: string, href: string) =>
-  pathname === href || pathname.startsWith(`${href}/`)
+  pathname === href || (href !== HOME.href && pathname.startsWith(`${href}/`))
 
 /**
  * The console's screens in their groups: a column beside the page on a
@@ -33,9 +36,9 @@ export function OpsNav({ groups }: { groups: readonly OpsNavGroup[] }) {
     setOpen(false)
   }
 
-  const current = groups
-    .flatMap((group) => group.links)
-    .find((link) => isCurrent(pathname, link.href))
+  const current = [HOME, ...groups.flatMap((group) => group.links)].find(
+    (link) => isCurrent(pathname, link.href)
+  )
 
   return (
     <nav aria-label="Console" className="lg:sticky lg:top-6">
@@ -62,10 +65,11 @@ export function OpsNav({ groups }: { groups: readonly OpsNavGroup[] }) {
       <div
         id={listId}
         className={cn(
-          'mt-2 flex-col gap-5 rounded-control border border-border bg-surface p-3 lg:mt-0 lg:flex lg:border-0 lg:bg-transparent lg:p-0',
+          'mt-2 flex-col gap-4 rounded-control border border-border bg-surface p-3 lg:mt-0 lg:flex lg:border-0 lg:bg-transparent lg:p-0',
           open ? 'flex' : 'hidden'
         )}
       >
+        <NavLink {...HOME} pathname={pathname} />
         {groups.map((group) => (
           <NavGroup key={group.label} group={group} pathname={pathname} />
         ))}
@@ -91,28 +95,41 @@ function NavGroup({
         {group.label}
       </p>
       <ul aria-labelledby={labelId} className="flex flex-col gap-0.5">
-        {group.links.map(({ href, label }) => {
-          const here = isCurrent(pathname, href)
-          return (
-            <li key={href}>
-              <Link
-                href={href}
-                aria-current={here ? 'page' : undefined}
-                className={cn(
-                  'block rounded-control px-3 py-1.5 text-body-sm font-medium outline-none',
-                  'transition-colors duration-(--duration-fast) ease-standard',
-                  'focus-visible:ring-2 focus-visible:ring-ring',
-                  here
-                    ? 'bg-surface-muted text-fg'
-                    : 'text-fg-muted hover:bg-surface-hover hover:text-fg'
-                )}
-              >
-                {label}
-              </Link>
-            </li>
-          )
-        })}
+        {group.links.map(({ href, label }) => (
+          <li key={href}>
+            <NavLink href={href} label={label} pathname={pathname} />
+          </li>
+        ))}
       </ul>
     </div>
+  )
+}
+
+function NavLink({
+  href,
+  label,
+  pathname,
+}: {
+  href: string
+  label: string
+  pathname: string
+}) {
+  const here = isCurrent(pathname, href)
+  return (
+    <Link
+      href={href}
+      aria-current={here ? 'page' : undefined}
+      className={cn(
+        // Low enough for every screen of the console to be in sight
+        'block rounded-control px-3 py-1.5 text-body-sm font-medium outline-none lg:py-1',
+        'transition-colors duration-(--duration-fast) ease-standard',
+        'focus-visible:ring-2 focus-visible:ring-ring',
+        here
+          ? 'bg-surface-muted text-fg'
+          : 'text-fg-muted hover:bg-surface-hover hover:text-fg'
+      )}
+    >
+      {label}
+    </Link>
   )
 }

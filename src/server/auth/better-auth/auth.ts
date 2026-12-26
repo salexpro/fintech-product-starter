@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { passkey } from '@better-auth/passkey'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { nextCookies } from 'better-auth/next-js'
@@ -10,6 +11,7 @@ import { siteConfig } from '~lib/site'
 import { getDb, type Db } from '~server/db/client'
 import {
   authAccount,
+  authPasskey,
   authRateLimit,
   authSession,
   authTwoFactor,
@@ -20,7 +22,9 @@ import { demoMode } from '~server/demo/mode'
 import { authSecret, serverEnv } from '~server/env'
 
 import { demoSessions } from './demo-sessions'
+import { refuseLateSignIns } from './late-sign-in'
 import { localOriginOf } from './local-origin'
+import { PASSKEY_SELECTION } from './passkeys'
 import { servedEndpoints } from './served-endpoints'
 import { TOTP_DIGITS, TOTP_PERIOD_SECONDS } from './totp'
 
@@ -79,14 +83,16 @@ export interface BetterAuthConfig {
 
 /**
  * Better Auth, set up for this app: email and password sign-in, an
- * authenticator app as the second factor, sessions and rate limits in
- * Postgres, tables under the auth_ prefix.
+ * authenticator app as the second factor, sign-in with a passkey,
+ * sessions and rate limits in Postgres, tables under the auth_ prefix.
  *
- * It handles sign-in, sign-out and enrolment through its own endpoints
- * (src/app/api/auth), and serves only those: see served-endpoints.ts.
- * Step-up is not its job: see adapter.ts.
+ * It handles sign-in, sign-out and the start of enrolment through its own
+ * endpoints (src/app/api/auth), and serves only those: see
+ * served-endpoints.ts. Step-up is not its job (adapter.ts), and neither are
+ * the ways back in (recovery.ts).
  */
 export function createBetterAuth(config: BetterAuthConfig) {
+  const refuseLate = refuseLateSignIns({ db: config.db })
   return betterAuth({
     appName: siteConfig.brand,
     baseURL: config.baseUrl,
@@ -104,6 +110,7 @@ export function createBetterAuth(config: BetterAuthConfig) {
         account: authAccount,
         verification: authVerification,
         twoFactor: authTwoFactor,
+        passkey: authPasskey,
         rateLimit: authRateLimit,
       },
     }),
@@ -143,10 +150,25 @@ export function createBetterAuth(config: BetterAuthConfig) {
         basePath: AUTH_BASE_PATH,
         signUpEnabled: config.signUpEnabled,
       }),
+      // Before the second factor, which goes on with the session it finds
+      refuseLate.sessions,
       twoFactor({
         issuer: siteConfig.brand,
         totpOptions: { digits: TOTP_DIGITS, period: TOTP_PERIOD_SECONDS },
         accountLockout: { enabled: config.secondFactorLockout ?? true },
+        // The app has backup codes of its own (backup-codes.ts). The
+        // plugin would hand out ten more at setup, which open nothing
+        backupCodeOptions: { customBackupCodesGenerate: () => [] },
+      }),
+      // And after it, for the sign-in it leaves waiting for a code
+      refuseLate.waiting,
+      // Sign-in with a passkey, and nothing else: the app adds, renames
+      // and removes them itself (passkeys.ts), and the plugin's own
+      // endpoints for that are not served. The site a passkey belongs to
+      // is the host of `baseURL`, and never a parent domain.
+      passkey({
+        rpName: siteConfig.brand,
+        authenticatorSelection: PASSKEY_SELECTION,
       }),
       ...(config.demoSessions ? [demoSessions()] : []),
       // Lets server code set the session cookie through Next.js. It has

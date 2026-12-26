@@ -5,11 +5,13 @@ import { ROLES } from '~domain/authz/roles'
 import { PERSONA_KEYS, PERSONAS, personaByKey } from './personas'
 
 describe('the personas', () => {
-  it('are the five of the demo, one for each kind of user, in the order of their keys', () => {
+  it('are the seven of the demo, at least one for each role, in the order of their keys', () => {
     expect(PERSONAS.map((persona) => persona.key)).toEqual([...PERSONA_KEYS])
     expect(PERSONAS.map((persona) => [persona.name, persona.roles])).toEqual([
       ['Jordan Lee', ['customer']],
       ['Sam Patel', ['customer']],
+      ['Dana Ortiz', ['customer']],
+      ['Casey Wells', ['customer']],
       ['Riley Chen', ['ops_reviewer']],
       ['Morgan Diaz', ['ops_admin']],
       ['Avery Kim', ['auditor']],
@@ -20,8 +22,8 @@ describe('the personas', () => {
   })
 
   it('have ids and addresses of their own, which cannot belong to anyone', () => {
-    expect(new Set(PERSONAS.map((persona) => persona.id)).size).toBe(5)
-    expect(new Set(PERSONAS.map((persona) => persona.email)).size).toBe(5)
+    expect(new Set(PERSONAS.map((persona) => persona.id)).size).toBe(7)
+    expect(new Set(PERSONAS.map((persona) => persona.email)).size).toBe(7)
     for (const persona of PERSONAS) {
       expect(persona.id).toBe(
         `persona_${persona.name.toLowerCase().replace(' ', '_')}`
@@ -38,12 +40,11 @@ describe('the personas', () => {
 
   it('each say in one short sentence what a visitor finds', () => {
     for (const persona of PERSONAS) {
-      expect(persona.startsWith, persona.key).toMatch(/^[A-Z][^\n]*\.$/)
-      expect(persona.startsWith.length, persona.key).toBeLessThanOrEqual(100)
-      // One sentence: no full stop before the last
-      expect(persona.startsWith.slice(0, -1), persona.key).not.toMatch(/\./)
+      // The page adds the full stop
+      expect(persona.about, persona.key).toMatch(/^[A-Z][^\n.]*$/)
+      expect(persona.about.length, persona.key).toBeLessThanOrEqual(100)
       // Plain prose: no dashes of any length between words
-      expect(persona.startsWith, persona.key).not.toMatch(/[\u2013\u2014]| - /)
+      expect(persona.about, persona.key).not.toMatch(/[\u2013\u2014]| - /)
     }
   })
 
@@ -53,12 +54,12 @@ describe('the personas', () => {
         [
           'about',
           'authenticator',
+          'business',
           'email',
           'id',
           'key',
           'name',
           'roles',
-          'startsWith',
           'verified',
         ].sort()
       )

@@ -1,11 +1,17 @@
+import { ALERT_ERROR_CODES } from '~domain/alerts/gate'
+import { APPROVAL_ERROR_CODES } from '~domain/approvals/request'
+import { BUSINESS_ERROR_CODES } from '~domain/business/errors'
 import { HOLD_ERROR_CODES } from '~domain/compliance/holds'
 import { CONVERSION_ERROR_CODES } from '~domain/conversions/conversion'
 import { CONVERSION_OPS_ERROR_CODES } from '~domain/conversions/ops-gate'
+import { CUSTOMER_ERROR_CODES } from '~domain/customers/customer'
+import { CUSTOMER_OPS_ERROR_CODES } from '~domain/customers/ops-gate'
 import { CUSTOMER_STATUS_ERROR_CODES } from '~domain/customers/status-change'
 import { DEMO_JOURNEY_CODES } from '~domain/demo/journeys'
 import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
 import { DEMO_ERROR_CODES } from '~domain/demo/visitors'
 import { INELIGIBLE_REASONS } from '~domain/eligibility/capabilities'
+import { INTEGRATION_ERROR_CODES } from '~domain/integrations/gate'
 import { IDEMPOTENCY_ERROR_CODES } from '~domain/idempotency/outcome'
 import { MARKET_ERROR_CODES } from '~domain/market/quote'
 import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
@@ -13,14 +19,20 @@ import {
   ORDER_BROKER_ERROR_CODES,
   ORDER_OPS_ERROR_CODES,
 } from '~domain/orders/ops-gate'
+import { LEVEL_ERROR_CODES } from '~domain/limits/level-gate'
+import { ROOM_ERROR_CODES } from '~domain/limits/room'
 import { ORDER_ERROR_CODES } from '~domain/orders/order'
 import { OUTBOX_OPS_ERROR_CODES } from '~domain/outbox/ops-gate'
+import { PASSKEY_ERROR_CODES } from '~domain/passkeys/passkey'
+import { RECON_ERROR_CODES } from '~domain/reconciliation/gate'
+import { RECOVERY_ERROR_CODES } from '~domain/recovery/recovery'
 import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
 import {
   TRANSFER_OPS_ERROR_CODES,
   TRANSFER_RESOLVE_ERROR_CODES,
 } from '~domain/transfers/ops-gate'
 import { TRANSFER_ERROR_CODES } from '~domain/transfers/transfer'
+import { TRAVEL_RULE_ERROR_CODES } from '~domain/travel-rule/ops-gate'
 
 /**
  * How the API reports an error: a problem document (RFC 9457) with one
@@ -48,6 +60,12 @@ export const API_ERROR_CODES = {
    * decide again. Nothing was changed by this request.
    */
   stale_record: 'STALE_RECORD',
+  /**
+   * An earlier decision about the record has moved its money, and was lost
+   * before it was saved. This request moved none. Load the record again, and
+   * make the earlier decision again if it still does not show.
+   */
+  ledger_ahead: 'LEDGER_AHEAD',
   /** The request body is not JSON. */
   invalid_json: 'INVALID_JSON',
   unsupported_media_type: 'UNSUPPORTED_MEDIA_TYPE',
@@ -77,22 +95,37 @@ export const PROBLEM_CODES = [
   ...Object.values(API_ERROR_CODES),
   ...Object.values(IDEMPOTENCY_ERROR_CODES),
   ...Object.values(STEP_UP_ERROR_CODES),
+  ...Object.values(PASSKEY_ERROR_CODES),
+  ...Object.values(RECOVERY_ERROR_CODES),
   // Why a customer may not do something. CUSTOMER_REQUIRED is among them.
   ...INELIGIBLE_REASONS,
   ...Object.values(CUSTOMER_STATUS_ERROR_CODES),
+  ...Object.values(CUSTOMER_OPS_ERROR_CODES),
+  // An application of the wrong kind: a person's for a business, or the
+  // other way round
+  CUSTOMER_ERROR_CODES.is_business,
+  CUSTOMER_ERROR_CODES.is_person,
   'ROLE_CHANGE_OWN_ADMIN',
   ...Object.values(ONBOARDING_ERROR_CODES),
+  ...Object.values(BUSINESS_ERROR_CODES),
   ...Object.values(HOLD_ERROR_CODES),
   ...Object.values(ORDER_ERROR_CODES),
   ...Object.values(MARKET_ERROR_CODES),
   ...Object.values(CONVERSION_ERROR_CODES),
   ...Object.values(TRANSFER_ERROR_CODES),
+  ...Object.values(ROOM_ERROR_CODES),
+  ...Object.values(LEVEL_ERROR_CODES),
   ...Object.values(TRANSFER_OPS_ERROR_CODES),
   ...Object.values(TRANSFER_RESOLVE_ERROR_CODES),
+  ...Object.values(TRAVEL_RULE_ERROR_CODES),
   ...Object.values(ORDER_OPS_ERROR_CODES),
   ...Object.values(ORDER_BROKER_ERROR_CODES),
   ...Object.values(CONVERSION_OPS_ERROR_CODES),
   ...Object.values(OUTBOX_OPS_ERROR_CODES),
+  ...Object.values(RECON_ERROR_CODES),
+  ...Object.values(ALERT_ERROR_CODES),
+  ...Object.values(APPROVAL_ERROR_CODES),
+  ...Object.values(INTEGRATION_ERROR_CODES),
   // The public demo's limits, answered in demo mode only
   ...Object.values(DEMO_LIMIT_CODES),
   ...Object.values(DEMO_ERROR_CODES),

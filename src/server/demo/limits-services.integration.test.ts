@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -9,6 +10,7 @@ import {
 import { SHARE_SCALE } from '~domain/money/assets'
 import { requestConversion } from '~server/conversions'
 import { withTx } from '~server/db/client'
+import { customers } from '~server/db/schema'
 import { placeOrder } from '~server/orders'
 import {
   addDestination,
@@ -17,6 +19,7 @@ import {
 } from '~server/transfers'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { OWN_WALLET } from '~test/setup/test-transfer'
 
 import { demoMode } from './mode'
 
@@ -35,6 +38,12 @@ const system = { type: 'system' } as const
 beforeAll(async () => {
   t = await createTestDb()
   customerId = (await createTestCustomer(t)).id
+  // No longer a new customer, whose limits over time are below what is
+  // asked for here. Those hold for a service too (docs/limits.md)
+  await t.db
+    .update(customers)
+    .set({ verifiedAt: new Date(now.getTime() - 100 * 24 * 3_600_000) })
+    .where(eq(customers.id, customerId))
   await fundTestCustomer(t, customerId, 50_000_00n)
 })
 
@@ -113,6 +122,7 @@ describe('with demo mode on, a service called directly', () => {
         customerId,
         label: 'Seeded by the world',
         address: '0x600d0000000000000000000000000000000000ab',
+        details: OWN_WALLET,
         actor: system,
         now,
         coolOffHours: 0,

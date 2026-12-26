@@ -91,7 +91,8 @@ export function CursorPager({
   return (
     <nav
       aria-label={label}
-      className={cn('flex flex-wrap items-center gap-2', className)}
+      // On the side the hand is on, under the end of the last row
+      className={cn('flex flex-wrap items-center justify-end gap-2', className)}
     >
       {!onFirstPage && (
         <Button variant="outline" size="sm" onClick={() => move(null)}>

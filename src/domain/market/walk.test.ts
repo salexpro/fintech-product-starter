@@ -51,21 +51,21 @@ describe('simulatedPrice', () => {
       [
         [
           "ACME",
-          "1301089",
-          "1300814",
-          "1301649",
+          "1246387",
+          "1407370",
+          "1407557",
         ],
         [
           "NOVA",
-          "465683",
-          "472923",
-          "472870",
+          "421435",
+          "427146",
+          "427146",
         ],
         [
           "ORBT",
-          "190067",
-          "186845",
-          "186911",
+          "200211",
+          "188316",
+          "188341",
         ],
       ]
     `)
@@ -84,14 +84,14 @@ describe('simulatedPrice', () => {
   })
 
   it('keeps the band well away from zero for every instrument', () => {
-    expect(BAND_BPS).toBe(512n)
+    expect(BAND_BPS).toBe(2_044n)
     for (const symbol of SYMBOLS) {
       const { low, high } = priceBand(symbol)
       const anchor = PRICE_ANCHORS[symbol]
-      // Never more than 5.12 percent from the anchor
+      // Never more than 20.44 percent from the anchor
       expect((anchor - low) * 10_000n <= anchor * BAND_BPS).toBe(true)
       expect((high - anchor) * 10_000n <= anchor * BAND_BPS).toBe(true)
-      expect(low * 100n > anchor * 94n).toBe(true)
+      expect(low * 100n > anchor * 79n).toBe(true)
     }
   })
 
@@ -120,9 +120,9 @@ describe('simulatedPrice', () => {
     }
   })
 
-  it('says a small step is a tenth of a percent of the anchor', () => {
-    expect(MAX_STEP_BPS).toBe(10n)
-    expect(maxPriceStep('ACME')).toBe(1_284n)
+  it('says a small step is three hundredths of a percent of the anchor', () => {
+    expect(MAX_STEP_BPS).toBe(3n)
+    expect(maxPriceStep('ACME')).toBe(385n)
   })
 
   it('does move: over an hour the price is not one flat line', () => {
@@ -132,6 +132,61 @@ describe('simulatedPrice', () => {
         seen.add(simulatedPrice(symbol, 361_000_000 + offset))
       }
       expect(seen.size).toBeGreaterThan(100)
+    }
+  })
+
+  // With nothing slower than an hour, two prices four hours apart have
+  // nothing to do with each other, and a month is a block of noise
+  it.each([
+    ['a day', 10 * 12, 144],
+    ['a week', 60 * 12, 168],
+    ['a month', 4 * 60 * 12, 180],
+    ['a quarter', 12 * 60 * 12, 180],
+  ])(
+    'draws %s as a line that goes somewhere, not as noise',
+    (_, stepBuckets, steps) => {
+      for (const symbol of SYMBOLS) {
+        // Twelve stretches, spread over three years
+        for (let stretch = 0; stretch < 12; stretch += 1) {
+          const start = 361_000_000 + stretch * 1_600_000
+          const prices = Array.from({ length: steps + 1 }, (_, index) =>
+            simulatedPrice(symbol, start + index * stepBuckets)
+          )
+          let low = prices[0]
+          let high = prices[0]
+          let walked = 0n
+          prices.forEach((price, index) => {
+            if (price < low) low = price
+            if (price > high) high = price
+            if (index === 0) return
+            const step = price - prices[index - 1]
+            walked += step < 0n ? -step : step
+          })
+          // The way from the lowest to the highest price is at least six
+          // of its average steps
+          expect((high - low) * BigInt(steps) > walked * 6n).toBe(true)
+        }
+      }
+    }
+  )
+
+  it('moves more over a month than over a day, for every instrument', () => {
+    for (const symbol of SYMBOLS) {
+      const spread = (buckets: number) => {
+        // The average over many stretches of the time given
+        let sum = 0n
+        for (let at = 0; at < 60; at += 1) {
+          const start = 361_000_000 + at * 400_003
+          const moved =
+            simulatedPrice(symbol, start + buckets) -
+            simulatedPrice(symbol, start)
+          sum += moved < 0n ? -moved : moved
+        }
+        return sum
+      }
+      const day = 24 * 60 * 12
+      expect(spread(30 * day) > spread(day) * 2n).toBe(true)
+      expect(spread(day) > spread(day / 24) * 2n).toBe(true)
     }
   })
 

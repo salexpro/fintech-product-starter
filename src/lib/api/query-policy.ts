@@ -45,6 +45,12 @@ export const READ_POLICY: Partial<Record<OperationId, ReadPolicy>> = {
   // Money. A flow that moves it refreshes this when it is done, and a
   // short life covers a change made somewhere else.
   listBalances: { staleTime: 10 * SECOND },
+  // How much may move goes with it
+  getLimits: { staleTime: 10 * SECOND },
+  getPortfolio: { staleTime: 10 * SECOND },
+  // The past keeps its shape. A new point comes every minute at most
+  getPortfolioHistory: { staleTime: MINUTE },
+  getPriceHistory: { staleTime: MINUTE },
   // Changes when identity is verified or staff act on the account. The
   // flow that causes a change refreshes it, so this is for the rest.
   getCapabilities: { staleTime: 30 * SECOND },
@@ -52,6 +58,8 @@ export const READ_POLICY: Partial<Record<OperationId, ReadPolicy>> = {
   listStepUpMethods: { staleTime: 5 * MINUTE },
   // Staff look at this to act on it, so keep it close to live
   listUsers: { staleTime: 15 * SECOND },
+  // Staff ask for a second person on one page and look for it here
+  listApprovals: { staleTime: 0 },
   // Asked to learn the state right now
   getHealth: { staleTime: 0, gcTime: 0 },
 }

@@ -9,8 +9,8 @@ export const maxDuration = 60
 /**
  * The scheduled tick: one run of background work. It catches what no
  * request was there to kick: a retry whose wait has passed, a transfer
- * nobody is watching. A workflow calls it every 15 minutes
- * (.github/workflows/tick.yml).
+ * nobody is watching. A workflow asks for one every 15 minutes, and a
+ * product needs something that keeps its times (docs/deploy.md).
  */
 export const POST = defineRoute(runCronTickContract)(
   async ({ db, requestId }) => ({
@@ -19,6 +19,7 @@ export const POST = defineRoute(runCronTickContract)(
     body: await runBackgroundWork(db as Db, {
       budgetMs: TICK_BUDGET_MS,
       workerId: newWorkerId('tick', requestId),
+      isScheduled: true,
     }),
   })
 )

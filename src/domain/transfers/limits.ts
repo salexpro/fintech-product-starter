@@ -4,8 +4,8 @@ import type { TransferAsset, TransferKind } from './transfer'
 /**
  * The smallest and largest amount of one transfer, in minor units of
  * the asset. They are fixed here, per kind and asset, and are the same
- * for every customer. Limits per customer or per day are a later
- * concern, and would sit next to these, not replace them.
+ * for every customer. How much a customer may move over time is another
+ * rule, by their level (src/domain/limits).
  */
 export interface AmountLimits {
   min: bigint

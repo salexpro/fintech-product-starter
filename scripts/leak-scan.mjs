@@ -179,7 +179,7 @@
 //     fails the push of every new branch until that history is rewritten.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -244,15 +244,24 @@ const short = (sha) => sha.slice(0, 10)
 
 const NOT_UTF8 = 'the denylist is not UTF-8 text. Save it as UTF-8'
 
+// What a file holds, or null when there is no such file. It is read at once:
+// a file that is looked for first can be another one when it is read.
+const readIfThere = (file) => {
+  try {
+    return readFileSync(file)
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null
+    throw error
+  }
+}
+
 const loadDenylist = () => {
   const file =
     process.env.LEAK_DENYLIST_FILE ??
     join(homedir(), '.config', 'leak-scan', 'denylist.txt')
   const bytes = process.env.LEAK_DENYLIST?.trim()
     ? Buffer.from(process.env.LEAK_DENYLIST, 'utf8')
-    : existsSync(file)
-      ? readFileSync(file)
-      : null
+    : readIfThere(file)
   if (!bytes) return null
   // UTF-16, which Windows PowerShell writes with >, has a NUL in every other
   // byte and starts with a byte order mark. Read as UTF-8, its rules would
@@ -671,9 +680,8 @@ const approveAssets = (safe) => {
   entries.forEach(({ path }, i) => {
     if (isBinary(blobs[i].body)) lock[path] = sha256(blobs[i].body)
   })
-  const before = existsSync(ASSETS_LOCK)
-    ? parseLock(readFileSync(ASSETS_LOCK, 'utf8'), ASSETS_LOCK)
-    : {}
+  const held = readIfThere(ASSETS_LOCK)
+  const before = held ? parseLock(held.toString('utf8'), ASSETS_LOCK) : {}
   const changes = []
   for (const [path, hash] of Object.entries(lock))
     if (!Object.hasOwn(before, path))

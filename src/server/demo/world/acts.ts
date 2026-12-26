@@ -1,13 +1,16 @@
 import 'server-only'
 
+import { and, eq } from 'drizzle-orm'
+
 import type { InstrumentSymbol } from '~domain/money/assets'
 import { setRoles } from '~server/authz/roles'
 import { requestConversion } from '~server/conversions/create'
 import { verifyCustomer } from '~server/customers/changes'
 import { customerOfUser, type Customer } from '~server/customers/customers'
-import { authUser } from '~server/db/schema'
+import { authUser, withdrawalDestinations } from '~server/db/schema'
 import { placeOrder } from '~server/orders/place'
 import { createDeposit, createWithdrawal } from '~server/transfers/create'
+import type { Destination } from '~server/transfers/destinations'
 import type { Transfer } from '~server/transfers/moves'
 
 import type { WorldCustomer } from './cast'
@@ -24,13 +27,11 @@ const actorOf = (customer: Customer) =>
   ({ type: 'user', id: customer.userId }) as const
 
 /**
- * The clock moves on a second after each act, so the records of one
- * round keep the order they were made in, in every list.
+ * The clock moves on after each act, so the records of one round keep the
+ * order they were made in, in every list.
  */
-const ACT_MS = 1_000
-
 function after<T>(world: World, made: T): T {
-  world.clock.advance(ACT_MS)
+  world.clock.pause()
   return made
 }
 
@@ -48,15 +49,34 @@ export async function customerOf(
   return customer
 }
 
+/** An address on a customer's list, by what the customer calls it. */
+export async function addressOf(
+  world: World,
+  customer: Customer,
+  label: string
+): Promise<Destination> {
+  const [address] = await world.tx
+    .select()
+    .from(withdrawalDestinations)
+    .where(
+      and(
+        eq(withdrawalDestinations.customerId, customer.id),
+        eq(withdrawalDestinations.label, label)
+      )
+    )
+  if (!address) throw new Error(`${customer.userId} has no address ${label}`)
+  return address
+}
+
 /**
  * A made-up customer: a user with no password and no authenticator,
  * so nobody can sign in as them, given the customer role as the seed
- * gives it to the personas. Verified at `verifiedAt` unless it is null.
+ * gives it to the personas. Verified at once unless `isVerified` is false.
  */
 export async function openWorldCustomer(
   world: World,
   person: WorldCustomer,
-  verifiedAt: Date | null
+  { isVerified = true } = {}
 ): Promise<Customer> {
   await world.tx.insert(authUser).values({
     id: person.id,
@@ -70,11 +90,11 @@ export async function openWorldCustomer(
     grantedBy: 'system',
   })
   const customer = await customerOf(world, person.id)
-  if (verifiedAt === null) return customer
+  if (!isVerified) return after(world, customer)
   return verifyCustomer(world.tx, {
     customerId: customer.id,
     actor: { type: 'system' },
-    at: verifiedAt,
+    at: world.clock.now,
   })
 }
 

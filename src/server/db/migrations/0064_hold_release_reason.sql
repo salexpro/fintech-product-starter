@@ -1,0 +1,4 @@
+ALTER TABLE "screening_holds" DROP CONSTRAINT "screening_holds_note_check";--> statement-breakpoint
+ALTER TABLE "screening_holds" DROP CONSTRAINT "screening_holds_note_value_check";--> statement-breakpoint
+ALTER TABLE "screening_holds" ADD CONSTRAINT "screening_holds_note_check" CHECK (case "screening_holds"."state" when 'open' then "screening_holds"."note" is null when 'rejected' then "screening_holds"."note" is not null else true end);--> statement-breakpoint
+ALTER TABLE "screening_holds" ADD CONSTRAINT "screening_holds_note_value_check" CHECK ("screening_holds"."note" is null or ("screening_holds"."state" = 'released' and "screening_holds"."note" in ('FALSE_MATCH', 'KNOWN_COUNTERPARTY', 'CHECKED_WITH_CUSTOMER', 'FITS_CUSTOMER', 'CHECKED_BY_HAND')) or ("screening_holds"."state" = 'rejected' and "screening_holds"."note" in ('CONFIRMED_MATCH', 'SUSPECTED_FRAUD', 'COUNTERPARTY_NOT_VERIFIED', 'CUSTOMER_REQUEST', 'OUTSIDE_POLICY')));

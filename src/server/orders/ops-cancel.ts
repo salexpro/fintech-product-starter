@@ -7,7 +7,7 @@ import {
   type OrderCancelNote,
   type OrderOpsAnswer,
 } from '~domain/orders/ops-gate'
-import { ORDER_ERROR_CODES, ORDER_STATES_AT_BROKER } from '~domain/orders/order'
+import { ORDER_ERROR_CODES } from '~domain/orders/order'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { writeAudit } from '~server/audit/write'
 import type { AuthAdapter } from '~server/auth/adapter'
@@ -34,7 +34,7 @@ import {
   type OpsViewer,
 } from './ops-shared'
 import { applyBrokerOrder, askBrokerToCancel } from './progress'
-import { lockOrder, type Order } from './store'
+import { lockOrder } from './store'
 
 /**
  * A person in ops ends a stuck order at the broker: the route
@@ -47,9 +47,18 @@ import { lockOrder, type Order } from './store'
  * cancel handlers use (cancelAtBroker).
  */
 
-const isOrderAtBroker = (order: Order) =>
-  (ORDER_STATES_AT_BROKER as readonly string[]).includes(order.state) &&
-  order.providerRef !== null
+/**
+ * The later of two answers of the broker, with every fill either of them
+ * names. The list of fills only grows (the broker's port), so the later
+ * one should have them all. A broker whose reads lag behind can leave
+ * one out, and to lose it would give back the money for shares that were
+ * bought.
+ */
+function withEveryFill(first: BrokerOrder, later: BrokerOrder): BrokerOrder {
+  const named = new Set(later.fills.map((fill) => fill.fillId))
+  const missing = first.fills.filter((fill) => !named.has(fill.fillId))
+  return { ...later, fills: [...missing, ...later.fills] }
+}
 
 /** The refusal the API sends for an action the gate does not allow. */
 function refusalOf(answer: Exclude<OrderOpsAnswer, { allowed: true }>) {
@@ -114,6 +123,10 @@ export const CANCEL_SENT_READ_REFUSED =
  * on its own: the sweeper leaves an order past its age alone, and a
  * dead event holds its polls back. Its dead event is requeued, if it has
  * one, or an engineer reads the order at the broker.
+ *
+ * With the ledger in TigerBeetle, taking the answer in can be refused with
+ * LEDGER_AHEAD, when an earlier answer was lost on the way. Then the broker
+ * has the cancel too, and nothing is saved here.
  */
 function brokerFailureOf(
   error: unknown,
@@ -179,7 +192,7 @@ export interface CancelAtBrokerRequest {
  *    The move, its transition and its audit row are applyBrokerOrder's,
  *    as for any answer of the broker. An answer that is not final may
  *    be what the broker said to that earlier cancel, so the broker is
- *    asked where the order stands now, and that is taken in too.
+ *    asked where the order stands now, and both are taken in as one.
  *    Only a failure of a call to the broker is a broker failure.
  * 5. Write an audit row at high severity: who asked, and why.
  *
@@ -223,31 +236,31 @@ export async function cancelOrderAtBrokerRequest(
   }).cancelAtBroker
   if (!answer.allowed) throw refusalOf(answer)
 
-  let cancelled: BrokerOrder
+  let report: BrokerOrder
   try {
-    cancelled = await askBrokerToCancel(order)
+    report = await askBrokerToCancel(order)
   } catch (error) {
     throw brokerFailureOf(error, order.id, 'cancel')
   }
-  await applyBrokerOrder(tx, order, cancelled)
-
-  // As the broker's answer left it, still under the lock
-  let after = (await lockOrder(tx, order.id))!
-  if (!isBrokerOrderFinal(cancelled.status) && isOrderAtBroker(after)) {
+  if (!isBrokerOrderFinal(report.status)) {
     // A broker can answer a cancel it took before with what it said
     // then. Ask where the order stands now, so pressing again is not
-    // the only way to learn that it ended.
+    // the only way to learn that it ended. The two answers are taken in
+    // as one, so the request posts once.
     let current: BrokerOrder
     try {
       current = await brokerProvider
         .get()
-        .getOrder(after.providerRef!, getRouteRuntime().now())
+        .getOrder(order.providerRef!, getRouteRuntime().now())
     } catch (error) {
       throw brokerFailureOf(error, order.id, 'read')
     }
-    await applyBrokerOrder(tx, after, current)
-    after = (await lockOrder(tx, order.id))!
+    report = withEveryFill(report, current)
   }
+  await applyBrokerOrder(tx, order, report)
+
+  // As the broker's answer left it, still under the lock
+  const after = (await lockOrder(tx, order.id))!
   await writeAudit(tx, {
     actor: { type: 'operator', id: viewer.id },
     action: 'orders.order.broker_cancel_sent',

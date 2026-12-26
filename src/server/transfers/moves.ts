@@ -1,7 +1,9 @@
 import 'server-only'
 
-import { and, eq, inArray } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 
+import type { ParkReason } from '~domain/approvals/policy'
+import type { ApprovedRequest } from '~domain/approvals/request'
 import type { AuditActorType } from '~domain/audit/types'
 import type { Journal } from '~domain/ledger/journal'
 import { InvalidTransitionError } from '~domain/shared/state-machine'
@@ -12,6 +14,10 @@ import {
   withdrawalSettled,
   type Template,
 } from '~domain/ledger/templates'
+import {
+  announcementEvent,
+  transferEventTypeOf,
+} from '~domain/integrations/webhooks'
 import type { OutboxEventInput } from '~domain/outbox/events'
 import {
   transferClearedEvent,
@@ -29,12 +35,17 @@ import {
 } from '~domain/transfers/states'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { writeAudit } from '~server/audit/write'
+import { lockCustomerMoney } from '~server/customers/customers'
+import { holdStanding } from '~server/customers/standing'
 import type { Tx } from '~server/db/client'
-import { ledgerJournals, transfers } from '~server/db/schema'
+import { transfers } from '~server/db/schema'
+import { getRouteRuntime } from '~server/http/runtime'
 import { InsufficientFundsError } from '~server/ledger/errors'
-import { post } from '~server/ledger/post'
+import type { RecordRef } from '~server/ledger/port'
+import { leftByLostRun, post, posted } from '~server/ledger/post'
 import { append } from '~server/outbox/append'
 import { recordTransition } from '~server/transitions/record'
+import { endRecord } from '~server/travel-rule/store'
 
 import { returnWindowSeconds } from './return-window'
 
@@ -95,10 +106,14 @@ export interface MoveChanges {
   resumes?: number
   /** When it parked, on the app's clock. Set by parkTransfer. */
   parkedAt?: Date
+  /** The freezes of its customer, when a person sends it on. */
+  customerFreezes?: number
 }
 
 export interface MoveInput {
   to: TransferState
+  /** What the move posts, in one call. None for one that moves no money. */
+  journals?: readonly Journal[]
   /** Why, as a reason code. It goes in the transitions log. */
   reason?: string | null
   /** Facts about this one move, for staff. Never shown to a customer. */
@@ -112,9 +127,19 @@ export interface MoveInput {
  * Moves a transfer to another state. Throws InvalidTransitionError for
  * a move its machine does not allow, before anything is written.
  *
+ * Every move is posted, with no journals when it moves no money. A move
+ * rules out the others that were possible from the same state, and some of
+ * those do move money. With the ledger outside this transaction, one of them
+ * can be on its way there from a run that was lost. The post is what keeps
+ * it from landing after this move (LedgerPort.post).
+ *
  * A move to `parked` remembers the state it came from in
  * `parked_from`, and a move out of `parked` clears it. Where a parked
  * transfer may go is unparkTransfer's to check.
+ *
+ * A move to a state a customer sees as an end (settled, failed or
+ * returned) also tells the systems listening (announcementEvent): in
+ * this transaction, so they are told if and only if the move happened.
  */
 export async function moveTransfer(
   tx: Tx,
@@ -122,7 +147,14 @@ export async function moveTransfer(
   input: MoveInput
 ): Promise<Transfer> {
   machineFor(transfer.kind).assertTransition(transfer.state, input.to)
-  const { changes = {} } = input
+  const { changes = {}, journals = [] } = input
+  // A deposit that settles or comes back changes what may leave. A
+  // withdrawal asked for at this moment reads the deposits and the balance
+  // before it or after it, and never one of each
+  if (transfer.kind === 'deposit' && journals.length > 0) {
+    await lockCustomerMoney(tx, transfer.customerId)
+  }
+  await post(tx, aboutOf(transfer), ...journals)
   const parkedFrom =
     input.to === 'parked'
       ? transfer.state
@@ -154,6 +186,9 @@ export async function moveTransfer(
       ...(changes.attempt !== undefined && { attempt: changes.attempt }),
       ...(changes.resumes !== undefined && { resumes: changes.resumes }),
       ...(changes.parkedAt !== undefined && { parkedAt: changes.parkedAt }),
+      ...(changes.customerFreezes !== undefined && {
+        customerFreezes: changes.customerFreezes,
+      }),
       ...(parkedFrom !== undefined && { parkedFrom }),
     })
     .where(eq(transfers.id, transfer.id))
@@ -169,8 +204,27 @@ export async function moveTransfer(
     actor: input.actor ?? SYSTEM_ACTOR,
     requestId: input.requestId,
   })
+
+  if (moved.rail === 'chain' && changes.completedAt) {
+    // The send has ended, so its Travel Rule record does too
+    await endRecord(tx, moved.id, changes.completedAt)
+  }
+
+  const told = transferEventTypeOf(moved)
+  if (told) {
+    // Dated by the app's clock at the move, the clock a test or the
+    // demo world moves, not by when the outbox row was written
+    const at = getRouteRuntime().now()
+    await append(tx, announcementEvent(moved.id, told, at))
+  }
   return moved
 }
+
+/** What the posts of a transfer are about. */
+export const aboutOf = ({ id }: Transfer): RecordRef => ({
+  type: 'transfer',
+  id,
+})
 
 const depositOf = (transfer: Transfer) => ({
   transferId: transfer.id,
@@ -209,14 +263,14 @@ export type PersonMove = Pick<
 
 /** One journal a transfer posts on its way, and the one that undoes it. */
 interface Step {
-  kind: string
+  journal: Journal
   revert: () => Journal
 }
 
 /** The journals of a transfer, in the order it posts them. */
 function stepsOf(transfer: Transfer): Step[] {
   const step = <Input>(template: Template<Input>, input: Input): Step => ({
-    kind: template.kind,
+    journal: template(input),
     revert: () => template.revert(input),
   })
   if (transfer.kind === 'deposit') {
@@ -231,6 +285,32 @@ function stepsOf(transfer: Transfer): Step[] {
 }
 
 /**
+ * The steps of a transfer that are in the ledger. With the ledger outside
+ * this transaction, that takes over a step of a run that was lost.
+ */
+const postedOf = (tx: Tx, transfer: Transfer) =>
+  posted(
+    tx,
+    aboutOf(transfer),
+    ...stepsOf(transfer).map(({ journal }) => journal)
+  )
+
+/**
+ * Whether a run that was lost has undone this transfer (leftByLostRun). Its
+ * other steps are named too, or one of them would stand in the way.
+ */
+export async function isUndone(tx: Tx, transfer: Transfer): Promise<boolean> {
+  const steps = stepsOf(transfer)
+  const left = await leftByLostRun(
+    tx,
+    aboutOf(transfer),
+    ...steps.map(({ journal }) => journal),
+    ...steps.map(({ revert }) => revert())
+  )
+  return left.some(({ reverses }) => reverses !== undefined)
+}
+
+/**
  * The journals that undo what a transfer has posted, last one first.
  *
  * What was posted is read from the ledger, not guessed from the state.
@@ -241,36 +321,12 @@ function stepsOf(transfer: Transfer): Step[] {
  */
 async function revertJournals(tx: Tx, transfer: Transfer): Promise<Journal[]> {
   const steps = stepsOf(transfer)
-  const posted = await tx
-    .select({ kind: ledgerJournals.kind })
-    .from(ledgerJournals)
-    .where(
-      and(
-        eq(ledgerJournals.reference, transfer.id),
-        inArray(
-          ledgerJournals.kind,
-          steps.map((step) => step.kind)
-        )
-      )
-    )
-  const kinds = new Set(posted.map((row) => row.kind))
+  const found = await postedOf(tx, transfer)
+  const kinds = new Set(found.map((journal) => journal.kind))
   return steps
-    .filter((step) => kinds.has(step.kind))
+    .filter((step) => kinds.has(step.journal.kind))
     .reverse()
     .map((step) => step.revert())
-}
-
-/**
- * Undoes everything the transfer has posted, or nothing at all: the
- * journals go in one savepoint, so a refusal of the second takes the
- * first back with it.
- */
-async function revertPosted(tx: Tx, transfer: Transfer): Promise<void> {
-  const journals = await revertJournals(tx, transfer)
-  if (journals.length === 0) return
-  await tx.transaction(async (savepoint) => {
-    for (const journal of journals) await post(savepoint, journal)
-  })
 }
 
 /**
@@ -285,11 +341,10 @@ export async function settleTransfer(
   now: Date,
   move: PersonMove = {}
 ): Promise<Transfer> {
-  machineFor(transfer.kind).assertTransition(transfer.state, 'settled')
-  await post(tx, settledJournal(transfer))
   return moveTransfer(tx, transfer, {
     ...move,
     to: 'settled',
+    journals: [settledJournal(transfer)],
     changes: {
       completedAt: now,
       settledAt: now,
@@ -381,6 +436,58 @@ export async function askAgainLater(
     .where(eq(transfers.id, transfer.id))
 }
 
+interface UndoInput {
+  reason: string
+  detail?: Record<string, unknown>
+  now: Date
+  actor?: MoveActor
+  requestId?: string
+}
+
+/** Undoes what a transfer has posted, and ends it. See returnTransfer. */
+async function undoTransfer(
+  tx: Tx,
+  transfer: Transfer,
+  input: UndoInput & { to: 'failed' | 'rejected' | 'returned' }
+): Promise<Transfer> {
+  const { to, reason, detail, now, actor, requestId } = input
+  machineFor(transfer.kind).assertTransition(transfer.state, to)
+  const journals = await revertJournals(tx, transfer)
+  try {
+    return await moveTransfer(tx, transfer, {
+      to,
+      journals,
+      reason,
+      detail,
+      actor,
+      requestId,
+      changes: { failureReason: reason, completedAt: now, nextAttemptAt: null },
+    })
+  } catch (error) {
+    // Refused by the post, which comes first, so nothing of the move is there
+    const spent =
+      transfer.kind === 'deposit' && error instanceof InsufficientFundsError
+    // A person who tries it from `parked` is told that it is still refused
+    if (!spent || transfer.state === 'parked') throw error
+    // Only a deposit that settled can have been spent. When the run that
+    // settled it was lost, its state does not say so yet
+    const settled =
+      transfer.state === 'settled'
+        ? transfer
+        : await settleTransfer(tx, transfer, now)
+    return parkTransfer(tx, settled, {
+      now,
+      reason: TRANSFER_REASONS.late_return_uncovered,
+      detail: {
+        ...detail,
+        returnReason: reason,
+        account: error.account,
+        bucket: error.bucket,
+      },
+    })
+  }
+}
+
 /**
  * The provider says the transfer will not happen, or a person refused
  * it. What it had posted is undone, last journal first, and the
@@ -389,29 +496,9 @@ export async function askAgainLater(
 export async function failTransfer(
   tx: Tx,
   transfer: Transfer,
-  input: {
-    to: 'failed' | 'rejected'
-    reason: string
-    detail?: Record<string, unknown>
-    now: Date
-    actor?: MoveActor
-    requestId?: string
-  }
+  input: UndoInput & { to: 'failed' | 'rejected' }
 ): Promise<Transfer> {
-  machineFor(transfer.kind).assertTransition(transfer.state, input.to)
-  await revertPosted(tx, transfer)
-  return moveTransfer(tx, transfer, {
-    to: input.to,
-    reason: input.reason,
-    detail: input.detail,
-    actor: input.actor,
-    requestId: input.requestId,
-    changes: {
-      failureReason: input.reason,
-      completedAt: input.now,
-      nextAttemptAt: null,
-    },
-  })
+  return undoTransfer(tx, transfer, input)
 }
 
 /**
@@ -426,8 +513,10 @@ export async function failTransfer(
 export async function parkTransfer(
   tx: Tx,
   transfer: Transfer,
-  input: { reason: string; detail?: Record<string, unknown>; now: Date }
+  input: { reason: ParkReason; detail?: Record<string, unknown>; now: Date }
 ): Promise<Transfer> {
+  // It may have settled in a run that was lost. A person decides then too
+  await postedOf(tx, transfer)
   const parked = await moveTransfer(tx, transfer, {
     to: 'parked',
     reason: input.reason,
@@ -463,44 +552,9 @@ export async function parkTransfer(
 export async function returnTransfer(
   tx: Tx,
   transfer: Transfer,
-  input: {
-    reason: string
-    detail?: Record<string, unknown>
-    now: Date
-    actor?: MoveActor
-    requestId?: string
-  }
+  input: UndoInput
 ): Promise<Transfer> {
-  machineFor(transfer.kind).assertTransition(transfer.state, 'returned')
-  try {
-    await revertPosted(tx, transfer)
-  } catch (error) {
-    const lateDeposit =
-      transfer.kind === 'deposit' && transfer.state === 'settled'
-    if (!(error instanceof InsufficientFundsError) || !lateDeposit) throw error
-    return parkTransfer(tx, transfer, {
-      now: input.now,
-      reason: TRANSFER_REASONS.late_return_uncovered,
-      detail: {
-        ...input.detail,
-        returnReason: input.reason,
-        account: error.account,
-        bucket: error.bucket,
-      },
-    })
-  }
-  return moveTransfer(tx, transfer, {
-    to: 'returned',
-    reason: input.reason,
-    detail: input.detail,
-    actor: input.actor,
-    requestId: input.requestId,
-    changes: {
-      failureReason: input.reason,
-      completedAt: input.now,
-      nextAttemptAt: null,
-    },
-  })
+  return undoTransfer(tx, transfer, { ...input, to: 'returned' })
 }
 
 export interface UnparkInput {
@@ -516,13 +570,16 @@ export interface UnparkInput {
   detail?: Record<string, unknown>
   requestId?: string
   now: Date
+  /** The request this carries out, when a second person approved it. */
+  approved?: ApprovedRequest
 }
 
 /**
  * Takes a parked transfer out of `parked`, as a person decided, and
  * writes an audit row at high severity.
  *
- * - **Back to `parked_from`**, to carry on where it stopped. The count
+ * - **Back to `parked_from`**, to carry on where it stopped. A late return
+ *   that goes back to `settled` is kept for good, and not watched any more. The count
  *   of status checks starts again from zero, so a transfer parked when
  *   its checks ran out is not parked again at once, and a watched
  *   state is asked about at the next run. Its new checks are keyed
@@ -559,7 +616,7 @@ export async function unparkTransfer(
   }
   const person: PersonMove = {
     actor: input.actor,
-    detail: input.detail,
+    detail: { ...input.detail, ...input.approved },
     requestId: input.requestId,
   }
 
@@ -586,6 +643,12 @@ export async function unparkTransfer(
     })
   }
 
+  // Another count than before means that it was taken past a freeze, which is
+  // a decision about its money (letThroughAlone in src/server/approvals)
+  const countIn = ({ customerFreezes }: Transfer) =>
+    transfer.customerFreezes === moved.customerFreezes
+      ? {}
+      : { customerFreezes }
   await writeAudit(tx, {
     actor: input.actor,
     action: 'transfers.transfer.unparked',
@@ -593,8 +656,18 @@ export async function unparkTransfer(
     severity: 'high',
     trigger: 'api',
     requestId: input.requestId,
-    before: { state: 'parked', parkedFrom, reason: transfer.failureReason },
-    after: { state: moved.state, reason: input.reason ?? null },
+    before: {
+      state: 'parked',
+      parkedFrom,
+      reason: transfer.failureReason,
+      ...countIn(transfer),
+    },
+    after: {
+      state: moved.state,
+      reason: input.reason ?? null,
+      ...countIn(moved),
+      ...input.approved,
+    },
   })
   return moved
 }
@@ -631,24 +704,32 @@ async function resumeTransfer(
   input: UnparkInput,
   person: PersonMove
 ): Promise<Transfer> {
+  // As in parkTransfer: what the provider is asked next says how it ends
+  await postedOf(tx, transfer)
   const resumes = transfer.resumes + 1
   let nextAttemptAt: Date | null = null
   if (RESUMED_BY_STATUS_CHECKS.includes(parkedFrom)) {
     // Asked about at the next run, and then as for a new transfer
     nextAttemptAt = input.now
-  } else if (parkedFrom === 'settled') {
-    // Watched for a return again, for what is left of its window
-    nextAttemptAt = nextReturnCheckAt({
-      settledAt: transfer.completedAt ?? input.now,
-      now: input.now,
-      windowSeconds: returnWindowSeconds(transfer.rail),
-    })
   }
+  // One that goes back to `settled` is a late return that a person accepts
+  // as a loss. The bank is not asked again: it would say the same, and the
+  // money would be taken after all
+  //
+  // The person has decided about this payment after every freeze there was.
+  // Only the next one stops it again
+  const { freezes } = await holdStanding(tx, transfer.customerId)
   const moved = await moveTransfer(tx, transfer, {
     ...person,
     to: parkedFrom,
     reason: TRANSFER_REASONS.resumed,
-    changes: { failureReason: null, attempt: 0, resumes, nextAttemptAt },
+    changes: {
+      failureReason: null,
+      attempt: 0,
+      resumes,
+      nextAttemptAt,
+      customerFreezes: freezes,
+    },
   })
   // A hand-over runs again under a new event. The provider is asked
   // under the key of the step, so it answers with what it did the

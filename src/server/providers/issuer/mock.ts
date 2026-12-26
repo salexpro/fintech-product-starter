@@ -104,5 +104,12 @@ export function createMockIssuer(options: MockIssuerOptions = {}): IssuerPort {
       }
       return mockIssuerStatusAt(ref, record.data, now, delaySeconds())
     },
+    async find(key, now) {
+      const record = await requests.find(key)
+      return (
+        record &&
+        mockIssuerStatusAt(record.reference, record.data, now, delaySeconds())
+      )
+    },
   }
 }

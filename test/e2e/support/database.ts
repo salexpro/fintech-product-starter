@@ -2,8 +2,10 @@ import { execFileSync } from 'node:child_process'
 import { Client } from 'pg'
 
 import { PERSONAS } from '~domain/demo/personas'
+import { createDb, createPool } from '~server/db/client'
+import { chooseLedgerStore } from '~server/ledger/choice'
 
-import { appEnv, databaseUrl } from './settings'
+import { appEnv, databaseUrl, onTigerBeetle } from './settings'
 
 /**
  * The database of the app under test, and the template each spec file
@@ -11,7 +13,7 @@ import { appEnv, databaseUrl } from './settings'
  *
  * The global setup builds the template once per run, the way a local
  * database is built: `pnpm db:migrate`, then `pnpm db:seed`, which adds
- * the reference data and the five personas with no balances: it adds
+ * the reference data and the seven personas with no balances: it adds
  * the personas only to a database on this machine (localhost, 127.0.0.1
  * or ::1, src/server/demo/where-people-go.ts), and the setup checks
  * that they are there. Before the
@@ -111,10 +113,83 @@ async function assertPersonasIn(database: string) {
 /**
  * Puts the app's database back to the template. The app keeps running:
  * its pools lose their connections and open new ones on the next query.
+ *
+ * Nothing in TigerBeetle can be put back. The new database gets a namespace
+ * of its own there instead, in which nobody has anything yet. The app does
+ * that when it starts, and it does not start again here.
  */
 export async function resetDatabase() {
   await withAdmin(async (admin) => {
     await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`)
     await admin.query(`CREATE DATABASE "${name}" TEMPLATE "${template}"`)
   })
+  if (!onTigerBeetle) return
+  const pool = createPool(databaseUrl, { max: 1 })
+  try {
+    await chooseLedgerStore(createDb(pool), 'tigerbeetle')
+  } finally {
+    await pool.end()
+  }
+}
+
+async function query(...statements: string[]) {
+  const client = new Client({ connectionString: urlFor(name) })
+  await client.connect()
+  try {
+    for (const statement of statements) await client.query(statement)
+  } finally {
+    await client.end()
+  }
+}
+
+/**
+ * The newest mail the app sent to an address, from what the mock of the mail
+ * service keeps. Null while there is none.
+ */
+export async function mailTo(
+  address: string
+): Promise<{ subject: string; text: string } | null> {
+  const client = new Client({ connectionString: urlFor(name) })
+  await client.connect()
+  try {
+    const { rows } = await client.query(
+      `select data from mock_provider_records
+        where kind = 'email' and data ->> 'to' = $1
+        order by created_at desc limit 1`,
+      [address]
+    )
+    return rows[0]?.data ?? null
+  } finally {
+    await client.end()
+  }
+}
+
+/** Ends the hold of every recovery, as the day after would. */
+export const endRecoveryHolds = () =>
+  query(
+    "update account_recoveries set at = at - interval '2 days', holds_until = holds_until - interval '2 days'"
+  )
+
+/** Ends the cool-off of every address, as the day after would. */
+export const endCoolOffs = () =>
+  query('update withdrawal_destinations set usable_after = created_at')
+
+/** Ends the days in which a deposit cannot leave, as the week after would. */
+export const endDepositHolds = () =>
+  query(
+    "update transfers set settled_at = settled_at - interval '7 days' where kind = 'deposit'"
+  )
+
+/**
+ * Lets time pass for the switches and the alerts: each of their times is
+ * moved back by so many minutes, as it would be that much later.
+ */
+export function minutesPass(minutes: number) {
+  const back = (column: string) =>
+    `${column} = ${column} - interval '${minutes} minutes'`
+  return query(
+    `update system_switches set ${back('updated_at')}`,
+    `update alerts set ${['opened_at', 'clear_since', 'taken_at', 'remind_at'].map(back).join(', ')} where closed_at is null`,
+    `update alert_watch set ${['checked_at', 'next_check_at', 'scheduled_run_at'].map(back).join(', ')}`
+  )
 }

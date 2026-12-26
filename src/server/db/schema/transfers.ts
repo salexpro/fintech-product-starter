@@ -26,6 +26,12 @@ import {
   type TransferKind,
   type TransferRail,
 } from '../../../domain/transfers/transfer'
+import {
+  RECIPIENTS,
+  WALLET_HOLDERS,
+  type Recipient,
+  type WalletHolder,
+} from '../../../domain/travel-rule/details'
 import { assets } from './assets'
 import { minorUnits, oneOf, rowVersion, timestamptz } from './columns'
 import { customers } from './customers'
@@ -51,6 +57,20 @@ export const withdrawalDestinations = pgTable(
     /** The end of the cool-off: no send goes to it before this. */
     usableAfter: timestamptz('usable_after').notNull(),
     removedAt: timestamptz('removed_at'),
+    // Who holds the wallet and who receives there, as the customer said
+    // when they added it. All null in a row from before the app asked
+    heldBy: text('held_by').$type<WalletHolder>(),
+    /** The provider's id on the Travel Rule vendor's list. */
+    providerId: text('provider_id'),
+    /** What the vendor called it then. */
+    providerName: text('provider_name'),
+    recipient: text('recipient').$type<Recipient>(),
+    /**
+     * The full name of another person. Kept here and in
+     * `travel_rule_parties` only. The purge clears it some time after
+     * the address was removed.
+     */
+    recipientName: text('recipient_name'),
     version: rowVersion(),
     createdAt: timestamptz('created_at').notNull().defaultNow(),
     updatedAt: timestamptz('updated_at')
@@ -70,6 +90,12 @@ export const withdrawalDestinations = pgTable(
     check(
       'withdrawal_destinations_label_check',
       sql`char_length(${table.label}) between 1 and 40`
+    ),
+    // Every detail or none. A provider only when one holds the wallet,
+    // and a name only for another person
+    check(
+      'withdrawal_destinations_details_check',
+      sql`(num_nonnulls(${table.heldBy}, ${table.recipient}, ${table.providerId}, ${table.providerName}, ${table.recipientName}) = 0) or (${table.heldBy} is not null and ${table.recipient} is not null and ${oneOf(table.heldBy, WALLET_HOLDERS)} and ${oneOf(table.recipient, RECIPIENTS)} and (${table.providerId} is null or ${table.heldBy} = 'provider') and (${table.providerId} is null) = (${table.providerName} is null) and case ${table.recipient} when 'other' then ${table.recipientName} is not null or ${table.removedAt} is not null else ${table.recipientName} is null end)`
     ),
     // An address is on a customer's list once, while it is not removed
     uniqueIndex('withdrawal_destinations_active_address')
@@ -124,6 +150,13 @@ export const transfers = pgTable(
      */
     resumes: integer('resumes').notNull().default(0),
     /**
+     * The freezes of the customer when this was asked for, or when a
+     * person last sent it on.
+     * With more by now, the account was frozen while it was on its way, and
+     * it does not go out by itself (src/server/customers/standing.ts).
+     */
+    customerFreezes: integer('customer_freezes').notNull().default(0),
+    /**
      * When the transfer was last parked, on the app's clock. Set by
      * parkTransfer each time it parks, and kept after a person moves it
      * on. The parked queue of the ops console waits in this order.
@@ -158,7 +191,8 @@ export const transfers = pgTable(
     /**
      * The key the request was sent with. Layer three of four
      * (ADR 0005): should the idempotency record be gone or skipped, a
-     * second insert under the same key still fails on the index below.
+     * second insert under the same key still fails, on the id made from
+     * it (requestRecordId) or on the index below.
      */
     idempotencyKey: text('idempotency_key'),
     version: rowVersion(),
@@ -264,6 +298,17 @@ export const transfers = pgTable(
     index('transfers_parked_idx').on(table.state, table.parkedAt, table.id),
     // The ops console's list of every transfer, newest first
     index('transfers_created_idx').on(table.createdAt.desc(), table.id.desc()),
+    // The deposits of a customer that a bank can still take back, however
+    // long ago they were asked for (src/server/limits/room.ts)
+    index('transfers_uncleared_idx')
+      .on(table.customerId, table.settledAt)
+      .where(
+        sql`${table.kind} = 'deposit' and ${table.state} not in ('failed', 'returned')`
+      ),
+    // How many settled lately (src/server/alerts)
+    index('transfers_settled_idx')
+      .on(table.settledAt)
+      .where(sql`${table.settledAt} is not null`),
     // The ops console finds a transfer by its provider's reference
     index('transfers_provider_reference_idx')
       .on(table.providerReference)

@@ -81,6 +81,10 @@ export function createMemoryAuth(): MemoryAuth {
       },
     },
 
+    // Passkeys need rows: they are tested on a real database
+    passkeys: null,
+    recovery: null,
+
     sessions: {
       async revokeOthers(_db, session) {
         let ended = 0
@@ -92,6 +96,15 @@ export function createMemoryAuth(): MemoryAuth {
             sessions.delete(token)
             ended += 1
           }
+        }
+        return ended
+      },
+      async revokeAll(_db, userId) {
+        let ended = 0
+        for (const [token, stored] of sessions) {
+          if (stored.session.user.id !== userId) continue
+          sessions.delete(token)
+          ended += 1
         }
         return ended
       },
@@ -113,6 +126,23 @@ export function createMemoryAuth(): MemoryAuth {
             (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
           )
           .slice(offset, offset + limit)
+      },
+      async search(_db, query, limit) {
+        const isFound = (user: AuthUser) => {
+          if ('email' in query) {
+            return user.email.toLowerCase() === query.email.toLowerCase()
+          }
+          const parts = user.name.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u)
+          return query.nameWords.every((word) =>
+            parts.some((part) => part.startsWith(word.toLowerCase()))
+          )
+        }
+        return [...users.values()]
+          .filter(isFound)
+          .sort(
+            (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
+          )
+          .slice(0, limit)
       },
     },
   }

@@ -30,6 +30,11 @@ export interface AuthClient {
   signIn(input: { email: string; password: string }): Promise<SignInResult>
   /** Finishes a sign-in that is waiting for its second factor. */
   verifySignInCode(code: string): Promise<AuthResult>
+  /**
+   * Signs in with a passkey the device picks. The device has checked
+   * who holds it, so no code is asked for afterwards.
+   */
+  signInWithPasskey(): Promise<AuthResult>
   signOut(): Promise<void>
   /**
    * Asks the provider whether the session is still alive, renewing it
@@ -37,14 +42,15 @@ export interface AuthClient {
    */
   refreshSession(): Promise<boolean>
   authenticator: {
-    /** Starts the setup. The password is asked again on purpose. */
+    /**
+     * Starts the setup. The password is asked again on purpose. The app's
+     * own API confirms it, and hands out the backup codes.
+     */
     start(
       password: string
     ): Promise<
       ({ ok: true } & AuthenticatorSetup) | { ok: false; message: string }
     >
-    /** Confirms the setup with the first code from the app. */
-    confirm(code: string): Promise<AuthResult>
   }
 }
 

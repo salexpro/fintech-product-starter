@@ -21,6 +21,8 @@ import {
   userRoles,
   withdrawalDestinations,
 } from '~server/db/schema'
+import { STRANGER_WALLET } from '~server/demo/world/cast'
+import { CODE_FOR_SIGN_IN_ONLY } from '~server/auth/better-auth/served-endpoints'
 import { setRouteRuntime } from '~server/http/runtime'
 import { addDestination } from '~server/transfers'
 import {
@@ -32,6 +34,7 @@ import {
 } from '~test/setup/test-auth'
 import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { OWN_WALLET } from '~test/setup/test-transfer'
 import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
 
 import { POST as assignRolesRoute } from '../../app/api/ops/v1/users/[userId]/roles/route'
@@ -108,7 +111,9 @@ describe("a persona's sign-in", () => {
     expect(response.status).toBe(404)
   })
 
-  it('refuses to confirm an enrolment for a persona', async () => {
+  // The route of the app that does confirm one refuses a persona too
+  // (src/app/api/demo/demo.integration.test.ts)
+  it('confirms no enrolment through the endpoint of the sign-in form', async () => {
     const cookie = await samSignedIn()
     const response = await callAuth(testAuth, '/two-factor/verify-totp', {
       cookie,
@@ -116,8 +121,7 @@ describe("a persona's sign-in", () => {
     })
     expect(response.status).toBe(403)
     const body = await problemOf(response)
-    expect(body.code).toBe(DEMO_LIMIT_CODES.person_fixed)
-    expect(body.message).toMatch(/start as a new customer/)
+    expect(body.code).toBe(CODE_FOR_SIGN_IN_ONLY)
   })
 
   it('serves no way to turn the second factor off or change a password', async () => {
@@ -161,6 +165,7 @@ describe('the addresses the demo world gives a persona', () => {
         customerId,
         label: 'Watched wallet',
         address: '0xbad0000000000000000000000000000000000001',
+        details: OWN_WALLET,
         actor: { type: 'system' },
         now: worldTime,
         coolOffHours: 0,
@@ -225,12 +230,28 @@ describe('the addresses the demo world gives a persona', () => {
     expect(await onTheList(watchedWallet)).toBe(true)
   })
 
+  it('nor can the one a stranger left in an account: it tells the story', async () => {
+    const left = await withTx(t.db, (tx) =>
+      addDestination(tx, {
+        customerId,
+        ...STRANGER_WALLET,
+        details: OWN_WALLET,
+        actor: { type: 'system' },
+        now: worldTime,
+        coolOffHours: 0,
+      })
+    )
+    expect((await remove(left.id)).status).toBe(403)
+    expect(await onTheList(left.id)).toBe(true)
+  })
+
   it('leaves an address a visitor added right after a reset free to remove', async () => {
     const added = await withTx(t.db, (tx) =>
       addDestination(tx, {
         customerId,
         label: 'Savings wallet',
         address: '0x600d0000000000000000000000000000000000c2',
+        details: OWN_WALLET,
         actor: { type: 'user', id: jordan.id },
         // A second after the world was built
         now: new Date(worldTime.getTime() + 1000),
@@ -248,6 +269,7 @@ describe('the addresses the demo world gives a persona', () => {
         customerId,
         label: 'My wallet',
         address: '0x600d0000000000000000000000000000000000c1',
+        details: OWN_WALLET,
         actor: { type: 'user', id: jordan.id },
         now: later,
         coolOffHours: 0,
@@ -352,10 +374,13 @@ describe('roles in the demo', () => {
   })
 
   it('lets a staff role be added to a visitor, and taken away again', async () => {
+    // One that acts is asked for, and waits for a second person
     expect((await assign(visitor, ['customer', 'ops_reviewer'])).status).toBe(
-      200
+      202
     )
-    expect(await rolesOf(visitor)).toEqual(['customer', 'ops_reviewer'])
+    expect(await rolesOf(visitor)).toEqual(['customer'])
+    expect((await assign(visitor, ['customer', 'auditor'])).status).toBe(200)
+    expect(await rolesOf(visitor)).toEqual(['auditor', 'customer'])
     expect((await assign(visitor, ['customer'])).status).toBe(200)
     expect(await rolesOf(visitor)).toEqual(['customer'])
   })

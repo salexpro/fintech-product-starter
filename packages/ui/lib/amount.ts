@@ -23,6 +23,13 @@ export interface DecimalParts {
 
 const PLAIN_DECIMAL = /^([-+−]?)(\d+)(?:\.(\d*))?$/
 
+/** Cuts the zeros at the end, in one walk back from there. */
+function withoutEndZeros(fraction: string): string {
+  let end = fraction.length
+  while (fraction[end - 1] === '0') end -= 1
+  return fraction.slice(0, end)
+}
+
 /** Splits a plain decimal string, or returns null for anything else. */
 export function splitDecimal(value: string): DecimalParts | null {
   const match = PLAIN_DECIMAL.exec(value.trim())
@@ -43,6 +50,8 @@ export function groupDigits(whole: string): string {
 export interface AmountLocale {
   /** The decimal mark the locale writes, such as "." or ",". */
   decimal: string
+  /** The mark it writes between groups of digits, such as "," or ".". */
+  separator: string
   /** Groups the digits of a whole number: "1234567" to "1,234,567". */
   group: (digits: string) => string
 }
@@ -68,7 +77,14 @@ export function amountLocale(locale: string = DEFAULT_LOCALE): AmountLocale {
       })
         .formatToParts(0n)
         .find((part) => part.type === 'decimal')?.value ?? '.'
-    found = { decimal, group: (digits) => whole.format(BigInt(digits)) }
+    const separator =
+      whole.formatToParts(10_000_000n).find((part) => part.type === 'group')
+        ?.value ?? ''
+    found = {
+      decimal,
+      separator,
+      group: (digits) => whole.format(BigInt(digits)),
+    }
     amountLocales.set(locale, found)
   }
   return found
@@ -106,53 +122,289 @@ function tidyAmount(text: string): string {
   return point === -1 ? whole : `${whole || '0'}${text.slice(point)}`
 }
 
+/** A mark a person can type. What it means is read from what is typed. */
+type Mark = '.' | ','
+
+export interface TypingOptions {
+  /** Most decimals the asset allows. */
+  maxDecimals: number
+  /**
+   * BCP 47 locale. Its marks settle an amount that can be read two ways.
+   * Defaults to en-US.
+   */
+  locale?: string
+}
+
 /**
- * Applies typed text to the value of an amount field. `start` and `end`
- * mark the part of `value` the text replaces; they count digits and the
- * point, not group marks. `text` is one "," or "." or a run of digits.
+ * What an amount field holds while a person types: the value, and the
+ * keys it came from. The value alone does not say which mark was typed,
+ * and "1.50" may be on its way to "1.500,00".
+ */
+export interface TypedAmount {
+  /** Digits with "." as the point, such as "1500." or "12.5". */
+  value: string
+  /** The value this run of typing began with. */
+  from: string
+  /**
+   * The keys typed since, one after the other at the end of the field.
+   * An edit anywhere else, a paste, or a value from the form begins a new
+   * run. From then on the marks on screen are the field's own.
+   */
+  keys: string
+  /**
+   * A typed mark was taken for grouping, or could have been. The field
+   * then says in full how it read the amount, until there is another.
+   */
+  twoWays: boolean
+}
+
+/** A run of typing that begins with a value whose marks are settled. */
+export const startTyping = (value: string, twoWays = false): TypedAmount => ({
+  value,
+  from: value,
+  keys: '',
+  twoWays: twoWays && value !== '',
+})
+
+/** A run of typing, as far as it has been read. */
+interface Run {
+  /** Every digit so far. */
+  digits: string
+  /** How many of them stand before the last mark. Null without one. */
+  at: number | null
+  /**
+   * That mark as it was typed. Null for one that is the decimal mark for
+   * certain: it was there before the run, or another mark settled it.
+   */
+  mark: Mark | null
+  /** The mark between groups, once the run has shown which it is. */
+  group: Mark | null
+}
+
+const wholeOf = ({ digits, at }: Run) =>
+  digits.slice(0, at ?? digits.length).replace(/^0+/, '')
+
+const countAfter = ({ digits, at }: Run) =>
+  at === null ? 0 : digits.length - at
+
+/** Whether the last mark of a run stands between groups of digits. */
+function isGrouping(run: Run, { maxDecimals, locale }: TypingOptions) {
+  const whole = wholeOf(run)
+  const after = countAfter(run)
+  if (run.mark === null || whole === '' || after < 3) return false
+  if (run.group !== null) return run.mark === run.group
+  if (maxDecimals <= 2) return true
+  return (
+    after === 3 &&
+    whole.length <= 3 &&
+    run.mark === amountLocale(locale).separator
+  )
+}
+
+/** The run after a mark at its end, or null when the mark is refused. */
+function pressMark(run: Run, key: Mark, options: TypingOptions): Run | null {
+  if (run.at === null) return { ...run, at: run.digits.length, mark: key }
+  // The decimal mark is there already
+  if (run.mark === null) return null
+
+  const whole = wholeOf(run)
+  const after = countAfter(run)
+  // A mark after three digits shows that the one before them was grouping
+  const couldGroup =
+    run.group === null && after === 3 && whole !== '' && whole.length <= 3
+  if (couldGroup || isGrouping(run, options)) {
+    return { ...run, at: run.digits.length, mark: key, group: run.mark }
+  }
+  // Another mark too early: the one before it is the decimal mark
+  if (key !== run.mark) return { ...run, mark: null }
+  // The same mark twice can only be grouping, as in 1,23,456. A decimal
+  // mark that came twice from one press is not taken for that.
+  return run.group === null &&
+    after < 3 &&
+    key === amountLocale(options.locale).separator
+    ? { ...run, group: key }
+    : null
+}
+
+/** The run after one more key at its end, or null when it is refused. */
+function press(run: Run, key: string, options: TypingOptions): Run | null {
+  if (key === '.' || key === ',') return pressMark(run, key, options)
+  const next = { ...run, digits: run.digits + key }
+  const after = countAfter(next)
+  if (after <= options.maxDecimals || isGrouping(next, options)) return next
+  // The asset has no decimals for it. While a third digit would still make
+  // the mark grouping, the key counts and does not show.
+  const digits = `${next.digits}00`
+  return after < 3 && isGrouping({ ...next, digits }, options) ? next : null
+}
+
+function readRun(from: string, keys: string, options: TypingOptions): Run {
+  const [whole, fraction] = from.split('.')
+  let run: Run = {
+    digits: whole + (fraction ?? ''),
+    at: fraction === undefined ? null : whole.length,
+    mark: null,
+    group: null,
+  }
+  for (const key of keys) run = press(run, key, options) ?? run
+  return run
+}
+
+function valueOfRun(run: Run, options: TypingOptions): string {
+  const { digits, at } = run
+  if (at === null || isGrouping(run, options)) return tidyAmount(digits)
+  const { maxDecimals } = options
+  const fraction = digits.slice(at, at + Math.max(0, maxDecimals))
+  return tidyAmount(`${digits.slice(0, at)}.${fraction}`)
+}
+
+/** Whether a mark of the run was taken for grouping, or could have been. */
+function readsTwoWays(run: Run, options: TypingOptions): boolean {
+  const whole = wholeOf(run)
+  const after = countAfter(run)
+  if (isGrouping(run, options)) return true
+  if (run.group !== null && whole.length > 3) return true
+  if (run.mark === null || whole === '' || after < 3) return false
+  return (
+    run.mark === amountLocale(options.locale).separator ||
+    (after === 3 && whole.length <= 3)
+  )
+}
+
+/**
+ * A mark typed between digits that are there, `head` and `tail`. Says
+ * where it leaves the value, and whether it reads two ways.
+ */
+function placeMark(
+  head: string,
+  tail: string,
+  mark: string,
+  { maxDecimals, locale }: TypingOptions
+): { value: string; twoWays: boolean } {
+  const value = head + tail
+  const [right] = tail.split('.')
+  if (head.includes('.') || right === '') return { value, twoWays: false }
+
+  const whole = head.replace(/^0+/, '')
+  const isSeparator = mark === amountLocale(locale).separator
+  const betweenGroups = whole !== '' && right.length % 3 === 0
+  // Where the field writes a group mark of its own, nothing changes. With
+  // a point further on, or no room for so many decimals, a mark can be
+  // nothing else
+  const isGroupMark =
+    betweenGroups && (tail.includes('.') || maxDecimals <= 2 || isSeparator)
+  if (isGroupMark) return { value, twoWays: true }
+  if (tail.includes('.') || right.length > maxDecimals) {
+    return { value, twoWays: false }
+  }
+  return {
+    value: tidyAmount(`${head}.${tail}`),
+    twoWays:
+      whole !== '' &&
+      right.length >= 3 &&
+      (isSeparator || (right.length === 3 && whole.length <= 3)),
+  }
+}
+
+/**
+ * Applies typed text to an amount field. `start` and `end` mark the part
+ * of the value the text replaces; they count digits and the point, not
+ * group marks. `text` is one "," or "." or a run of digits.
  *
- * - "," and "." both mean the decimal point, whatever the locale. A typed
- *   mark is never read as grouping: the field adds grouping itself.
- * - A second point is refused.
- * - A digit that would make more than `maxDecimals` decimals is refused,
- *   and so is a point that would. Digits already there are never cut.
- * - With no decimals allowed, a point is taken only at the end and no
- *   digit after it, so "10,5" cannot become 105.
- * - Anything else, such as a letter, a sign or a space, is refused.
+ * What is typed at the end is read as a person reads it, all keys of the
+ * run together. A "," or "." means the same to begin with, since a phone
+ * keypad may have only one of them:
  *
- * Returns the new value, or null when the edit is refused.
+ * - With one or two digits after it, it is the decimal mark: "12,5" is
+ *   12.5.
+ * - With three digits after it, in a field of two decimals or fewer, it
+ *   stands between groups: "1,500" is 1500, and so is "1.500".
+ * - With more decimals three digits can be read two ways. The marks of
+ *   the locale decide: in en-US "1,500" is 1500 and "1.500" is 1.5.
+ *   `twoWays` is set, for the field to say how it read them.
+ * - A second mark shows what the first one was: "1.500,00" is 1500, and
+ *   "1.234.567" is 1234567, whatever the locale.
+ * - A zero begins no group: "0,500" is 0.5.
+ *
+ * Anywhere else in the value the person edits what is on screen. A digit
+ * goes in where it was typed. A mark goes in as the point, or changes
+ * nothing where the field has a group mark of its own.
+ *
+ * Digits that would make too many decimals are refused, and digits
+ * already there are never cut. So is anything that is not a digit or a
+ * mark. Returns null when a key at the end was refused.
  */
 export function typeAmount(
-  value: string,
+  typed: TypedAmount,
   start: number,
   end: number,
   text: string,
-  maxDecimals: number
-): string | null {
+  options: TypingOptions
+): TypedAmount | null {
+  const { value } = typed
+  if (!/^(?:\d+|[.,])$/.test(text)) return null
+
+  if (text.length === 1 && end === value.length) {
+    // Over a selection at the end, a new run begins with what is left
+    const goesOn = start === end
+    const from = goesOn ? typed.from : value.slice(0, start)
+    const keys = goesOn ? typed.keys : ''
+    const run = press(readRun(from, keys, options), text, options)
+    if (!run) return null
+    return {
+      value: valueOfRun(run, options),
+      from,
+      keys: keys + text,
+      // Said once, it stays while the person goes on typing
+      twoWays: (goesOn && typed.twoWays) || readsTwoWays(run, options),
+    }
+  }
+
   const head = value.slice(0, start)
   const tail = value.slice(end)
-  let next: string
-  if (/^\d+$/.test(text)) {
-    next = head + text + tail
-  } else if (text === '.' || text === ',') {
-    if (head.includes('.') || tail.includes('.')) return null
-    next = `${head}.${tail}`
-  } else {
-    return null
+  if (text === '.' || text === ',') {
+    const placed = placeMark(head, tail, text, options)
+    return startTyping(placed.value, typed.twoWays || placed.twoWays)
   }
+  const next = head + text + tail
   const point = next.indexOf('.')
-  if (point !== -1 && next.length - point - 1 > Math.max(0, maxDecimals)) {
-    return null
-  }
-  return tidyAmount(next)
+  const fits = point === -1 || next.length - point - 1 <= options.maxDecimals
+  return startTyping(fits ? tidyAmount(next) : value, typed.twoWays)
 }
 
 /**
  * Removes the part of an amount field's value between `start` and `end`.
- * Removing the point joins the digits on either side of it.
+ *
+ * Backspace at the end takes back the last key: "1,500" without its last
+ * zero is "1,50" again, which is 1.5. It never makes the amount larger,
+ * so a mark that was read as the decimal mark stays one. Anywhere else
+ * the digits go from what is on screen, and removing the point joins the
+ * digits on either side of it.
  */
-export function deleteAmount(value: string, start: number, end: number) {
-  return tidyAmount(value.slice(0, start) + value.slice(end))
+export function deleteAmount(
+  typed: TypedAmount,
+  start: number,
+  end: number,
+  options: TypingOptions
+): TypedAmount {
+  const { value, from, twoWays } = typed
+  const rest = startTyping(
+    tidyAmount(value.slice(0, start) + value.slice(end)),
+    twoWays
+  )
+  if (end !== value.length || start !== end - 1) return rest
+
+  for (let { keys } = typed; keys !== '';) {
+    keys = keys.slice(0, -1)
+    const before = valueOfRun(readRun(from, keys, options), options)
+    // A key that did not show is not the one the person takes back
+    if (before === value) continue
+    const wouldGrow = rest.value.includes('.') && !before.includes('.')
+    return wouldGrow
+      ? startTyping(rest.value, true)
+      : { value: before, from, keys, twoWays: twoWays && before !== '' }
+  }
+  return rest
 }
 
 /** The value to keep once the field loses focus: "12." becomes "12". */
@@ -167,6 +419,9 @@ export type PastedAmount =
 const GROUPED = /^\d{1,3}(?:(?<group>[.,' ])\d{3})?(?:\k<group>\d{3})*$/
 // Indian grouping: 12,34,567
 const LAKH = /^\d{1,2}(?:,\d{2})*,\d{3}$/
+
+// Room for every digit an amount can have, its marks and its currency
+const LONGEST_PASTE = 100
 
 // What is around the number: a run without digits, marks or spaces at
 // each end, then the number itself
@@ -312,13 +567,17 @@ export interface ReadPastedAmountOptions {
  *   Indian 12,34,567 form.
  * - Extra decimals are cut, never rounded.
  * - Signs and exponents are refused.
+ * - A text longer than any amount is refused unread, so a page pasted by
+ *   mistake does not hold up the browser.
  */
 export function readPastedAmount(
   text: string,
   maxDecimals: number,
   { currency }: ReadPastedAmountOptions = {}
 ): PastedAmount {
-  const around = AROUND.exec(text.trim())?.groups
+  const pasted = text.trim()
+  if (pasted.length > LONGEST_PASTE) return { ok: false, reason: 'invalid' }
+  const around = AROUND.exec(pasted)?.groups
   if (
     !around ||
     !isCurrencyMarker(around.lead, currency) ||
@@ -413,7 +672,7 @@ export function formatAmount(
     whole = rounded.slice(0, rounded.length - maxDecimals)
     fraction = maxDecimals > 0 ? rounded.slice(-maxDecimals) : ''
   }
-  fraction = fraction.replace(/0+$/, '').padEnd(minDecimals, '0')
+  fraction = withoutEndZeros(fraction).padEnd(minDecimals, '0')
 
   const isZero = !/[1-9]/.test(whole + fraction)
   const { decimal, group } = amountLocale(locale)
@@ -421,6 +680,23 @@ export function formatAmount(
     sign: isZero ? 0 : parts.negative ? -1 : 1,
     digits: group(whole) + (fraction ? decimal + fraction : ''),
   }
+}
+
+/**
+ * An amount with enough decimals to be read one way only: "1,500.00", and
+ * "1.234000" where "1.234" could be a thousand and some.
+ */
+export function formatAmountInFull(
+  value: string,
+  { maxDecimals, locale }: TypingOptions
+): string {
+  const parts = splitDecimal(value)
+  if (!parts) return value
+  const minDecimals =
+    maxDecimals <= 2 || withoutEndZeros(parts.fraction).length === 3
+      ? maxDecimals
+      : 2
+  return formatAmount(value, { minDecimals, locale })?.digits ?? value
 }
 
 /**

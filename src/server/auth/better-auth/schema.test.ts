@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import type { Db } from '~server/db/client'
 import {
   authAccount,
+  authPasskey,
   authRateLimit,
   authSession,
   authTwoFactor,
@@ -27,6 +28,7 @@ const tables: Record<string, PgTable> = {
   account: authAccount,
   verification: authVerification,
   twoFactor: authTwoFactor,
+  passkey: authPasskey,
   rateLimit: authRateLimit,
 }
 

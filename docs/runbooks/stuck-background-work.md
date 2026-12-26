@@ -1,7 +1,8 @@
 # Runbook: background work is stuck
 
 Use this when something that should have moved on has not: a transfer
-that stays pending, an order that never fills, a queue that grows.
+that stays pending, an order that never fills, a queue that grows. If an
+alert sent you here, [its own page](alerts.md) says what each one means.
 
 Background work is the outbox and the sweepers. How it is triggered and
 why is in [ADR 0007](../adr/0007-background-work-on-serverless.md). The
@@ -55,6 +56,7 @@ curl --request POST \
 {
   "stopped": false,
   "outOfTime": false,
+  "alerts": { "status": "done", "opened": 0, "closed": 0, "sent": 0 },
   "outbox": { "claimed": 3, "done": 2, "retried": 1, "dead": 0, "...": 0 },
   "sweepers": [{ "name": "transfers.settle", "handled": 5, "status": "done" }],
   "handled": 5,
@@ -67,11 +69,13 @@ curl --request POST \
 | `503 CRON_NOT_CONFIGURED`          | The deployment has no `CRON_SECRET`. Nothing scheduled can run                           |
 | `401`                              | The secret you sent is not the deployment's                                              |
 | `stopped: true`                    | The emergency stop is on. See step 2                                                     |
+| `alerts` with `status: failed`     | The watch threw, so nothing new is found. Search the log for `work.alerts.failed`        |
 | `outOfTime: true`, again and again | There is more work than a run can do. Call the tick a few more times                     |
 | `retried` above zero               | A handler failed and will be tried again. See "Read the failures"                        |
 | `dead` above zero                  | An event used its last attempt. See step 3                                               |
 | A sweeper with `status: failed`    | It threw. Search the log for `work.sweeper.failed` and its name                          |
 | `stuck` above zero                 | A record needs a person: past its deadline, or parked. See step 3                        |
+| `stuck` of `ledger.tigerbeetle`    | TigerBeetle and Postgres do not agree. See [its runbook](tigerbeetle.md)                 |
 | All zeros, and the thing is stuck  | Look for a dead event of the record: `outbox.dead` counts only the run's own. See step 3 |
 
 ### Read the queue
@@ -180,13 +184,18 @@ SELECT at, entity_id, after
 The daily clean-up removes expired step-up grants, rate limit counters
 and idempotency records. The idempotency records go in batches of a
 thousand. The grants and the counters each go in one `DELETE` with no
-limit, as they did before background work existed. That is fine while
+limit, as they did before background work existed. It also takes the
+names out of old business applications that ended unverified, a hundred
+at a time ([flow](../flows/business-onboarding.md#names-and-how-long-they-are-kept)),
+and deletes the names in old Travel Rule records and removed addresses,
+five hundred at a time
+([flow](../flows/travel-rule.md#names-and-how-long-they-are-kept)). That is fine while
 the job runs every day. After a long gap, with many rows to remove,
 those two statements can take a while and hold their locks for that
 long: run the daily job at a quiet time, or delete in batches by hand
 first.
 
-Turn it on when handlers are doing harm and you need them to stop now:
+Turn it on when background work does harm and has to stop now:
 a provider is answering nonsense, a release posts wrong journals. Turn
 it off when the cause is fixed.
 
@@ -279,6 +288,20 @@ its handler was registered with. It will not run again on its own.
 4. **Run it.** A requeue from the console starts background work at
    once. Reload the event: it should be done within a moment. If it is
    pending again with one attempt more, the cause is not fixed.
+
+**"Mail about a recovery due" cannot wait long.** It tells an owner that
+somebody got back into their account, and the time in which nothing leaves it
+runs out without the mail too. In the audit log, "Got back into an account"
+from the same moment says whose account it is. If the mail will not go out in
+time, or the address is refused, call them. "Mail about new backup codes due" is
+the same for new codes. The page of the event has the person's id.
+
+**"Link to a new password asked for" is about everybody.** The mail service was
+down for an hour or more, or does not take the key, so nobody who forgot their
+password gets back in. Put that right first. The first person will have asked
+again by then: a request older than three hours sends nothing when it is
+requeued. The error can be that the request ran out before a mail could go out.
+The log lines `outbox.handler.failed` of the tries before it have the reason.
 
 Without the console, `requeueDead` does the same from a script:
 
@@ -404,7 +427,7 @@ when polling stops. Open `/ops/conversions`, where the Stuck view lists
 the very conversions the sweeper counts, and open the conversion. For
 a dead event, requeue it as above. For a day of polling that ran out,
 ask the issuer where it stands and fix the cause. Then an admin
-presses **Poll again** with a reason
+presses **Ask the issuer again** with a reason
 ([docs/ops.md](../ops.md#conversions)).
 That sets `polling_since` to now and queues the first poll, so the next
 run asks the issuer, and polling goes on for up to a day. It writes an
@@ -432,7 +455,8 @@ conversion goes on from where it stopped.
 `transfers.status_checks` counts as stuck every transfer with a dead
 event that background work would otherwise move:
 
-- one still under way (`created`, `submitted`, `pending`, `submitting`),
+- one still under way (`created`, `submitted`, `pending`, `submitting`,
+  `exchanging`),
 - a held withdrawal whose decision event died. The customer sees it in
   review, its money stays locked, and nothing times out: the hold was
   decided, and the transfer waits for that event,
@@ -449,9 +473,9 @@ event that background work would otherwise move:
   return the bank sent in the meantime is booked then.
 - every parked transfer, see below.
 
-In the console, the Parked transfers card of the home says how many
-more transfers need a person besides the parked ones. The outbox
-screen lists their dead events, and each event's page links to its
+In the console, the line "Stuck transfers" on the home counts them
+together with the parked ones, and leads to the Stuck view, which has
+both. The outbox screen lists their dead events, and each event's page links to its
 transfer. Requeue the event once its cause is fixed, as above. Without
 the console:
 
@@ -474,8 +498,12 @@ checks without a final answer (`STATUS_CHECKS_EXHAUSTED`), on an answer
 that cannot be read (`STATUS_UNREADABLE`), on a late return the
 customer cannot cover (`LATE_RETURN_UNCOVERED`), and when a held
 withdrawal is cleared for a customer who is no longer active or has
-lost the customer role (`CUSTOMER_NOT_PAYABLE`). Nothing moves it but a
-person. Every run counts each parked transfer under `stuck`.
+lost the customer role (`CUSTOMER_NOT_PAYABLE`). A send is also parked
+when its customer removed the address after a try that may have reached
+the custodian (`DESTINATION_REMOVED`), and when it has no satisfied
+Travel Rule record (`TRAVEL_RULE_NOT_SATISFIED`). Carrying on parks
+either again: ask the custodian, then settle or fail it. Nothing moves a
+parked transfer but a person. Every run counts each parked transfer under `stuck`.
 
 Resolve it in the ops console, as an admin: **Transfers**, the
 **Parked** view, then the transfer. The one that has waited longest is
@@ -514,14 +542,19 @@ on top.
    | Mark returned | The bank sent a deposit back                                          | What was posted is undone                                    |
 
    A deposit parked at `settled` (a late return the customer could not
-   cover) can stay settled, which carries on watching it for the
-   return, or be marked returned once the customer has the money again.
+   cover) can be kept settled, or marked returned once the customer has
+   the money again. Kept settled, the customer keeps the money and the
+   platform bears the loss. That is final: the bank is not asked about the
+   deposit again. From the amount of
+   `SECOND_APPROVAL_FROM` on it takes a second person, and so does
+   carrying on after `CUSTOMER_NOT_PAYABLE`, or with a payout whose account
+   was frozen since the customer asked.
    While they do not, the console refuses the return with
    `INSUFFICIENT_FUNDS` and changes nothing.
 
 5. **Say why, and confirm with a code.** The note comes from a fixed
    list. Each resolve asks for a fresh authenticator code
-   (`ops:transfer:resolve`, one write).
+   (`ops:transfer:resolve`, one request).
 
 The move, the journals, a transition with you as its actor and an audit
 row at high severity (`transfers.transfer.unparked`) are written
@@ -612,3 +645,56 @@ A move that the table does not allow throws and writes nothing.
   the next run once its claim is two minutes old. If it stays, a
   connection is holding its row lock: look for a long transaction in
   `pg_stat_activity`.
+
+## 5. A webhook endpoint that keeps failing
+
+Each try of a webhook is its own outbox event, and a delivery that ran
+out of tries is `failed` on its endpoint, not in the dead list. A try
+that an error in the app stops, a bug or the database, is run again by
+the outbox, and its last attempt counts it as a failed try ("An error
+in this app stopped the try") instead of dying, so the delivery goes on
+by its own schedule. Nothing about money waits on it. What waits is
+the other system, which hears nothing new.
+
+One case still leaves a try dead in the outbox: a worker that stopped
+while it ran the event's last attempt. The event is then taken back as
+dead, and its delivery stays `waiting` behind it, which Send again
+refuses as waiting already. Requeue the event on `/ops/outbox`
+(filter by the type `integrations.deliver` and paste the delivery's id),
+and the try runs again ([a dead event](#3-a-dead-event)).
+
+1. **Look.** `/ops/integrations` lists each endpoint with how many of
+   its deliveries wait and how many failed. Open the endpoint, filter
+   its deliveries by Failed, and open one. Its tries say what went
+   wrong, in a short reason: an error status from the endpoint, no
+   answer in five seconds, a redirect, a name that does not resolve, an
+   address that is not public, a certificate, a secret that could not
+   be read, or an error in this app. The log of each failed try is the line
+   `webhook.delivery.failed`, with the delivery and endpoint ids, never
+   the URL.
+2. **Tell the owner of the other system**, with the reason and the time
+   of the last try. An error status or a timeout is theirs to fix. An
+   address that is not public means the URL leads inside a network:
+   ask whether it changed, and do not try to make it pass.
+3. **Pause the endpoint early if it hangs**, with "No answer in time"
+   on its tries. Each such try holds a database connection and two row
+   locks for its five seconds, delays the next run of background work,
+   the money's included, by as long, and keeps the webhooks of other
+   endpoints waiting behind it. An endpoint that answers at once with
+   an error costs little: pause it if it will be down for more than a
+   day. While it is paused, no delivery is made for new events, and the
+   ones that wait stay waiting.
+4. **When it is fixed**, resume it: the deliveries that waited go out
+   on the next run. Press **Send again** on each failed delivery that
+   the other system still needs. It keeps the same `webhook-id`, so a
+   receiver that got it after all skips it.
+5. **For the events in between**, the other system reads the partner
+   API's events list from the last cursor it stored
+   ([catching up](../integrations.md#catching-up-by-the-events-list)).
+   That covers what was published while the endpoint was paused, which
+   Send again cannot.
+
+When every try of every endpoint fails with "The signing secret could
+not be read", `AUTH_SECRET` was replaced. Rotate each endpoint's
+secret, with no overlap, and give the new one to its receiver
+([rotating a secret](secret-rotation.md#auth_secret)).

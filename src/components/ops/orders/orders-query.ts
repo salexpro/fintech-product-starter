@@ -47,8 +47,7 @@ export const orderFilters = defineUrlState({
   state: z.enum(['any', ...ORDER_STATES]).default('any'),
   side: z.enum(['any', 'buy', 'sell']).default('any'),
   symbol: z.enum(['any', ...SYMBOLS]).default('any'),
-  /** What the id field holds: an order id or a customer id. */
-  find: z.enum(['order', 'customer']).default('order'),
+  /** An order id or a customer id. */
   id: idField,
 })
 
@@ -66,11 +65,7 @@ export function orderListQuery(
     ...(values.state === 'any' ? {} : { state: values.state }),
     ...(values.side === 'any' ? {} : { side: values.side }),
     ...(values.symbol === 'any' ? {} : { symbol: values.symbol }),
-    ...(values.id === ''
-      ? {}
-      : values.find === 'customer'
-        ? { customerId: values.id }
-        : { orderId: values.id }),
+    ...(values.id === '' ? {} : { search: values.id }),
     ...(cursor ? { cursor } : {}),
   }
 }
@@ -88,9 +83,6 @@ export const orderListQueryOptions = (
     readPolicy('listOpsOrders')
   )
 
-/** The start of the key of every page of the list, to refresh them all. */
-export const orderListsKey = ['get', ORDER_LIST_PATH] as const
-
 /** One order, with its cache key. */
 export const opsOrderQueryOptions = (orderId: string) =>
   $api.queryOptions(
@@ -102,7 +94,7 @@ export const opsOrderQueryOptions = (orderId: string) =>
 
 /** The link to the orders of one customer. */
 export const customerOrdersHref = (customerId: string) =>
-  `/ops/orders?view=all&find=customer&id=${customerId}`
+  `/ops/orders?view=all&id=${customerId}`
 
 /** The states of an order, in words for ops. */
 export const ORDER_STATE_LABELS: Record<OrderState, string> = {

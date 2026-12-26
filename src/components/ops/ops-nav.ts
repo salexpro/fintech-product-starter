@@ -28,17 +28,42 @@ export const OPS_NAV: readonly OpsNavGroup[] = [
         label: 'Identity reviews',
         permission: 'ops:kyc:read',
       },
+      {
+        href: '/ops/kyb',
+        label: 'Business reviews',
+        permission: 'ops:kyb:read',
+      },
       { href: '/ops/holds', label: 'Holds', permission: 'ops:holds:read' },
+      {
+        href: '/ops/travel-rule',
+        label: 'Travel Rule',
+        permission: 'ops:travel-rule:read',
+      },
+      {
+        href: '/ops/approvals',
+        label: 'Approvals',
+        permission: 'ops:approvals:read',
+      },
       {
         href: '/ops/transfers',
         label: 'Transfers',
         permission: 'ops:transfers:read',
+      },
+      {
+        href: '/ops/reconciliation',
+        label: 'Reconciliation',
+        permission: 'ops:recon:read',
       },
     ],
   },
   {
     label: 'Records',
     links: [
+      {
+        href: '/ops/customers',
+        label: 'Customers',
+        permission: 'ops:customers:read',
+      },
       { href: '/ops/orders', label: 'Orders', permission: 'ops:orders:read' },
       // Conversions are read with the orders permission: one area, two lists
       {
@@ -51,6 +76,7 @@ export const OPS_NAV: readonly OpsNavGroup[] = [
   {
     label: 'System',
     links: [
+      { href: '/ops/alerts', label: 'Alerts', permission: 'ops:alerts:read' },
       { href: '/ops/outbox', label: 'Outbox', permission: 'ops:outbox:read' },
       { href: '/ops/ledger', label: 'Ledger', permission: 'ops:ledger:read' },
       { href: '/ops/audit', label: 'Audit log', permission: 'ops:audit:read' },
@@ -60,6 +86,11 @@ export const OPS_NAV: readonly OpsNavGroup[] = [
     label: 'Admin',
     links: [
       { href: '/ops/users', label: 'Users', permission: 'ops:users:read' },
+      {
+        href: '/ops/integrations',
+        label: 'Integrations',
+        permission: 'ops:integrations:read',
+      },
     ],
   },
 ]

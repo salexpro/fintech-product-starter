@@ -23,12 +23,23 @@ request that fails a step is answered there and goes no further.
 | 2. Rate limit  | One request is counted for this caller and operation                      | 429 with `Retry-After`  |
 | 3. The request | Path, query and body are checked against the contract                     | 400, 413, 415, 422      |
 | 4. Replay      | A finished request with the same `Idempotency-Key` gets its stored answer | 409 on a conflict       |
-| 5. Step-up     | A grant for the route's scope must exist. A single-use one is spent       | 403 `STEP_UP_REQUIRED`  |
+| 5. Step-up     | A grant that covers the request must exist. A single-use one is spent     | 403 `STEP_UP_REQUIRED`  |
 | 6. The handler | Runs. Its answer is checked against the contract too                      | What the handler throws |
 
 A route of the ops console (under `/api/ops/`) also refuses, in step 1,
-a credential that is not a person's session, such as an API key from a
-later adapter: 403 `OPS_SESSION_REQUIRED`, whatever its roles.
+a credential that is not a person's session: 403
+`OPS_SESSION_REQUIRED`, whatever its roles. And for a day it takes no
+change from a person who got back into their own account, but a freeze: 403
+`RECOVERY_HOLD` ([recovery](auth/recovery.md)).
+
+A body can take minutes to come, and somebody can hold it back on purpose.
+So once it is there the session is read again, and one that has ended
+meanwhile is refused with 401. The permission and the hold of a recovery are
+asked for again in the transaction.
+
+A route of the partner API (under `/api/partner/`) reads an API key in
+step 1 instead of a session, and nothing else. See
+[Routes for other systems](#routes-for-other-systems).
 
 A route for a scheduler has another first step. It reads no session and
 checks the caller's bearer token against `CRON_SECRET`, in constant
@@ -63,10 +74,22 @@ Errors are problem documents (RFC 9457), sent as
 Branch on `code`. It is stable. `detail` is written for people and may
 change. `requestId` is also the `x-request-id` response header and the
 `request_id` of every audit row the request wrote. A validation error
-carries `errors`, a list of `{ path, message }`.
+carries `errors`, a list of `{ path, message }`. A payment there is no room
+for carries `room`: how much may move now, and when more may
+([what may leave](limits.md#when-there-is-no-room)).
 
 The codes are listed in `src/lib/api/problem.ts`. The API reference
 shows, per operation, which ones it can answer with.
+
+After `STEP_UP_REQUIRED` ask for a verification with `verifyStepUp`, and
+then send the same request again under the same key. The verification
+carries the `scope` of the error, the proof and, for a scope whose code
+covers one request, that request: `params` for what the path names, and
+the `body` as it will be sent. A role change is such a request, and so is
+every payment. The grant is good for that one and no other. The API
+reference lists the scopes at `ApprovedRequest`, and
+[step-up.md](step-up.md#what-a-code-for-one-request-covers) has an
+example.
 
 A handler answers with an error by throwing `ApiProblem`. Anything else
 that is thrown becomes a 500 with no detail, and the detail goes to the
@@ -119,7 +142,9 @@ each one:
 - `permission`: a permission from `src/domain/authz/permissions.ts`, or
   `null` when being signed in is enough.
 - `stepUp`: a scope from `src/domain/step-up/policy.ts` for a sensitive
-  write, or `null`.
+  write, or `null`. A scope whose code covers one request guards one
+  route, and that route takes no query. A new route that moves money gets
+  a scope of its own.
 - `idempotent`: `true` for a write that must not happen twice. Then the
   route needs an `Idempotency-Key` header. A record the route creates
   keeps the key too, under a partial unique index named
@@ -128,6 +153,9 @@ each one:
   When the same key reaches that index after its idempotency record
   was purged, `defineRoute` answers 409 `IDEMPOTENCY_CONFLICT`, which
   tells the client the key is spent. Under another name it would be a 500. A test checks the names of every such index.
+  A table in `REQUEST_TABLES` (`src/server/db/record-id.ts`) also makes
+  its ids from the customer and the key, and its primary key is answered
+  the same.
 - `resource`: the kind of record the route creates, such as
   `'transfer'`, when that record can fail or be cancelled later.
   Otherwise `null`. A route that names one passes a check to
@@ -137,6 +165,14 @@ each one:
   that has since gone bad. TypeScript asks for both parts.
 - `rateLimit`: a limit per caller, or `null`. Every route that needs a
   session has one.
+
+One more is for the few writes that need it, and left out elsewhere:
+
+- `transaction: 'own'`: the handler does its work on connections of its
+  own, as anything that goes through Better Auth does. The route then holds
+  no transaction, and `db` is the pool. With one, a request would hold a
+  connection and wait for another, and five at once would stop the
+  instance. Such a route takes no key and no step-up.
 
 Add the contract to the list in `src/server/http/contracts/index.ts`.
 
@@ -209,7 +245,9 @@ const customer = await requireCapability(db, session, 'withdraw')
   `src/domain/eligibility` whether the action is open, and answers 403
   with the reason as the code, such as `IDENTITY_NOT_VERIFIED`, or `IDENTITY_DECLINED` for a customer whose application was declined for good. Inside
   a write it locks the customer row until the commit, so a restriction
-  that lands at the same moment is either seen or comes after. Taking
+  that lands at the same moment is either seen or comes after, and what one
+  customer asks for goes one at a time
+  ([the order of locks](ledger.md#the-order-of-locks)). Taking
   the `customer` role away (`setRoles`) locks the same row first, so it
   too waits for a write that already passed its check.
 - List what the guard can answer in the contract's `problems`:
@@ -290,6 +328,12 @@ Both are a 409, and they mean different things:
 | Reloading    | Helps: the person sees what changed    | Does not help: the answer stays the same    |
 | What to show | The fresh record, and the choice again | The reason, and no way to repeat the action |
 
+One refusal is an exception, and only with the ledger in TigerBeetle:
+`LEDGER_AHEAD`. An earlier decision about the record moved its money and was
+lost before it was saved. Loading the record again after a minute can show
+it. If it does not, making that earlier decision again helps, and the
+message says which one it was.
+
 Check for a stale row first, then for what the record allows. A person
 whose copy is old should be told to reload, not be given a refusal
 about a state they have not seen.
@@ -338,7 +382,30 @@ const timeline = toTimeline(transitions, (transition) => {
   `contracts/shared.ts`. In the interface, `Timeline` from the UI kit
   takes the entries as its `steps`.
 - Steps that have not happened are not in the log. A flow that shows
-  them adds them after the others, with the tone `upcoming`.
+  them adds them after the others, with the tone `upcoming`, as
+  `transferSteps` and `orderSteps` do in the interface. It adds one only
+  while it is sure to come. A record in review has none: its next step
+  is not decided yet, and a promise would tell the customer something
+  that nobody knows.
+
+### A line over time
+
+Two routes give the points of a chart: what a share cost
+(`GET /api/v1/instruments/{symbol}/history`) and what a customer had in all
+(`GET /api/v1/portfolio/history`). A third should keep the same rules:
+
+- It takes a `range` from the short list in `src/domain/market/history.ts`,
+  and no dates. The points stand on whole steps of the clock, 180 steps at
+  most, so the past looks the same each time it is asked for.
+- The last point is now, and has the value that another route says beside the
+  chart. An amount that stands on the screen twice is one amount.
+- Oldest first, times in UTC, amounts as decimal strings. The browser writes
+  the times for the zone of the person who reads.
+- When a part of it cannot be worked out, it answers with a problem and not
+  with a shorter line.
+
+[What a chart is read from](ledger.md#what-a-chart-is-read-from) says how the
+totals of the past are worked out.
 
 ### 3. Generate
 
@@ -363,6 +430,73 @@ Two tests fail until the route is complete, without a change to them:
 
 Then add tests for what the route does, next to those.
 
+## Changing a route
+
+A client that was built against the old document has to keep working.
+On each pull request CI compares `openapi/openapi.json` with the one on
+the base branch, using [oasdiff](https://github.com/oasdiff/oasdiff),
+and fails on a change that breaks a client. To run it here, with Docker
+running:
+
+```bash
+git fetch origin
+pnpm api:breaking                        # against origin/main
+pnpm api:breaking --base upstream/main   # against another ref, in a fork
+```
+
+It compares with the commit where the branch left the base, and reads
+the document in the working tree, so run `pnpm api:generate` first.
+
+| Change                                                         | The check              |
+| -------------------------------------------------------------- | ---------------------- |
+| A route, an optional parameter or a response property is added | Passes                 |
+| A value is added to an enum in a response, such as a new code  | Passes, with a warning |
+| A route or a response property is removed, or a type changes   | Fails                  |
+| A parameter or a request property is removed                   | Fails                  |
+| A parameter or a request property is added, and it is required | Fails                  |
+
+The first two rows ask something of a client: ignore a property you do
+not know, and have a default for a value you do not know. oasdiff
+draws some of these lines elsewhere, and
+[`breaking.mjs`](../scripts/api/breaking.mjs) lists where this repo
+differs.
+
+### Breaking a client on purpose
+
+Declare it. The check prints a line for each breaking change. Add the
+line to
+[`openapi/breaking-changes.txt`](../openapi/breaking-changes.txt) with
+your reason after the colon:
+
+```text
+80b38ec23ba5 GET /api/v1/notes api-path-removed-without-deprecation: No client called it. Use /api/v2/notes.
+```
+
+- The reviewer sees the line and the reason next to the change.
+- A line counts only in the pull request that adds it. Once merged it is
+  a record. The same change made again later needs a new line with a
+  reason of its own.
+- The fingerprint names the route and the kind of change, not every
+  detail of it. A later push to the same pull request can make the change
+  worse under the same line, so read the route again before you merge.
+- A new line that matches no change fails the check too, so the file
+  does not say something that never happened.
+
+### What it does not see
+
+- **The `x-` fields.** oasdiff reads past `x-permission`, `x-step-up`,
+  `x-idempotent` and `x-rate-limit`. A route that starts to ask for
+  step-up or for another permission breaks its clients and passes. Say
+  so in the pull request. A route that becomes idempotent is seen,
+  because its `Idempotency-Key` header becomes required.
+- **What a field means.** An amount that starts to include the fee has
+  the same type as before.
+
+It can also be wrong the other way. When a schema that is used inside a
+`oneOf` or `anyOf` of a request changes, oasdiff may say the variants were removed.
+If the old request is still accepted, declare it with that as the
+reason.
+
 ## Calling the API from the interface
 
 ```ts
@@ -384,7 +518,8 @@ await api.POST('/api/v1/notes', {
   `sendWithIdempotencyKey`, so a resubmit of the same content is the
   same request to the server.
 - For a route behind step-up use `sendWrite`, which also handles the
-  challenge. See [step-up.md](step-up.md).
+  challenge, and asks for the code for exactly what it sent. See
+  [step-up.md](step-up.md).
 - Give a mutation `writePolicy(operationId)`. It is never retried, and
   two of them cannot be in flight at once.
 
@@ -408,6 +543,44 @@ cron, a workflow, or `curl` in a runbook. Their contracts say
 - Audit rows written through `audit` carry the actor `system` and the
   trigger `schedule`.
 - In the API reference these operations show bearer auth.
+
+## Routes for other systems
+
+The partner API, under `/api/partner/v1`, is what another system of the
+business reads with an API key: an accounting system, a data pipeline.
+What it answers, the keys and the webhooks that go with it are in
+[integrations.md](integrations.md), and the reasons in
+[ADR 0014](adr/0014-api-keys.md). Its contracts say
+`auth: 'api_key'` and name a `keyScope`.
+
+- The caller sends `Authorization: Bearer <key>`. Nothing else is read:
+  a session cookie sent along opens nothing, and so does a key in the
+  query string. A key that is missing, unknown, wrong, revoked or
+  expired is a 401 `UNAUTHENTICATED`, in the same words each time. A
+  key without the route's scope is a 403 `FORBIDDEN`.
+- `defineRoute` checks the contract when it is defined: a route under
+  `/api/partner/` must take a key and name its scope, no other route
+  may take one, and such a route must be a `GET`. A contract that
+  breaks one of these fails at once, in every test that loads it.
+- The rate limit is counted for each key and route, 120 a minute.
+- There is no permission, no step-up and no idempotency key. The routes
+  only read, and they write nothing but the time a key was last used,
+  at most once a minute.
+- A transfer is answered as its customer sees it, through the same
+  view as the customer's own routes, so a compliance fact cannot leak
+  through a key.
+- In the API reference these operations are under the tag Partner, and
+  show bearer auth.
+
+| Route                                        | Operation              | Scope            |
+| -------------------------------------------- | ---------------------- | ---------------- |
+| `GET /api/partner/v1/transfers`              | `listPartnerTransfers` | `transfers:read` |
+| `GET /api/partner/v1/transfers/{transferId}` | `getPartnerTransfer`   | `transfers:read` |
+| `GET /api/partner/v1/events`                 | `listPartnerEvents`    | `events:read`    |
+
+The keys themselves are made, rotated and revoked through the ops
+routes under `/api/ops/v1/api-keys`, by an admin
+([the ops console](ops.md#integrations)).
 
 ## Routes that are not built this way
 

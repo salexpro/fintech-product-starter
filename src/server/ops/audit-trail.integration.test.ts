@@ -151,6 +151,55 @@ describe('auditTrail', () => {
     expect(find).not.toHaveBeenCalled()
   })
 
+  it('says who the people in a change are, who did not act themselves, and leaves out the list when there are none', async () => {
+    const memory = createMemoryAuth()
+    const morgan = memory.addUser({ name: 'Morgan Diaz' })
+    const findMany = vi.spyOn(memory.adapter.users, 'findMany')
+    const transfer = target()
+    await writeAudit(
+      t.db,
+      row(transfer, { after: { state: 'settled', requestedBy: morgan.id } })
+    )
+    await writeAudit(
+      t.db,
+      row(transfer, { after: { requestedBy: 'user_gone' } })
+    )
+    await writeAudit(t.db, row(transfer))
+
+    const { entries } = await trailOf({
+      targetType: 'transfer',
+      targetId: transfer,
+      auth: memory.adapter,
+    })
+    expect(entries.map(({ people }) => people)).toEqual([
+      [{ id: morgan.id, name: 'Morgan Diaz' }],
+      [{ id: 'user_gone', name: null }],
+      undefined,
+    ])
+    // With the actors, in one call
+    expect(findMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves out the actions a page does not want in its trail', async () => {
+    const transfer = target()
+    await writeAudit(t.db, row(transfer))
+    await writeAudit(
+      t.db,
+      row(transfer, { action: 'transfers.transfer.unparked' })
+    )
+    const { entries, truncated } = await trailOf({
+      targetType: 'transfer',
+      targetId: transfer,
+      except: ['transfers.transfer.parked'],
+      limit: 1,
+    })
+    expect(entries.map(({ action }) => action)).toEqual([
+      'transfers.transfer.unparked',
+    ])
+    // What was left out does not count as a row that was not sent
+    expect(truncated).toBe(false)
+  })
+
   it('never shows a secret, a provider answer or an error', async () => {
     const transfer = target()
     await writeAudit(

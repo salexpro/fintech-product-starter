@@ -4,17 +4,24 @@ import { sql, type SQL } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
 import {
+  approvalRequests,
   auditLog,
   conversions,
   customers,
+  externalStatementLines,
+  integrationEvents,
+  kybApplications,
   kycApplications,
   ledgerAccounts,
   ledgerEntries,
   ledgerJournals,
+  orderFills,
   orders,
   outboxEvents,
+  reconBreaks,
   screeningHolds,
   transfers,
+  webhookDeliveries,
   withdrawalDestinations,
 } from '~server/db/schema'
 
@@ -27,11 +34,21 @@ import {
  * query, and the routes answer 404 for one, as for an id that names
  * nothing, before anything else is said about it.
  *
+ * Two things are whole for everyone. What proves that two ledgers agree:
+ * the sums of a day in reconciliation, and the journals that TigerBeetle and
+ * Postgres differ on. And the alerts, since the same message goes to a chat
+ * that all of them read. An alert says that a queue waits, and never how
+ * many are in it or since when. Somebody whose own list of it is empty can
+ * still tell from that that something of theirs is in there.
+ *
  * A record is the person's own when it belongs to the customer record
  * of their user: the customer record itself, its transfers, orders,
- * conversions, identity applications, screening holds and withdrawal
- * addresses, its ledger account, and every journal with an entry on
- * that account.
+ * conversions, identity and business applications, screening holds and
+ * withdrawal addresses, the requests for a second person's approval
+ * about them, its ledger account, every journal with an entry
+ * on that account, the webhook deliveries that tell about its transfers,
+ * and the bank lines and reconciliation breaks about its transfers and
+ * orders.
  *
  * Each condition reads the person's customer id once, as a scalar
  * subquery that depends on nothing in the row (an InitPlan), and the
@@ -99,8 +116,16 @@ function recordsOfCustomer(customerId: SQL): SQL {
     union all ${ofCustomer('order', orders, orders.customerId)}
     union all ${ofCustomer('conversion', conversions, conversions.customerId)}
     union all ${ofCustomer('kyc_application', kycApplications, kycApplications.customerId)}
+    union all ${ofCustomer('kyb_application', kybApplications, kybApplications.customerId)}
     union all ${ofCustomer('screening_hold', screeningHolds, screeningHolds.customerId)}
     union all ${ofCustomer('withdrawal_destination', withdrawalDestinations, withdrawalDestinations.customerId)}
+    union all ${ofCustomer('recon_break', reconBreaks, reconBreaks.customerId)}
+    union all ${ofCustomer('approval_request', approvalRequests, approvalRequests.customerId)}
+    union all ${ofCustomer('announcement', transfers, transfers.customerId)}
+    union all select 'webhook_delivery'::text, ${webhookDeliveries.id}::text
+                from ${webhookDeliveries}
+                join ${integrationEvents} on ${integrationEvents.id} = ${webhookDeliveries.eventId}
+               where ${integrationEvents.customerId} = ${customerId}
     union all select 'ledger_account'::text, ${ledgerAccounts.id}::text
                 from ${ledgerAccounts}
                where ${ledgerAccounts.code} = ${accountCode}
@@ -114,7 +139,8 @@ function recordsOfCustomer(customerId: SQL): SQL {
 /**
  * The condition "this outbox event is not about a record of the person
  * asking", by the record its aggregate names: the events of their own
- * transfers, orders, conversions, identity applications and holds.
+ * transfers, orders, conversions, identity applications and holds, and
+ * the announcements and webhook deliveries about their transfers.
  */
 export function eventNotAboutViewer(viewerId: string): SQL {
   return keepUnless(
@@ -163,5 +189,30 @@ export function journalNotAboutViewer(viewerId: string): SQL {
     select ${ledgerEntries.journalId} from ${ledgerEntries}
       join ${ledgerAccounts} on ${ledgerAccounts.id} = ${ledgerEntries.accountId}
      where ${ledgerAccounts.code} = 'cust:' || ${customerIdOf(viewerId)}::text
+  )`)
+}
+
+/**
+ * The condition "this bank line is not about the person asking", for a
+ * query on external_statement_lines: no reference on it names a
+ * transfer, an order or a fill of theirs. A line with no reference
+ * cannot be tied to anybody, and is kept.
+ */
+export function bankLineNotAboutViewer(viewerId: string): SQL {
+  const customerId = customerIdOf(viewerId)
+  return keepUnless(sql`(
+       coalesce(${externalStatementLines.providerReference} in (
+         select ${transfers.providerReference} from ${transfers}
+          where ${transfers.customerId} = ${customerId} and ${transfers.providerReference} is not null
+         union all
+         select ${orderFills.providerFillId} from ${orderFills}
+           join ${orders} on ${orders.id} = ${orderFills.orderId}
+          where ${orders.customerId} = ${customerId}
+       ), false)
+    or coalesce(${externalStatementLines.ourReference} in (
+         select ${transfers.id}::text from ${transfers} where ${transfers.customerId} = ${customerId}
+         union all
+         select ${orders.id}::text from ${orders} where ${orders.customerId} = ${customerId}
+       ), false)
   )`)
 }

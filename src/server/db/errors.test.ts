@@ -18,6 +18,8 @@ describe('isDatabaseUnavailable', () => {
     ['53300', 'too many connections'],
     ['57P01', 'admin shutdown'],
     ['57P03', 'cannot connect now'],
+    ['25P03', 'a transaction that did nothing for too long'],
+    ['25P04', 'a transaction that took too long'],
   ])('is true for SQLSTATE %s (%s)', (code) => {
     expect(isDatabaseUnavailable(withCode(code))).toBe(true)
   })
@@ -31,6 +33,12 @@ describe('isDatabaseUnavailable', () => {
     expect(
       isDatabaseUnavailable(new Error('Connection terminated unexpectedly'))
     ).toBe(true)
+  })
+
+  it('knows a connection that ended while nobody asked it anything', () => {
+    const gone =
+      'Client has encountered a connection error and is not queryable'
+    expect(isDatabaseUnavailable(new Error(gone))).toBe(true)
   })
 
   it('finds the cause under a wrapper', () => {
@@ -50,6 +58,7 @@ describe('isDatabaseUnavailable', () => {
     ['23514', 'a failed CHECK'],
     ['42P01', 'a missing table'],
     ['40001', 'a serialization failure'],
+    ['25P02', 'a statement after one that failed'],
   ])('is false for SQLSTATE %s (%s)', (code) => {
     expect(isDatabaseUnavailable(withCode(code))).toBe(false)
   })
@@ -76,8 +85,17 @@ describe('isIdempotencyKeyViolation', () => {
     ).toBe(true)
   })
 
+  it.each(['transfers_pkey', 'orders_pkey', 'conversions_pkey'])(
+    'finds one of %s, an id made from the key',
+    (constraint) => {
+      expect(isIdempotencyKeyViolation(violation(constraint))).toBe(true)
+    }
+  )
+
   it.each([
     ['another unique index', violation('transfers_reference_key')],
+    ['the primary key of any other table', violation('customers_pkey')],
+    ['a fill reported twice', violation('order_fills_pkey')],
     [
       'another error on that index',
       violation('transfers_idempotency_key', '23503'),

@@ -130,7 +130,7 @@ function NextStep({
     return (
       <Button asChild variant="outline" className="self-start">
         <Link href="/app">
-          Go to your overview
+          Go to your home page
           <ArrowRight aria-hidden />
         </Link>
       </Button>

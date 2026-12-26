@@ -11,10 +11,13 @@ const guide = readFileSync(
   'utf8'
 )
 
+// The table of the matrix only: a step-up scope further down can have
+// the name of a permission
 const rows = new Map(
   guide
+    .slice(guide.indexOf('| Permission '), guide.indexOf('| Scope '))
     .split('\n')
-    .filter((line) => /^\| `[a-z:]+` +\|/.test(line))
+    .filter((line) => /^\| `[a-z:-]+` +\|/.test(line))
     .map((line) => {
       const cells = line
         .split('|')

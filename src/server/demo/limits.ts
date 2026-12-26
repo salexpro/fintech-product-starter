@@ -4,10 +4,13 @@ import type { z } from 'zod'
 
 import { DEMO_JOURNEY_CODES } from '~domain/demo/journeys'
 import {
+  checkDemoApiKeyName,
   checkDemoConversion,
   checkDemoDeposit,
-  checkDemoDestinationLabel,
+  checkDemoDestination,
   checkDemoOrder,
+  checkDemoPasskeyName,
+  checkDemoWebhookUrl,
   checkDemoWithdrawal,
   DEMO_BUDGET_COPY,
   DEMO_DAILY_WRITE_BUDGET,
@@ -21,7 +24,12 @@ import { MoneyError, parseDecimal } from '~domain/money/decimal'
 import type { Executor } from '~server/db/client'
 import type { RouteContract, RouteProblem } from '~server/http/contract'
 import type { createConversionContract } from '~server/http/contracts/conversions'
+import type {
+  createApiKeyContract,
+  createWebhookEndpointContract,
+} from '~server/http/contracts/ops-integrations'
 import type { placeOrderContract } from '~server/http/contracts/orders'
+import type { renamePasskeyContract } from '~server/http/contracts/passkeys'
 import type {
   addDestinationContract,
   createDepositContract,
@@ -76,7 +84,17 @@ const BODY_CHECKS = {
   createConversion: (body: BodyOf<typeof createConversionContract>) =>
     checkDemoConversion(body.amount),
   addDestination: (body: BodyOf<typeof addDestinationContract>) =>
-    checkDemoDestinationLabel(body.label),
+    checkDemoDestination({
+      label: body.label,
+      recipientName:
+        body.details.recipient === 'other' ? body.details.recipientName : null,
+    }),
+  createApiKey: (body: BodyOf<typeof createApiKeyContract>) =>
+    checkDemoApiKeyName(body.name),
+  createWebhookEndpoint: (body: BodyOf<typeof createWebhookEndpointContract>) =>
+    checkDemoWebhookUrl(body.url),
+  renamePasskey: (body: BodyOf<typeof renamePasskeyContract>) =>
+    checkDemoPasskeyName(body.name),
 } as const
 
 export type DemoCheckedOperation = keyof typeof BODY_CHECKS
@@ -90,6 +108,9 @@ export const DEMO_CHECKED_OPERATIONS: Readonly<
   placeOrder: DEMO_LIMIT_CODES.order_too_large,
   createConversion: DEMO_LIMIT_CODES.conversion_too_large,
   addDestination: DEMO_LIMIT_CODES.label_not_offered,
+  createApiKey: DEMO_LIMIT_CODES.label_not_offered,
+  createWebhookEndpoint: DEMO_LIMIT_CODES.webhook_url_fixed,
+  renamePasskey: DEMO_LIMIT_CODES.label_not_offered,
 }
 
 const isChecked = (operationId: string): operationId is DemoCheckedOperation =>
@@ -127,6 +148,20 @@ export const DEMO_PERSON_GUARDED = [
   'saveOnboardingDraft',
   'submitOnboarding',
   'chooseSandboxOutcome',
+  'startPasskeyEnrolment',
+  'addPasskey',
+  'renamePasskey',
+  'removePasskey',
+  'renewBackupCodes',
+  'startOtherAuthenticator',
+  'confirmAuthenticator',
+  'saveBusinessDraft',
+  'submitBusiness',
+  // Asked by the gate of a customer (src/server/customers/ops-freeze.ts)
+  'freezeCustomer',
+  'unfreezeCustomer',
+  // The same (src/server/recovery/ops-second-factor.ts)
+  'removeSecondFactor',
 ] as const
 
 /**
@@ -140,20 +175,47 @@ export const DEMO_PERSON_GUARDED = [
 export const DEMO_JOURNEY_GATED = [
   'releaseHold',
   'rejectHold',
+  'approveTravelRule',
+  'rejectTravelRule',
+  'askTravelRuleAgain',
+  'approveApproval',
+  'declineApproval',
   'decideKycApplication',
+  'decideKybApplication',
+  'freezeCustomer',
+  'unfreezeCustomer',
+  'removeSecondFactor',
   'resolveTransfer',
   'cancelOrderAtBroker',
   'pollConversionAgain',
+  'resolveReconBreak',
   'requeueOutboxEvent',
+  'rotateApiKey',
+  'revokeApiKey',
+  'rotateWebhookSecret',
+  'setWebhookEndpointStatus',
+  'sendWebhookAgain',
 ] as const
 
 /** Whether a route changes something, as the write budget counts it. */
 export function countsAsDemoWrite(
-  contract: Pick<RouteContract, 'method' | 'auth'>
+  contract: Pick<RouteContract, 'method' | 'auth' | 'path' | 'readsOnly'>
 ): boolean {
   // A scheduler is not a visitor: the tick and the reset are never held back
-  return contract.method !== 'GET' && contract.auth !== 'cron'
+  return (
+    contract.method !== 'GET' &&
+    !contract.readsOnly &&
+    contract.auth !== 'cron' &&
+    !isClosedInDemo(contract)
+  )
 }
+
+/**
+ * The ways back in for somebody who is not signed in. In demo mode they are
+ * not there (src/server/recovery/route.ts), as the sign-in form is not.
+ */
+export const isClosedInDemo = ({ path }: Pick<RouteContract, 'path'>) =>
+  path.startsWith('/api/v1/recovery/')
 
 /**
  * Counts one write against the demo's budgets: the caller's address,
@@ -222,7 +284,7 @@ export async function spendDemoWriteBudget(
  * Each says that it happens in demo mode only.
  */
 export function demoProblemsOf(
-  contract: Pick<RouteContract, 'method' | 'auth' | 'operationId'>
+  contract: Pick<RouteContract, 'method' | 'auth' | 'operationId' | 'path'>
 ): RouteProblem[] {
   if (!countsAsDemoWrite(contract)) return []
   const problems: RouteProblem[] = [

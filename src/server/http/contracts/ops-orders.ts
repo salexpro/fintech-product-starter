@@ -37,8 +37,10 @@ import {
 import {
   actionGateSchemas,
   auditTrailSchema,
+  customerNameSchema,
   decimalAmountSchema,
   expectedVersionSchema,
+  ledgerAheadProblem,
   ledgerPostingSchema,
   pageLimit,
   staleRecordProblem,
@@ -59,7 +61,7 @@ const viewQuery = z.enum(OPS_LIST_VIEWS).optional()
 const stuckSchema = z.enum(['polling_ended', 'held_back']).nullable().meta({
   id: 'OpsStuckReason',
   description:
-    'Why the sweeper leaves the record for a person: `polling_ended` when it is no longer polled, `held_back` when an outbox event holds it back (an unfinished one past the end of an order, a dead one for a conversion). Null when it is not stuck.',
+    'Why the sweeper leaves the record for a person: `polling_ended` when it is no longer polled, `held_back` when a dead outbox event holds it back (for an order, only once it is past its end). Null when it is not stuck.',
 })
 
 const customerSchema = z
@@ -116,6 +118,7 @@ const { actions: orderOpsActionsSchema } = actionGateSchemas({
 const opsOrderSummaryShape = {
   id: z.uuid(),
   customerId: z.uuid(),
+  customerName: customerNameSchema,
   symbol: instrumentSymbolSchema,
   side: orderSideSchema,
   type: orderTypeSchema,
@@ -222,6 +225,10 @@ export const listOpsOrdersContract = defineContract({
       orderId: z.uuid().optional().meta({
         description: 'Only the order with this id.',
       }),
+      search: z.uuid().optional().meta({
+        description:
+          'The order with this id, or the orders of the customer with it.',
+      }),
       cursor: cursorQuery,
       limit: pageLimit({ max: 100 }).meta({
         description: 'Orders per page, 25 by default.',
@@ -290,6 +297,7 @@ export const cancelOrderAtBrokerContract = defineContract({
   problems: [
     orderNotFound,
     staleRecordProblem,
+    ledgerAheadProblem,
     {
       status: 409,
       code: ORDER_ERROR_CODES.not_open,
@@ -343,6 +351,7 @@ const conversionStateSchema = z.enum(CONVERSION_STATES)
 const opsConversionSummaryShape = {
   id: z.uuid(),
   customerId: z.uuid(),
+  customerName: customerNameSchema,
   direction: conversionDirectionSchema,
   usdAmount: decimalAmountSchema.meta({ description: 'In dollars.' }),
   acusdAmount: decimalAmountSchema.meta({
@@ -441,6 +450,10 @@ export const listOpsConversionsContract = defineContract({
       }),
       conversionId: z.uuid().optional().meta({
         description: 'Only the conversion with this id.',
+      }),
+      search: z.uuid().optional().meta({
+        description:
+          'The conversion with this id, or the conversions of the customer with it.',
       }),
       cursor: cursorQuery,
       limit: pageLimit({ max: 100 }).meta({

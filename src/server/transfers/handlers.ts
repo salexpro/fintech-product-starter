@@ -1,17 +1,15 @@
 import 'server-only'
 
-import { eq } from 'drizzle-orm'
-
 import {
   screeningEventPayload,
   screeningEventType,
 } from '~domain/compliance/screening'
-import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
 import {
-  statusDueAttempt,
-  TRANSFER_EVENTS,
-  transferClearedEvent,
-} from '~domain/transfers/events'
+  DEFAULT_MAX_ATTEMPTS,
+  NotYetError,
+  ranBefore,
+} from '~domain/outbox/events'
+import { statusDueAttempt, TRANSFER_EVENTS } from '~domain/transfers/events'
 import { providerMayHaveOf } from '~domain/transfers/ops-gate'
 import { reasonFromProvider, TRANSFER_REASONS } from '~domain/transfers/reasons'
 import {
@@ -20,22 +18,31 @@ import {
 } from '~domain/transfers/schedule'
 import { isWatchedState, type TransferState } from '~domain/transfers/states'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
-import { rolesOf } from '~server/authz/roles'
 import { screen } from '~server/compliance/screening'
+import { whyItStops } from '~server/customers/standing'
+import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
-import { customers } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
-import { post } from '~server/ledger/post'
-import { append } from '~server/outbox/append'
+import { isInTigerBeetle } from '~server/ledger/choice'
+import { LedgerAheadError } from '~server/ledger/errors'
 import type {
   HandlerOptions,
   HandlerRegistry,
   OutboxEvent,
   OutboxHandler,
 } from '~server/outbox/handlers'
-import { classifyProviderError } from '~server/providers/errors'
+import {
+  classifyProviderError,
+  PROVIDER_ERROR_CODES,
+} from '~server/providers/errors'
 import { providerKey } from '~server/providers/key'
+import { recoveryHoldOf } from '~server/recovery/hold'
 import { timelineOf } from '~server/transitions/record'
+import { onTravelRuleDue } from '~server/travel-rule/handler'
+import {
+  isTravelRuleSatisfied,
+  otherRecipientOf,
+} from '~server/travel-rule/store'
 
 import {
   answerWasReadable,
@@ -43,15 +50,16 @@ import {
   keepAskingUnreadable,
   failTransfer,
   initiatedJournal,
+  isUndone,
   lockTransfer,
   moveTransfer,
-  type MoveInput,
   parkTransfer,
   returnTransfer,
   secondsAfter,
   settleTransfer,
   type Transfer,
 } from './moves'
+import { clearScreened, stopIfAddressRemoved, whyNotPaidOut } from './clear'
 import { isDestinationRemoved } from './destinations'
 import { providerOf } from './provider'
 
@@ -181,19 +189,22 @@ async function anEarlierParkSaysProviderMayHave(
 
 /**
  * Whether the provider may already have this transfer from an earlier
- * hand-over: true when this is a retry, when the event was requeued
- * after it died (its tries before then may have reached the provider,
- * and a requeue starts the count again), or when a person resumed the
- * transfer after a park that came after a try. A deposit is parked at
+ * hand-over: true when its event ran before (ranBefore), which is a retry,
+ * or a requeue after it died (its tries before then may have reached the
+ * provider, and a requeue starts the count again), or when a person resumed
+ * the transfer after a park that came after a try. A deposit is parked at
  * its hand-over only after one. A payout can be parked before any try,
  * when its customer was not payable, and its parks say which it was.
+ *
+ * The page of a customer asks it too, of a transfer that waits for its
+ * hand-over, to say what a freeze can still stop.
  */
-async function mayBeAtProvider(
+export async function mayBeAtProvider(
   tx: Tx,
   transfer: Transfer,
-  event: OutboxEvent
+  hasRunBefore: boolean
 ): Promise<boolean> {
-  if (event.attempt > 1 || event.requeues > 0) return true
+  if (hasRunBefore) return true
   if (transfer.resumes === 0) return false
   return (
     transfer.kind === 'deposit' ||
@@ -251,7 +262,7 @@ async function submitToProvider(
     if (failure.retryable) {
       return retryOrPark(tx, transfer, event, run, error)
     }
-    if (await mayBeAtProvider(tx, transfer, event)) {
+    if (await mayBeAtProvider(tx, transfer, ranBefore(event))) {
       await parkTransfer(tx, transfer, {
         now,
         reason: TRANSFER_REASONS.refused_on_retry,
@@ -273,23 +284,25 @@ async function submitToProvider(
     return
   }
 
-  const submitted = await moveTransfer(tx, transfer, {
+  await moveTransfer(tx, transfer, {
     to: 'submitted',
+    // The provider has the deposit: it shows as pending from here on
+    journals: transfer.kind === 'deposit' ? [initiatedJournal(transfer)] : [],
     changes: {
       providerReference: reference,
       nextAttemptAt: secondsAfter(now, statusCheckDelaySeconds(0)),
     },
   })
-  // The provider has the deposit: it shows as pending from here on
-  if (submitted.kind === 'deposit') {
-    await post(tx, initiatedJournal(submitted))
-  }
 }
 
 /**
- * Asks whether a new withdrawal may go out. Clear moves it on to the
- * payout. A hold stops it here, and it waits for the event that says a
+ * Asks whether a new withdrawal may go out. Clear moves it on
+ * (clearScreened): a bank payout to the bank, a send to its Travel Rule
+ * record. A hold stops it here, and it waits for the event that says a
  * person has decided.
+ *
+ * When the customer named another person as the recipient of a send,
+ * screening is given that name too. It is not stored with the check.
  */
 async function screenWithdrawal(
   tx: Tx,
@@ -309,6 +322,7 @@ async function screenWithdrawal(
       asset: transfer.asset as 'USD' | 'ACUSD',
       amount: transfer.amount,
       counterparty: (await providerOf(tx, transfer)).counterparty,
+      recipientName: await otherRecipientOf(tx, transfer),
     },
     { actor: { type: 'system' }, requestId }
   )
@@ -325,87 +339,38 @@ async function screenWithdrawal(
     })
     return
   }
-  await clearForPayout(tx, transfer, { requestId })
+  await clearScreened(tx, transfer, { requestId })
 }
 
 /**
- * Why a customer is not paid right now, or null when they may be: the
- * customer is not active, or the user no longer holds the customer
- * role. The ops console asks it too, to say before a person resumes a
- * payout whether it would be parked again.
- */
-export async function whyNotPayable(
-  tx: Tx,
-  customerId: string
-): Promise<string | null> {
-  const [customer] = await tx
-    .select({ status: customers.status, userId: customers.userId })
-    .from(customers)
-    .where(eq(customers.id, customerId))
-  if (!customer) return 'no customer record'
-  if (customer.status !== 'active') return `customer is ${customer.status}`
-  const roles = await rolesOf(tx, customer.userId)
-  return roles.includes('customer') ? null : 'user has no customer role'
-}
-
-/**
- * The move of a withdrawal to `submitting`, with the payout event that
- * follows it. Screening clearing it and a person releasing its hold
- * both come here.
+ * `transfer.created`: a deposit goes to the provider, a withdrawal to
+ * screening.
  *
- * A send to an address the customer has removed since is stopped here
- * instead: it fails with DESTINATION_REMOVED and its lock is undone.
- * Removing the address is the customer's one lever after spotting an
- * address they did not add. This is the last point before the payout
- * event, so it is the last point at which nothing has been handed to
- * the custodian. The payout handler does not ask again, because by
- * then the custodian may already have taken the send.
+ * The bank is not asked for a deposit of an account that was frozen: that
+ * would take money from the customer's bank for somebody who is in the
+ * account. One that an earlier try may have handed over goes on. The bank
+ * answers as it did then, and the money stays in the account.
  */
-async function clearForPayout(
-  tx: Tx,
-  transfer: Transfer,
-  move: Pick<MoveInput, 'reason' | 'detail' | 'requestId'>
-): Promise<void> {
-  if (
-    transfer.destinationId !== null &&
-    (await isDestinationRemoved(tx, transfer.destinationId))
-  ) {
-    await failTransfer(tx, transfer, {
-      to: 'failed',
-      reason: TRANSFER_REASONS.destination_removed,
-      detail: { ...move.detail, destinationId: transfer.destinationId },
-      now: clock(),
-    })
-    return
-  }
-  const blocked = await whyNotPayable(tx, transfer.customerId)
-  if (blocked !== null) {
-    // Clearing screening or releasing a hold decides about the
-    // transfer and not about the customer. A customer who is no longer
-    // active, or who lost the customer role, is not paid: nothing is
-    // sent, the money stays locked and a person decides. It is parked
-    // at `submitting`. A person who resumes it sends the payout, once
-    // the customer may be paid again (onTransferCleared asks again).
-    const moved = await moveTransfer(tx, transfer, {
-      ...move,
-      to: 'submitting',
-    })
-    await parkTransfer(tx, moved, {
-      now: clock(),
-      reason: TRANSFER_REASONS.customer_not_payable,
-      detail: { ...move.detail, because: blocked },
-    })
-    return
-  }
-  await moveTransfer(tx, transfer, { ...move, to: 'submitting' })
-  await append(tx, transferClearedEvent(transfer.id))
-}
-
-/** `transfer.created`: a deposit goes to the provider, a withdrawal to screening. */
 export const onTransferCreated: TransferHandler = async (tx, event, run) => {
   const transfer = await lockedTransferOf(tx, event)
   if (transfer.state !== 'created') return
   if (transfer.kind === 'deposit') {
+    // A deposit that was only refused has posted nothing, so there is nothing
+    // to give back twice, and the bank may take it now
+    if (ranBefore(event) && (await isUndone(tx, transfer))) {
+      return endAsLostRunDid(tx, transfer)
+    }
+    if (
+      (await whyItStops(tx, transfer)) !== null &&
+      !(await mayBeAtProvider(tx, transfer, ranBefore(event)))
+    ) {
+      await failTransfer(tx, transfer, {
+        to: 'failed',
+        reason: TRANSFER_REASONS.account_frozen,
+        now: clock(),
+      })
+      return
+    }
     await submitToProvider(tx, transfer, event, run)
   } else {
     await screenWithdrawal(tx, transfer, event)
@@ -416,9 +381,11 @@ export const onTransferCreated: TransferHandler = async (tx, event, run) => {
  * `transfer.cleared`: the payout of a withdrawal goes to the provider.
  *
  * The customer may have stopped being payable since the withdrawal was
- * cleared: a person resumed a payout parked as CUSTOMER_NOT_PAYABLE, or
- * a payout parked for another reason, without looking at the customer.
- * So it is asked again here, and a customer who is not payable is not
+ * cleared: somebody froze the account, or a person resumed a payout
+ * without looking at the customer. So it is asked again here, and held
+ * until the provider has answered (whyNotPaidOut): a freeze that comes
+ * now waits for the call, or the call is not made. A customer who is not
+ * payable is not
  * paid: the payout is parked again and nothing goes to the provider. It
  * is never failed. This may be a retry, and the provider may have taken
  * the payout on an earlier try, so only a person can end it. The park
@@ -427,21 +394,85 @@ export const onTransferCreated: TransferHandler = async (tx, event, run) => {
  * payable) is still one the provider never had. A person who sees it
  * true asks the provider under the payout's key before choosing
  * between settling and failing.
+ *
+ * A send goes out only with a satisfied Travel Rule record, whichever
+ * way it came here: this is the one place that hands a payout over, so
+ * a transfer resumed from a park cannot go around `exchanging`. One
+ * without such a record is parked the same way.
+ *
+ * The customer may also have removed the address since, while the send
+ * was parked. A send the custodian cannot have is then stopped and its
+ * money given back. One it may have is parked, as above. A bank payout
+ * goes to an account that cannot be removed.
+ *
+ * For a day after somebody got back into the account the payout waits. It
+ * goes out by itself then: whoever recovered may well be who asked for it,
+ * and who did not has been told by mail (src/server/recovery).
+ *
+ * A run that was lost may have given the money back, because the provider
+ * refused. Then this one ends the transfer too, and asks the provider for
+ * nothing (leftByLostRun).
  */
 export const onTransferCleared: TransferHandler = async (tx, event, run) => {
   const transfer = await lockedTransferOf(tx, event)
   if (transfer.kind !== 'withdrawal' || transfer.state !== 'submitting') return
-  const blocked = await whyNotPayable(tx, transfer.customerId)
+  // Asked first, since neither the customer nor the address may change from
+  // here until the provider has answered. What it says counts further down
+  const blocked = await whyNotPaidOut(tx, transfer)
+  const undone = ranBefore(event) && (await isUndone(tx, transfer))
+  if (
+    transfer.destinationId !== null &&
+    (await isDestinationRemoved(tx, transfer.destinationId))
+  ) {
+    if (!undone && (await mayBeAtProvider(tx, transfer, ranBefore(event)))) {
+      await parkTransfer(tx, transfer, {
+        now: clock(),
+        reason: TRANSFER_REASONS.destination_removed,
+        detail: { providerMayHave: true },
+      })
+    } else {
+      await stopIfAddressRemoved(tx, transfer)
+    }
+    return
+  }
+  if (undone) {
+    await failTransfer(tx, transfer, {
+      to: 'failed',
+      reason: PROVIDER_ERROR_CODES.rejected,
+      now: clock(),
+    })
+    return
+  }
+  if (
+    transfer.rail === 'chain' &&
+    !(await isTravelRuleSatisfied(tx, transfer.id))
+  ) {
+    await parkTransfer(tx, transfer, {
+      now: clock(),
+      reason: TRANSFER_REASONS.travel_rule_not_satisfied,
+      detail: {
+        providerMayHave: await mayBeAtProvider(tx, transfer, ranBefore(event)),
+      },
+    })
+    return
+  }
   if (blocked !== null) {
     await parkTransfer(tx, transfer, {
       now: clock(),
       reason: TRANSFER_REASONS.customer_not_payable,
       detail: {
         because: blocked,
-        providerMayHave: await mayBeAtProvider(tx, transfer, event),
+        providerMayHave: await mayBeAtProvider(tx, transfer, ranBefore(event)),
       },
     })
     return
+  }
+  // After a recovery nothing leaves for a day, and what was on its way waits
+  // for it to end. The customer is held (whyNotPaidOut), so nobody gets back
+  // into the account between this answer and the call
+  const holdUntil = await recoveryHoldOf(tx, transfer.customerId, clock())
+  if (holdUntil !== null) {
+    throw new NotYetError(holdUntil, 'Nothing leaves so soon after a recovery')
   }
   await submitToProvider(tx, transfer, event, run)
 }
@@ -475,14 +506,14 @@ async function heldTransferOf(
   return { transfer, holdId }
 }
 
-/** A person let a held withdrawal go ahead: on to the payout. */
+/** A person let a held withdrawal go ahead: on, as if screening cleared it. */
 export async function onScreeningReleased(
   tx: Tx,
   event: OutboxEvent
 ): Promise<void> {
   const held = await heldTransferOf(tx, event)
   if (!held) return
-  await clearForPayout(tx, held.transfer, {
+  await clearScreened(tx, held.transfer, {
     reason: TRANSFER_REASONS.screening_released,
     detail: { holdId: held.holdId },
   })
@@ -661,7 +692,77 @@ export const transferHandlers: Readonly<Record<string, TransferHandler>> = {
   [TRANSFER_EVENTS.created]: onTransferCreated,
   [TRANSFER_EVENTS.cleared]: onTransferCleared,
   [TRANSFER_EVENTS.status_due]: onStatusDue,
+  [TRANSFER_EVENTS.travel_rule_due]: onTravelRuleDue,
   ...screeningHandlers,
+}
+
+/**
+ * Ends a transfer that the ledger shows as undone, by a run that was lost. A
+ * settled one can only have been sent back.
+ *
+ * The provider may say something else by now, and then its money is not where
+ * the transfer says. So a high severity audit row tells staff, with what this
+ * run would have posted.
+ */
+async function endAsLostRunDid(
+  tx: Tx,
+  transfer: Transfer,
+  wanted: readonly string[] = []
+): Promise<void> {
+  const now = clock()
+  const { state } =
+    transfer.state === 'settled'
+      ? await returnTransfer(tx, transfer, {
+          reason: TRANSFER_REASONS.returned_by_bank,
+          now,
+        })
+      : await failTransfer(tx, transfer, {
+          to: 'failed',
+          reason: TRANSFER_REASONS.ended_by_lost_run,
+          now,
+        })
+  await writeAudit(tx, {
+    actor: { type: 'system' },
+    action: 'transfers.transfer.ended_by_lost_run',
+    entity: { type: 'transfer', id: transfer.id },
+    severity: 'high',
+    trigger: 'system',
+    before: { state: transfer.state },
+    after: { state, wanted },
+  })
+}
+
+/**
+ * Runs a step again, after a run that may have been lost with the ledger in
+ * TigerBeetle. That run may have ended the transfer and given the money back.
+ *
+ * Mostly this one hears the same and ends it too, with the reason. But the
+ * bank may no longer know the transfer, or say something else, and screening
+ * may hold it now. No other decision can land then, and only background work
+ * could make the first one again. So when this run leaves the transfer where
+ * it was, and the money is back, it ends here.
+ */
+async function runAgain(
+  tx: Tx,
+  event: OutboxEvent,
+  step: (tx: Tx) => Promise<void>
+): Promise<void> {
+  const { state } = await lockedTransferOf(tx, event)
+  let refused: LedgerAheadError | undefined
+  try {
+    // In a savepoint, so that nothing stays of a decision the ledger refused
+    await tx.transaction(step)
+  } catch (error) {
+    if (!(error instanceof LedgerAheadError)) throw error
+    refused = error
+  }
+  const transfer = await lockedTransferOf(tx, event)
+  // Only a person takes a transfer out of `parked`
+  const isLeft = transfer.state === state && state !== 'parked'
+  if (isLeft && (await isUndone(tx, transfer))) {
+    return endAsLostRunDid(tx, transfer, refused?.wanted)
+  }
+  if (refused) throw refused
 }
 
 /**
@@ -678,11 +779,15 @@ export function registerTransferHandlers(
   for (const [type, handle] of Object.entries(transferHandlers)) {
     registry.register(
       type,
-      (tx, event) =>
-        handle(tx, event, {
+      (tx, event) => {
+        const run = {
           maxAttempts:
             registry.optionsOf(type).maxAttempts ?? DEFAULT_MAX_ATTEMPTS,
-        }),
+        }
+        return isInTigerBeetle() && ranBefore(event)
+          ? runAgain(tx, event, (step) => handle(step, event, run))
+          : handle(tx, event, run)
+      },
       options
     )
   }

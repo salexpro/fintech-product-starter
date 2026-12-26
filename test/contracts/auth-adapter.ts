@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
+import { requestDigest } from '~domain/step-up/digest'
 import { isEvidenceFresh, isStepUpMethod } from '~domain/step-up/policy'
 import {
   AuthNotConfiguredError,
   CREDENTIAL_KINDS,
   type AuthAdapter,
   type StepUpProof,
+  type StepUpTarget,
+  type StepUpVerifyContext,
+  type UserSearch,
 } from '~server/auth/adapter'
 import type { AuthProvider } from '~server/auth/provider'
 import type { Executor } from '~server/db/client'
@@ -43,6 +47,28 @@ export interface AuthAdapterHarness {
     userId?: string
   }): Promise<SignedInUser>
 }
+
+/** A withdrawal that somebody approves. */
+const target: StepUpTarget = {
+  scope: 'withdrawal:create',
+  requestDigest: requestDigest({
+    operationId: 'createWithdrawal',
+    body: { amount: '5.00', fundingSourceId: 'bank_1' },
+  }),
+}
+
+/** What a step-up route tells the adapter about a request. */
+const contextOf = (
+  { headers }: { headers: Headers },
+  now: Date,
+  db: Executor
+): StepUpVerifyContext => ({
+  db,
+  headers,
+  now,
+  url: 'http://localhost:3000/api/v1/step-up/verify',
+  ...target,
+})
 
 export function describeAuthAdapter(
   name: string,
@@ -128,7 +154,7 @@ export function describeAuthAdapter(
 
     describe('stepUp.verify', () => {
       it('accepts a valid proof and says how and when', async () => {
-        const { adapter, signIn } = await harness()
+        const { adapter, db, signIn } = await harness()
         const user = await signIn({ secondFactor: true })
         const session = await adapter.getSession(user.headers)
         const now = new Date()
@@ -136,7 +162,7 @@ export function describeAuthAdapter(
         const result = await adapter.stepUp.verify(
           session!,
           await user.validProof(now),
-          { headers: user.headers, now }
+          contextOf(user, now, db)
         )
 
         expect(result.ok).toBe(true)
@@ -154,35 +180,37 @@ export function describeAuthAdapter(
       })
 
       it('refuses a wrong proof', async () => {
-        const { adapter, signIn } = await harness()
+        const { adapter, db, signIn } = await harness()
         const user = await signIn({ secondFactor: true })
         const session = await adapter.getSession(user.headers)
         expect(
-          await adapter.stepUp.verify(session!, user.wrongProof, {
-            headers: user.headers,
-            now: new Date(),
-          })
+          await adapter.stepUp.verify(
+            session!,
+            user.wrongProof,
+            contextOf(user, new Date(), db)
+          )
         ).toEqual({ ok: false, reason: 'invalid_proof' })
       })
 
       it('refuses a user who has no second factor', async () => {
-        const { adapter, signIn } = await harness()
+        const { adapter, db, signIn } = await harness()
         const user = await signIn({ secondFactor: false })
         const session = await adapter.getSession(user.headers)
-        const result = await adapter.stepUp.verify(session!, user.wrongProof, {
-          headers: user.headers,
-          now: new Date(),
-        })
+        const result = await adapter.stepUp.verify(
+          session!,
+          user.wrongProof,
+          contextOf(user, new Date(), db)
+        )
         expect(result.ok).toBe(false)
       })
 
       it('names the same proof the same way twice, so a replay can be refused', async () => {
-        const { adapter, signIn } = await harness()
+        const { adapter, db, signIn } = await harness()
         const user = await signIn({ secondFactor: true })
         const session = await adapter.getSession(user.headers)
         const now = new Date()
         const proof = await user.validProof(now)
-        const context = { headers: user.headers, now }
+        const context = contextOf(user, now, db)
 
         const first = await adapter.stepUp.verify(session!, proof, context)
         const second = await adapter.stepUp.verify(session!, proof, context)
@@ -194,22 +222,62 @@ export function describeAuthAdapter(
       })
 
       it('leaves the session as it was', async () => {
-        const { adapter, signIn } = await harness()
+        const { adapter, db, signIn } = await harness()
         const user = await signIn({ secondFactor: true })
         const before = await adapter.getSession(user.headers)
         const now = new Date()
 
-        await adapter.stepUp.verify(before!, await user.validProof(now), {
-          headers: user.headers,
-          now,
-        })
-        await adapter.stepUp.verify(before!, user.wrongProof, {
-          headers: user.headers,
-          now,
-        })
+        await adapter.stepUp.verify(
+          before!,
+          await user.validProof(now),
+          contextOf(user, now, db)
+        )
+        await adapter.stepUp.verify(
+          before!,
+          user.wrongProof,
+          contextOf(user, now, db)
+        )
 
         const after = await adapter.getSession(user.headers)
         expect(after?.id).toBe(before!.id)
+      })
+    })
+
+    describe('passkeys', () => {
+      it('are null, or start with none and refuse a passkey nobody added', async () => {
+        const { adapter, db, signIn } = await harness()
+        if (!adapter.passkeys) return
+        const user = await signIn({ secondFactor: true })
+        const session = await adapter.getSession(user.headers)
+        const now = new Date()
+
+        expect(await adapter.passkeys.list(db, user.userId)).toEqual([])
+        expect(
+          await adapter.passkeys.startStepUp(db, session!, target, now)
+        ).toBeNull()
+        expect(
+          await adapter.passkeys.remove(db, user.userId, crypto.randomUUID())
+        ).toBeNull()
+        expect(
+          await adapter.stepUp.verify(
+            session!,
+            {
+              method: 'passkey',
+              challengeId: crypto.randomUUID(),
+              response: {
+                id: 'AAAA',
+                rawId: 'AAAA',
+                type: 'public-key',
+                response: {
+                  clientDataJSON: 'AAAA',
+                  authenticatorData: 'AAAA',
+                  signature: 'AAAA',
+                },
+              },
+            },
+            contextOf(user, now, db)
+          )
+        ).toEqual({ ok: false, reason: 'invalid_proof' })
       })
     })
 
@@ -238,6 +306,57 @@ export function describeAuthAdapter(
         const only = await signIn({ secondFactor: false })
         const session = await adapter.getSession(only.headers)
         expect(await adapter.sessions.revokeOthers(db, session!)).toBe(0)
+      })
+    })
+
+    describe('sessions.revokeAll', () => {
+      it('ends every session of one user, and of nobody else', async () => {
+        const { adapter, db, signIn } = await harness()
+        const first = await signIn({ secondFactor: false })
+        const { userId } = first
+        const second = await signIn({ secondFactor: false, userId })
+        const stranger = await signIn({ secondFactor: false })
+
+        expect(await adapter.sessions.revokeAll(db, userId)).toBe(2)
+
+        expect(await adapter.getSession(first.headers)).toBeNull()
+        expect(await adapter.getSession(second.headers)).toBeNull()
+        expect(await adapter.getSession(stranger.headers)).not.toBeNull()
+        expect(await adapter.sessions.revokeAll(db, userId)).toBe(0)
+      })
+    })
+
+    describe('users.search', () => {
+      const someone = async () => {
+        const { adapter, db, signIn } = await harness()
+        const { userId } = await signIn({ secondFactor: false })
+        const { email, name } = (await adapter.users.find(db, userId))!
+        const search = async (query: UserSearch, limit = 200) =>
+          (await adapter.users.search(db, query, limit)).map(({ id }) => id)
+        return { userId, email, name, search }
+      }
+
+      it('finds a whole address in any case, and no part of one', async () => {
+        const { userId, email, search } = await someone()
+        expect(await search({ email })).toEqual([userId])
+        expect(await search({ email: email.toUpperCase() })).toEqual([userId])
+        expect(await search({ email: email.slice(1) })).toEqual([])
+        expect(await search({ email: email.slice(0, -1) })).toEqual([])
+      })
+
+      it('finds a name by the start of its parts, in any case and order', async () => {
+        const { userId, name, search } = await someone()
+        const nameWords = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+        const starts = nameWords.map((word) => word.slice(0, 3).toUpperCase())
+        expect(await search({ nameWords })).toContain(userId)
+        expect(await search({ nameWords: starts.reverse() })).toContain(userId)
+        expect(
+          await search({ nameWords: [...starts, 'nobody'] })
+        ).not.toContain(userId)
+        // The start of a part, and not the middle of one
+        const [first] = nameWords
+        expect(await search({ nameWords: [first.slice(1)] })).toEqual([])
+        expect(await search({ nameWords: [first] }, 1)).toHaveLength(1)
       })
     })
 
@@ -312,10 +431,14 @@ export function describeUnwiredAuthAdapter(
       },
     }
     const db = {} as Executor
-    const context = { headers: new Headers(), now: new Date() }
+    const context = contextOf({ headers: new Headers() }, new Date(), db)
 
     it('names its provider', () => {
       expect(adapter.provider).toBe(provider)
+    })
+
+    it('says that passkeys are kept on the other side', () => {
+      expect(adapter.passkeys).toBeNull()
     })
 
     it.each<[string, () => unknown]>([
@@ -330,9 +453,14 @@ export function describeUnwiredAuthAdapter(
         'sessions.revokeOthers',
         () => adapter.sessions.revokeOthers(db, session),
       ],
+      ['sessions.revokeAll', () => adapter.sessions.revokeAll(db, 'user')],
       ['users.find', () => adapter.users.find(db, 'user')],
       ['users.findMany', () => adapter.users.findMany(db, ['user'])],
       ['users.list', () => adapter.users.list(db)],
+      [
+        'users.search',
+        () => adapter.users.search(db, { email: 'a@example.org' }, 1),
+      ],
     ])('%s throws AuthNotConfiguredError', async (operation, call) => {
       const error = await Promise.resolve()
         .then(call)

@@ -4,93 +4,118 @@ A Next.js starter for a money product: a double-entry ledger, idempotent
 writes, compliance holds, step-up checks and an ops console, on
 simulated providers until you plug in real ones.
 
-## Try the demo
+[![Three screens of the demo. The customer sees a withdrawal in review, a reviewer releases it, and the record shows its ledger postings.](docs/images/held-withdrawal.jpg)](https://fintech-starter.salex.pro)
 
-**[fintech-starter.salex.pro/demo](https://fintech-starter.salex.pro/demo)**:
-pick a person and you are in the app as them, with one click. Money and
-market data are simulated, and the demo starts fresh every night,
-between 04:00 and 06:00 UTC. The people are entered from that page
-only: the demo has no password sign-in.
+**[Try the demo](https://fintech-starter.salex.pro/demo).** One click, and
+you are in it as a customer or as staff. Money and market data are
+simulated, and it starts fresh every night. The story in the picture is
+also a
+[short film](https://fintech-starter.salex.pro/film/held-withdrawal.mp4).
 
-| Person      | Role                   | What you find                                                                          |
-| ----------- | ---------------------- | -------------------------------------------------------------------------------------- |
-| Jordan Lee  | Customer, verified     | Dollars, ACUSD and shares to spend, with a history of deposits, orders and withdrawals |
-| Sam Patel   | Customer, not verified | What a customer sees before onboarding, with no verified identity and no authenticator |
-| Riley Chen  | Ops reviewer           | An identity application and a held withdrawal, each waiting for a decision             |
-| Morgan Diaz | Ops admin              | The whole console: parked transfers, stuck work, a dead outbox event and user roles    |
-| Avery Kim   | Auditor                | Every queue, the ledger and the audit log, to read and never to change                 |
+Built by [Alex](https://salex.pro), a full-stack product engineer. The
+demo's landing page says
+[how to work together](https://fintech-starter.salex.pro/#author).
 
-You can also start as a new customer of your own, go through
-onboarding and set up an authenticator app. When something asks a demo
-person for a code, the dialog offers the one their authenticator shows
-now. A real product asks your own authenticator app.
+## Got ten minutes? Check these five files
+
+In this order they show how the rest is made.
+
+1. [`0002_ledger_guards.sql`](src/server/db/migrations/0002_ledger_guards.sql):
+   what Postgres itself refuses, whatever the code above it does.
+2. [`transfers/create.ts`](src/server/transfers/create.ts): a transfer, the
+   money set aside for it, its audit row and the event that starts the
+   rest, all in one transaction. No provider is called in it.
+3. [`outbox/drain.ts`](src/server/outbox/drain.ts): how many workers share
+   that work without doing any of it twice, and what happens when one of
+   them dies halfway.
+4. [`alerts/quiet.ts`](src/domain/alerts/quiet.ts): how the app notices that
+   payments have stopped, when nothing has failed.
+5. [`ledger-store.ts`](test/contracts/ledger-store.ts): one list of tests
+   that both ledgers have to pass, Postgres and TigerBeetle. Replays,
+   races, and a random run against a model.
+
+Then [the patterns](docs/patterns.md): all of them in one table, each with
+why it matters, its code and its page.
+
+## What is in it
+
+- **For customers:** sign-up with identity checks, for a person or a
+  business. Bank deposits and withdrawals, a stablecoin to convert and to
+  send, and share orders. Passkeys, to sign in and for each payment, and a
+  way back in after a lost phone.
+- **For staff:** queues for what a person has to decide, a second person's
+  approval for large actions, a page per customer with a way to freeze the
+  account, the bank's statements against the ledger, alerts, roles and an
+  audit log.
+- **For other systems:** signed webhooks, scoped API keys, a partner API
+  that reads, and an OpenAPI document with a typed client.
+- **For whoever builds on it:** a UI kit with its
+  [Storybook](https://ui.fintech-starter.salex.pro), a page of docs per
+  flow, runbooks, and a record of each decision.
 
 ## What it solves
 
-- **A double submit.** A retry or a second click runs the work once:
-  every money write carries an idempotency key, the record keeps it
-  under a unique index, and the ledger posts each journal once.
-  [ADR 0005](docs/adr/0005-four-layer-idempotency.md)
-- **A balance that goes negative.** Balances move only through balanced
-  journals, and Postgres itself refuses a customer balance below zero
-  or a change to a posted entry, even from a query typed by hand.
-  [The ledger](docs/ledger.md#invariants)
-- **A compliance hold.** Screening checks every withdrawal. A flagged
-  one waits for a person in the ops console with its money locked, and
-  the customer is told only that it is in review.
-  [Screening holds](docs/flows/screening-holds.md)
-- **A sensitive action without a fresh check.** Withdrawals, new
-  addresses, role changes and the riskier ops actions ask for a fresh
-  code. The grant is kept on the server for one session and one scope,
-  and a withdrawal's is spent with the write. [Step-up](docs/step-up.md)
-- **An API that drifts from its contract.** Each route is built from one
-  zod contract. The OpenAPI document and the typed client are generated
-  from the contracts, and CI fails when they fall behind.
-  [ADR 0010](docs/adr/0010-openapi-from-zod-contracts.md)
-- **Being tied to one vendor.** Identity checks, screening, the bank,
-  custody, the issuer, the broker and market data sit behind ports,
-  with a deterministic mock as the default, and sign-in sits behind an
-  adapter. [Providers](docs/providers/README.md),
-  [ADR 0008](docs/adr/0008-auth-behind-an-adapter.md)
-- **Staff acting on their own records.** A member of staff who is also a
-  customer does not see their own records in the console: lists leave
-  them out, and a page or an action about one answers 404.
-  [The ops console](docs/ops.md#what-every-screen-shares)
-- **A stuck background job.** Follow-up work is an outbox row saved with
-  the change that causes it, retried, then marked dead for a person. The
-  console shows what is stuck and has an emergency stop, and a runbook
-  says what to do. [Runbook](docs/runbooks/stuck-background-work.md)
+- **A double submit** moves the money once: a key on every money write, a
+  unique index behind it, and a ledger that posts each journal once.
+  [How](docs/adr/0005-four-layer-idempotency.md)
+- **A balance below zero** is refused by Postgres itself, even from a
+  query typed by hand. [How](docs/ledger.md#invariants)
+- **A withdrawal that looks wrong** waits for a person with its money
+  locked, and the customer is told only that it is in review.
+  [How](docs/flows/screening-holds.md)
+- **A send with nobody named** waits until the provider on the other side
+  has taken the names of both. This is part of the Travel Rule, not all of
+  it. [How](docs/flows/travel-rule.md)
+- **A stolen session** cannot take money out. Each withdrawal asks for a
+  fresh code or a passkey, and a code sends that amount to that payee and
+  nothing else. [How](docs/step-up.md)
+- **An account that is emptied in small parts.** What leaves is limited over
+  24 hours and over 30 days, and a deposit cannot leave while the bank can
+  still take it back. Twenty requests at once do not slip past.
+  [How](docs/limits.md)
+- **An account that is taken over** is frozen by one person with one press.
+  Nothing leaves after that, whatever was on its way, and it takes two people
+  to let it go on. [How](docs/flows/account-freeze.md)
+- **A thief who comes in as the owner who forgot.** A backup code or a link
+  to a new password opens the account and not the money: for 24 hours nothing
+  leaves, and the owner gets a mail. Asking for a link does not tell who has an
+  account. [How](docs/auth/recovery.md)
+- **Payments that stop, and nobody notices.** The app knows what is usual
+  at this hour and writes to your team's chat, also when the queue that
+  carries everything else is stopped. [How](docs/alerts.md)
+- **A stuck job** is retried, then shown to a person, with an emergency
+  stop and a runbook. [How](docs/runbooks/stuck-background-work.md)
+- **Staff acting on their own records** cannot see them: lists leave them
+  out, and a page about one answers 404.
+  [How](docs/ops.md#what-every-screen-shares)
+- **An API that drifts from its contract** fails CI. The routes, the
+  OpenAPI document and the typed client come from the same contracts.
+  [How](docs/adr/0010-openapi-from-zod-contracts.md)
+- **Being tied to one vendor.** The bank, identity checks, custody, the
+  broker and eight more sit behind ports with a mock each, and sign-in
+  behind an adapter. [How](docs/providers/README.md)
+- **Another system that has to know.** Webhooks are signed, retried and
+  sent only to public addresses, and a system that missed some can catch
+  up. [How](docs/integrations.md)
 
-## A one-minute tour
+## A three-minute tour
 
-On the [demo](https://fintech-starter.salex.pro/demo). Each step brings
-in what the next one spends, so the tour works whatever earlier
-visitors did as Jordan that day. Take every step in one browser: what
-you make there, only that browser can work as staff.
+Press **Start the tour** on the
+[demo](https://fintech-starter.salex.pro/demo). A bar at the top says what
+to press, signs you in as the next person and opens your own payment.
 
-1. Choose **Continue as Jordan**.
-2. **Deposit** `200.00` dollars from a linked account. It shows as
-   processing, and as completed once the mock bank settles it, about 20
-   seconds later. Only then can Jordan spend it.
-3. **Trade**: buy one share. The order sets aside what it could cost,
-   and fills when the mock broker answers.
-4. **Convert** `30.00` dollars to ACUSD. It shows as in progress until
-   the mock chain confirms it, about 20 seconds later.
-5. Once it is done, **withdraw** `25.00` ACUSD to the address "Watched
-   wallet". It asks for a code first: the dialog offers the demo's, so
-   press **Use this code**, then **Verify**.
-6. See it held. The withdrawal says it is in review: the mock screening
-   watches that address, and Jordan is told no more than that.
-7. Press **Switch person** in the banner at the top of the page, then
-   **continue as Riley**. `/ops/holds` lists the hold of 25.00 ACUSD.
-   Open it and press **Release**, which asks for Riley's code, offered
-   the same way. The send goes out.
-8. Still as Riley, find the withdrawal under **All** at `/ops/transfers`,
-   the newest first. Its postings show the lock and, once the mock chain
-   confirms the send about 20 seconds later, the settlement. The page
-   updates by itself. Press **Switch person** again and **continue as
-   Morgan** to see its audit trail too, which a reviewer does not read,
-   and the hold's, which shows Riley's release.
+1. **A check stops a payment.** You are Jordan, a customer, and send 25.00
+   ACUSD to "Watched wallet". Jordan reads that it is in review, and no more.
+2. **A person decides.** You are Riley, staff. See why it was stopped, say
+   why it may go, and press **Release**.
+3. **The other side is told who is paying.** The wallet is an account at an
+   exchange, so the send waits until the exchange has taken the names.
+4. **The books show it.** The money is set aside, then gone, in the postings
+   of your payment.
+
+After it, look around as anyone else. Morgan has the day on which the bank
+and the ledger differ, and approves what takes two people. **Start as a
+business** applies for a company.
 
 ## How it is built
 
@@ -103,10 +128,10 @@ flowchart TB
         pages["Pages<br/>landing, /app, /ops, /demo"]
         routes["API routes<br/>defineRoute(contract)"]
         cron["Cron routes<br/>/api/cron"]
-        server["src/server<br/>auth, ledger, audit, idempotency,<br/>transfers, orders, conversions, holds, ops"]
+        server["src/server<br/>auth, ledger, audit, idempotency,<br/>transfers, orders, conversions, holds,<br/>Travel Rule, ops"]
         work["Background work<br/>outbox drain, sweepers"]
         domain["src/domain<br/>pure rules: money, ledger templates,<br/>state machines, gates, step-up policy"]
-        ports["Provider ports<br/>kyc, screening, rails, custody,<br/>issuer, broker, market data"]
+        ports["Provider ports<br/>kyc, kyb, screening, rails, custody,<br/>issuer, broker, market data,<br/>bank statements, Travel Rule,<br/>alerts, mail"]
     end
 
     subgraph db ["Postgres"]
@@ -145,37 +170,13 @@ flowchart TB
   service unchanged.
 - **`src/server` does the reading and writing** around those rules. A
   money move commits in one Postgres transaction with its record, its
-  journals, its audit row and its outbox event.
+  journals, its state change, and any audit row and outbox event.
 - **`src/lib` is what runs in the browser.** It never imports
   `src/server`. ESLint and a test enforce the direction of every
   import.
 - **Providers sit behind ports**, and background work runs from
   requests, a scheduled tick and a daily job, with no worker process
   ([ADR 0007](docs/adr/0007-background-work-on-serverless.md)).
-
-## The patterns
-
-What is built, why it matters when the product holds money, and where
-to read it.
-
-| Pattern                                       | Why it matters in a money product                                                                                                              | Code                                                                                                           | Doc                                                                                                      |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Exact money                                   | A float loses cents, and a lost cent is a reconciliation break                                                                                 | [`src/domain/money`](src/domain/money)                                                                         | [ADR 0003](docs/adr/0003-money-as-bigint.md)                                                             |
-| The double-entry ledger                       | Every balance is explained by journals, and the database refuses a negative one                                                                | [`src/domain/ledger`](src/domain/ledger), [`src/server/ledger`](src/server/ledger)                             | [The ledger](docs/ledger.md), [ADR 0004](docs/adr/0004-ledger-buckets.md)                                |
-| The ledger store, chosen at the start         | Moving a live ledger later means rewriting every flow and importing its history                                                                | [`src/domain/ledger/templates`](src/domain/ledger/templates)                                                   | [ADR 0013](docs/adr/0013-ledger-store.md), [TigerBeetle](docs/ledger-tigerbeetle.md)                     |
-| Idempotent writes                             | Networks retry and people double click, and money must move once                                                                               | [`src/server/idempotency`](src/server/idempotency), [`src/lib/api/idempotency.ts`](src/lib/api/idempotency.ts) | [ADR 0005](docs/adr/0005-four-layer-idempotency.md)                                                      |
-| The outbox, and background work on serverless | Follow-up work is saved with the change and retried until it is done or a person takes over, and a repeated provider call carries the same key | [`src/server/outbox`](src/server/outbox), [`src/server/work`](src/server/work)                                 | [ADR 0006](docs/adr/0006-postgres-outbox.md), [ADR 0007](docs/adr/0007-background-work-on-serverless.md) |
-| State machines with timelines                 | A record moves only the way its flow allows, and the customer reads each step in words                                                         | [`state-machine.ts`](src/domain/shared/state-machine.ts), [`src/server/transitions`](src/server/transitions)   | [Timelines](docs/api.md#a-timeline-for-the-customer)                                                     |
-| Step-up, with grants kept on the server       | While step-up is on, a stolen session alone cannot send money out                                                                              | [`step-up-guard.ts`](src/server/auth/step-up-guard.ts), [`policy.ts`](src/domain/step-up/policy.ts)            | [Step-up](docs/step-up.md), [ADR 0009](docs/adr/0009-step-up-grants-on-the-server.md)                    |
-| Roles, and one gate per action                | The server and the screen agree on what a person may do, and why not                                                                           | [`permissions.ts`](src/domain/authz/permissions.ts), [`gate.ts`](src/domain/ops/gate.ts)                       | [Gates and actions](docs/ops.md#gates-and-actions)                                                       |
-| Staff never see their own records             | Nobody reviews, releases or reads the trail of their own money                                                                                 | [`own-records.ts`](src/server/ops/own-records.ts)                                                              | [The ops console](docs/ops.md#what-every-screen-shares)                                                  |
-| Contracts and the drift check                 | The server, the docs and the client describe the same API                                                                                      | [`src/server/http`](src/server/http), [`openapi.json`](openapi/openapi.json)                                   | [The API](docs/api.md), [ADR 0010](docs/adr/0010-openapi-from-zod-contracts.md)                          |
-| Providers behind ports, with mocks            | Pending, returned and held states are real from the first flow, with no vendor account                                                         | [`src/server/providers`](src/server/providers)                                                                 | [Providers](docs/providers/README.md), [ADR 0011](docs/adr/0011-mock-providers-by-default.md)            |
-| No optimistic success for money               | A customer who sees "sent" acts on it, so nothing shows as done before the ledger says so                                                      | [`polling.ts`](src/lib/api/polling.ts), [`query-policy.ts`](src/lib/api/query-policy.ts)                       | [ADR 0012](docs/adr/0012-no-optimistic-ui-for-money.md)                                                  |
-| The append-only audit log                     | Who did what is kept, with secrets removed, in a table that refuses edits                                                                      | [`src/server/audit`](src/server/audit), [`redact.ts`](src/domain/audit/redact.ts)                              | [Audit log](docs/ops.md#audit-log)                                                                       |
-| The ops console                               | Staff work holds, reviews and stuck money through the same rules as the API                                                                    | [`src/app/(ops)/ops`](<src/app/(ops)/ops>), [`src/components/ops`](src/components/ops)                         | [The ops console](docs/ops.md)                                                                           |
-| The leak scan and supply chain rules          | A push is scanned before it leaves, and again in CI, for names the team keeps private, and a new package waits a week before it installs       | [`leak-scan.mjs`](scripts/leak-scan.mjs), [`pnpm-workspace.yaml`](pnpm-workspace.yaml)                         | [Supply chain](docs/security.md#supply-chain)                                                            |
-| Demo mode                                     | A public demo runs on simulated money and fails closed everywhere else                                                                         | [`src/server/demo`](src/server/demo)                                                                           | [Demo mode](docs/demo.md)                                                                                |
 
 ## Quickstart
 
@@ -186,179 +187,99 @@ Docker.
 pnpm i
 docker compose up -d   # Postgres 17 on localhost:5432
 pnpm db:migrate        # create the tables
-pnpm db:seed           # reference data and the five people; prints their password
+pnpm db:seed           # reference data and the seven people; prints their password
 pnpm dev
 ```
 
-`pnpm db:seed` adds the five people only to a database on this machine
-(localhost, 127.0.0.1 or ::1). Pointed anywhere else, it writes the
-reference data alone and says so, and in demo mode it does not run.
+Open http://localhost:3000/sign-in as `jordan.lee@example.org`, a
+customer, or `morgan.diaz@example.org`, staff.
+`pnpm persona:code jordan` prints the code Jordan's authenticator app would
+show, and `pnpm persona:fund jordan 250.00` gives Jordan some money.
+[On your machine](docs/using-it.md#on-your-machine) has the rest.
 
-Then open:
+## Making it yours
 
-- http://localhost:3000/sign-in, as `jordan.lee@example.org` with the
-  password the seed printed. `pnpm persona:code jordan` prints the code
-  Jordan's authenticator app would show.
-- `/app` for the customer's side. Locally Jordan starts with no money:
-  `pnpm persona:fund jordan 250.00` gives Jordan some, and a deposit at
-  `/app/deposit` works too.
-- `/ops` as `riley.chen@example.org` or `morgan.diaz@example.org`, with
-  `pnpm persona:code riley` or `morgan`.
-- http://localhost:3000/api/openapi.json for the API, and
-  `pnpm storybook` for the UI kit.
+1. Choose the ledger store first, Postgres or TigerBeetle. Nothing here
+   moves a live ledger later.
+2. Rename the product: one file, the mark and three pictures.
+3. Set up the checks on GitHub, which need a list of words and an address.
+4. Replace the mock providers one by one, behind the same ports.
+5. Keep Better Auth, or switch to Auth0 or Clerk behind the adapter.
+6. Give the alerts an address, so that somebody is told.
+7. Keep demo mode off, and delete what you do not need.
 
-The defaults work for local development. Copy `.env.example` to
-`.env.local` to change a setting. Background work runs after each write.
-To run it by hand, set `CRON_SECRET` in `.env.local` and call the tick
-as [the runbook](docs/runbooks/stuck-background-work.md#ask-a-run-what-it-did)
-shows.
+[Making it yours](docs/using-it.md) goes through each step.
 
-On a plain local database the ops queues are empty, and the demo page
-is off. To see the demo world on this machine, make a new database,
-migrate it, run `pnpm demo:seed` on it and start the app, all with the
-settings demo mode needs: [docs/demo.md](docs/demo.md#setting-up-and-by-hand)
-has the commands. A deployment sets itself up instead:
-[docs/deploy.md](docs/deploy.md) has the steps, and no script runs
-against it.
+## What every change passes
 
-## Using it as a starter
-
-1. **Choose the ledger store first.** The ledger is in Postgres, where a
-   money move commits with its record. If moving money at high volume
-   is the product, read [ADR 0013](docs/adr/0013-ledger-store.md) before
-   you build on it: it says when TigerBeetle is the better choice, and
-   [docs/ledger-tigerbeetle.md](docs/ledger-tigerbeetle.md) lists the
-   work. Changing later means changing every flow at once.
-2. **Rename the product.** `siteConfig` in
-   [`src/lib/site.ts`](src/lib/site.ts) holds the name, the brand and
-   the addresses. The UI kit and the tokens are `@acme/ui` and
-   `@acme/design-tokens`, and the made-up assets are in
-   [`src/domain/money/assets.ts`](src/domain/money/assets.ts).
-3. **Replace a mock provider with a real one.** Write an adapter behind
-   the same port and keep the promises the mock keeps:
-   [adding a real adapter](docs/providers/README.md#adding-a-real-adapter).
-   The mock stays for development and the tests.
-4. **Switch the identity provider.** Set `AUTH_PROVIDER` and wire the
-   adapter: [Auth0](docs/auth/auth0.md) or [Clerk](docs/auth/clerk.md).
-   Their claim mapping is written and tested, and the routes, the
-   step-up guard and the tests do not change.
-5. **Keep demo mode off.** It is off unless `DEMO_MODE` is `on`. With it
-   off, every demo route answers 404, the banner is gone and the demo
-   scripts refuse to run. Remove the `/api/cron/demo-reset` entry from
-   `vercel.json`, and [docs/deploy.md](docs/deploy.md) says what else a
-   real deployment changes. `pnpm db:seed` adds the demo people only to
-   a database on this machine or in demo mode, and `pnpm persona:fund`
-   runs only there.
-6. **Delete what you do not need.** The demo's own modules sit in
-   folders and files named `demo`, and those that act ask `demoMode()`
-   first. Other files call in at the edges, and these are examples, not
-   the whole list: the root layout, the landing page, the app shell and
-   the two area layouts (the banner, the code panel and the caps in the
-   money forms' hints), `AppProviders` with `DemoCapsProvider`,
-   `StepUpProvider`, the money forms, the sign-in, security and
-   withdraw pages, the redirect to `/demo` in the proxy and the page
-   access check, the settings check in `src/server/env.ts`, Better
-   Auth's settings and its served endpoints, the demo limits in
-   `defineRoute`, the problem codes in `problem.ts`, `contract.ts` and
-   the contracts index, the switches and the event errors in the ops
-   console and background work, `/api/version`, the step-up check, the
-   schema index and the scripts. Search for `demoMode` and for imports
-   from a `demo` folder or file to find each one, and remove the calls
-   along with the folders. The `demo_meta` table goes with a migration
-   of its own: drop it from the schema and run `pnpm db:generate`. To
-   keep the local seed and the `persona:` scripts, first take the demo
-   branch out of `src/server/demo/where-people-go.ts` (its demo mode
-   case and `demoDatabaseRefusal`) and out of the two scripts that call
-   it. They then need only `src/domain/demo/personas.ts`,
-   `src/server/demo/credentials.ts` and `where-people-go.ts` itself:
-   keep those three and move them out of the `demo` folders, or keep
-   them where they are. Each flow is a folder in `src/domain`, one in
-   `src/server`, its routes and its screens. The auth stubs you do not
-   use go too.
-
-## The checks every change passes
-
-| Check                 | Command                               | What it stops                                                                              |
-| --------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Lint and format       | `pnpm lint`, `pnpm format:check`      | Code that breaks the layer rules, the rules of hooks or the formatting                     |
-| Prose                 | `pnpm check:prose`                    | A dash, a hype word or a broken link in the docs                                           |
-| Types                 | `pnpm typecheck`                      | A type error in the app or the packages                                                    |
-| Unit and components   | `pnpm test`                           | A broken rule in the domain, a component state, a route without its contract               |
-| Integration           | `pnpm test:integration`               | A race, a double effect or a broken constraint, against a real Postgres 17                 |
-| Migrations            | `pnpm db:generate`                    | A schema change without its migration                                                      |
-| API drift             | `pnpm api:check`                      | An OpenAPI document, client types or step-up list that no longer match the code            |
-| Build checks          | `pnpm build`, `pnpm check:build`      | A static page without its content, or a demo secret in what the browser loads              |
-| End to end            | `pnpm test:e2e`, `pnpm test:e2e:demo` | A journey that fails in a browser, against the production build, with demo mode off and on |
-| Leak and secret scans | `pnpm leak-scan`, and gitleaks in CI  | A term from a private denylist, an unapproved binary or a secret in the history            |
-
-`pnpm check` runs lint, types, API drift and both test suites. CI runs
-every row on each pull request, and the leak scan also runs before
-every push.
+The layer rules, types, unit and component tests, database tests against a
+real Postgres 17 and a TigerBeetle, journeys in a browser against the
+production build, API drift and breaking changes, a leak scan, gitleaks and
+CodeQL. [The table](CONTRIBUTING.md#what-each-check-stops) says what each
+one stops.
 
 ## Docs
 
-- [The API](docs/api.md): what a request goes through, the errors, and
-  how to add a route.
-- [Step-up](docs/step-up.md): from the click to the write.
-- [The ledger](docs/ledger.md): accounts, buckets, each flow's journals
-  and what the database enforces.
-  [Choosing TigerBeetle](docs/ledger-tigerbeetle.md) covers the other
-  store.
-- [Providers](docs/providers/README.md): ports, mocks and real adapters,
-  with a page per kind.
-- Flows: [onboarding](docs/flows/onboarding.md),
-  [deposit](docs/flows/deposit.md),
-  [withdrawal](docs/flows/withdrawal.md),
-  [screening holds](docs/flows/screening-holds.md),
-  [orders](docs/flows/orders.md) and
-  [conversion](docs/flows/conversion.md).
-- [The ops console](docs/ops.md): who can do what, every route, gates
-  and actions, and how to add a screen.
-- [Demo mode](docs/demo.md) and [deploying the demo](docs/deploy.md).
-- Runbooks: [background work is stuck](docs/runbooks/stuck-background-work.md),
-  [the nightly reset](docs/runbooks/demo-reset.md) and
-  [rotating a secret](docs/runbooks/secret-rotation.md).
-- Auth: [Better Auth](docs/auth/better-auth.md), the default, and the
-  stubs for [Auth0](docs/auth/auth0.md) and [Clerk](docs/auth/clerk.md).
-- [The threat model](docs/security.md), [reporting a problem](SECURITY.md)
-  and [contributing](CONTRIBUTING.md).
-- [The UI kit](packages/ui/README.md).
-- Decision records:
-  [0001 one app with a pure domain](docs/adr/0001-one-app-with-a-pure-domain.md),
-  [0002 Postgres through Drizzle](docs/adr/0002-drizzle-and-postgres.md),
-  [0003 money as bigint](docs/adr/0003-money-as-bigint.md),
-  [0004 ledger buckets](docs/adr/0004-ledger-buckets.md),
-  [0005 idempotency in four layers](docs/adr/0005-four-layer-idempotency.md),
-  [0006 the outbox](docs/adr/0006-postgres-outbox.md),
-  [0007 background work on serverless](docs/adr/0007-background-work-on-serverless.md),
-  [0008 auth behind an adapter](docs/adr/0008-auth-behind-an-adapter.md),
-  [0009 step-up grants on the server](docs/adr/0009-step-up-grants-on-the-server.md),
-  [0010 OpenAPI from zod contracts](docs/adr/0010-openapi-from-zod-contracts.md),
-  [0011 mock providers by default](docs/adr/0011-mock-providers-by-default.md),
-  [0012 no optimistic UI for money](docs/adr/0012-no-optimistic-ui-for-money.md),
-  [0013 the ledger store](docs/adr/0013-ledger-store.md).
+- [The patterns](docs/patterns.md): what is built, why it matters, and
+  where to read it.
+- How it works: [the ledger](docs/ledger.md),
+  [step-up](docs/step-up.md), [the API](docs/api.md),
+  [alerts](docs/alerts.md), [reconciliation](docs/reconciliation.md),
+  [integrations](docs/integrations.md) and [the ops console](docs/ops.md).
+- Why it is so: [a record of each decision](docs/README.md#decision-records),
+  with what was turned down.
+- What can go wrong: [the threat model](docs/security.md) and
+  [the runbooks](docs/README.md#guides).
+- [The index](docs/README.md) has every page.
 
 ## Not built yet
 
-- Onboarding for businesses. Only people can apply.
-- The Travel Rule. A send of ACUSD carries no data about who sends it
-  or who receives it.
-- Outbound webhooks. Nothing tells another system that a record changed.
-  Providers are polled for status, not called back.
-- A partner API with API keys. The API serves the product's own
-  screens. Step-up scopes for API keys exist, and no route uses them.
-- Passkeys, backup codes, password reset and email verification.
-- Reconciliation with the records of the bank, the custodian and the
-  broker. Only the ledger's check against itself, `health()`, exists.
-- Tracing, metrics and alerts. There are logs with a request id.
-- Encryption of customer fields, such as bank account numbers.
+- A business reporting a change after approval. It cannot report new
+  owners or new details, and one person signs in for it.
+- The rest of the Travel Rule. The message carries both names, a
+  customer number, the address and the amount. It lacks the sender's
+  ledger address, postal address, document number and date of birth, and
+  the institution that sends. A person's name is their sign-in name,
+  checked against no document. So it meets neither Article 14(1) and (6)
+  of Regulation (EU) 2023/1113 nor the US rule, and the vendor is a mock
+  ([what is left out](docs/flows/travel-rule.md#what-is-left-out)).
+- Inbound webhooks. Providers are polled for status, not called back.
+- Webhooks and partner routes for anything but transfers, and a
+  partner API that writes ([what integrations leave out](docs/integrations.md#what-it-leaves-out)).
+- Email verification. An address is taken as it was given, nobody has to
+  prove that it is theirs, and it cannot be changed.
+- Reconciliation with the records of the custodian and the broker. Only
+  the bank's statements are compared, and no correction is posted from
+  there ([what it leaves out](docs/reconciliation.md#what-it-leaves-out)).
+- Booking the return of a transfer the app has no bank reference for,
+  such as a payout staff marked settled after the bank's answer was
+  lost. The difference shows and a person can end it, and the customer's
+  money is settled outside the app
+  ([why](docs/reconciliation.md#a-return-nothing-can-book)).
+- Linking a bank account. Every customer has the same two made-up
+  accounts, and nothing has to prove yet that an account is theirs.
+- Dividends, stock splits and market hours. The simulated market never
+  closes. A split would have to change every quantity and price before it.
+- TigerBeetle on a cluster of replicas, in the tests. They run on one. And
+  a tool that imports a live ledger from Postgres: the store is chosen
+  before the first journal
+  ([what is not kept](docs/ledger-tigerbeetle.md#what-is-not-kept)).
+- Messages to customers. They see in the app that a payment is done, held
+  or sent back, and no email or push tells them. The only mail is about
+  getting back into an account, and its provider is a mock.
+- Tracing and metrics. There are logs with a request id, and
+  [alerts](docs/alerts.md) for money that stops.
+- Encryption of customer fields. Names, emails, wallet addresses and the
+  owners of a business are in plain columns. A whole bank account number is
+  never stored.
 - Pruning of finished outbox rows.
-- A TigerBeetle ledger store.
 - An enforced content security policy. It reports and does not block,
   and covers the public pages only.
-- A second person's approval before an ops action that moves money.
+- Notes and attachments on a case, and a reason for approving an
+  application. A release and a rejection carry a reason from a list.
+- Assigning a case to a person, and escalating it.
 
 ---
 
-Built by Alex, product engineer, [salex.pro](https://salex.pro). MIT
+Built by Alex, full-stack product engineer, [salex.pro](https://salex.pro). MIT
 licensed: see [LICENSE](LICENSE).

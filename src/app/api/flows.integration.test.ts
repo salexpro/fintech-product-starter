@@ -1,21 +1,17 @@
-import { and, eq, inArray, lt, ne } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import type { Role } from '~domain/authz/roles'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { components } from '~lib/api/schema.gen'
+import type { ApprovedRequest } from '~server/auth/step-up-target'
 import { setRoles } from '~server/authz/roles'
 import { customerOfUser } from '~server/customers'
 import { withTx } from '~server/db/client'
-import {
-  customers,
-  ledgerAccounts,
-  ledgerBalances,
-  outboxEvents,
-} from '~server/db/schema'
+import { customers, outboxEvents } from '~server/db/schema'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
-import { setRouteRuntime } from '~server/http/runtime'
+import { getRouteRuntime, setRouteRuntime } from '~server/http/runtime'
 import { customerBalances, health } from '~server/ledger'
 import {
   brokerProvider,
@@ -35,6 +31,7 @@ import {
   type TestAuth,
 } from '~test/setup/test-auth'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { customersBelowZero, heldBy } from '~test/setup/test-ledger'
 import { ANSWERS } from '~test/support/onboarding'
 
 import { POST as rejectHold } from './ops/v1/holds/[holdId]/reject/route'
@@ -119,16 +116,7 @@ async function expectLedgerHealthy() {
     unbalancedJournals: [],
     balanceMismatches: [],
   })
-  const negative = await t.db
-    .select()
-    .from(ledgerBalances)
-    .where(
-      and(
-        eq(ledgerBalances.accountKind, 'customer'),
-        lt(ledgerBalances.amount, 0n)
-      )
-    )
-  expect(negative).toEqual([])
+  expect(await customersBelowZero(t)).toEqual([])
 }
 
 afterEach(expectLedgerHealthy)
@@ -207,12 +195,13 @@ async function expectCall<Body>(
   return body
 }
 
-/** Verifies for a scope through the API, with the next code. */
-async function verify(who: Person, scope: string) {
+/** Verifies for one request through the API, with the next code. */
+async function verify(who: Person, scope: string, request: ApprovedRequest) {
   advance(30)
   await expectCall(200, 'verifyStepUp', who, {
     body: {
       scope,
+      request,
       method: 'totp',
       code: await currentTotp(who.totpSecret, clock),
     },
@@ -287,7 +276,7 @@ async function verifiedCustomer() {
   return { who, customerId }
 }
 
-/** Dollars in from a linked account, settled. */
+/** Dollars in from a linked account, settled, and free to leave. */
 async function depositOf(who: Person, customerId: string, amount: string) {
   const before = (await holding(customerId, 'USD')).available
   // Dollars in, from a linked account
@@ -303,6 +292,8 @@ async function depositOf(who: Person, customerId: string, amount: string) {
     'The deposit'
   )
   expect((await holding(customerId, 'USD')).available).toBeGreaterThan(before)
+  // The bank can take it back, so it stays for some days (docs/limits.md)
+  advance(getRouteRuntime().depositHoldDays * 24 * 3600)
 }
 
 /**
@@ -346,12 +337,24 @@ async function fundedCustomer() {
   })
 
   // An address on the watch list, usable once its cool-off has passed
-  await verify(who, 'destination:add')
+  const wallet = {
+    body: {
+      label: 'Watched wallet',
+      address: WATCHED_ADDRESS,
+      // An account at a provider that takes the Travel Rule details
+      details: {
+        heldBy: 'provider',
+        providerId: 'harbor_demo_exchange',
+        recipient: 'self',
+      },
+    },
+  }
+  await verify(who, 'destination:add', wallet)
   const { destination } = await expectCall<{ destination: { id: string } }>(
     201,
     'addDestination',
     who,
-    { body: { label: 'Watched wallet', address: WATCHED_ADDRESS } }
+    wallet
   )
   advance((coolOffHours() + 1) * 3600)
 
@@ -365,12 +368,13 @@ async function heldSend(
   amount: string
 ) {
   const { who, destinationId } = funded
-  await verify(who, 'withdrawal:create')
+  const send = { body: { amount, destinationId } }
+  await verify(who, 'withdrawal:create', send)
   const { transfer } = await expectCall<{ transfer: WireTransfer }>(
     201,
     'createWithdrawal',
     who,
-    { body: { amount, destinationId } }
+    send
   )
   const held = await until(
     () => transferOf(who, transfer.id),
@@ -436,6 +440,7 @@ function fillingBroker(price: bigint): BrokerPort {
         quantity: SHARE,
         price,
         executedAt: new Date(clock.getTime() - 1000),
+        settlesAt: new Date(clock.getTime() - 1000),
       } satisfies BrokerFill,
     ],
     reason: null,
@@ -443,6 +448,7 @@ function fillingBroker(price: bigint): BrokerPort {
   return {
     placeOrder: async ({ orderId }) => ({ ref: `scripted:${orderId}` }),
     getOrder: async (ref) => report(ref, 'filled'),
+    findOrder: async () => null,
     cancelOrder: async ({ ref }) => report(ref, 'cancelled'),
   }
 }
@@ -477,20 +483,11 @@ async function tradeOne(who: Person, side: 'buy' | 'sell', price: string) {
   )
 }
 
-/** Every customer's locked balance, in every asset, as a sum. */
-async function lockedAnywhere() {
-  const rows = await t.db
-    .select({ amount: ledgerBalances.amount })
-    .from(ledgerBalances)
-    .where(
-      and(
-        eq(ledgerBalances.accountKind, 'customer'),
-        eq(ledgerBalances.bucket, 'locked'),
-        ne(ledgerBalances.amount, 0n)
-      )
-    )
-  return rows
-}
+/** Every customer's locked balance that is not zero, in every asset. */
+const lockedAnywhere = async () =>
+  (await heldBy(t, 'customer')).filter(
+    ({ bucket, amount }) => bucket === 'locked' && amount !== 0n
+  )
 
 // First in the file on purpose: the bank starts empty, so a withdrawal that
 // only the trading gain covers meets the bank's floor if cash is not settled.
@@ -509,12 +506,15 @@ describe('a gain from trading, across onboarding, deposits, orders and withdrawa
       locked: 0n,
     })
 
-    await verify(who, 'withdrawal:create')
+    const withdrawal = {
+      body: { amount: '150.00', fundingSourceId: 'fs_demo_checking' },
+    }
+    await verify(who, 'withdrawal:create', withdrawal)
     const { transfer } = await expectCall<{ transfer: WireTransfer }>(
       201,
       'createWithdrawal',
       who,
-      { body: { amount: '150.00', fundingSourceId: 'fs_demo_checking' } }
+      withdrawal
     )
     const done = await until(
       () => transferOf(who, transfer.id),
@@ -530,14 +530,10 @@ describe('a gain from trading, across onboarding, deposits, orders and withdrawa
     })
     expect(await lockedAnywhere()).toEqual([])
     // Nothing is left owed between the platform and its broker or bank
-    const left = await t.db
-      .select({ amount: ledgerBalances.amount })
-      .from(ledgerBalances)
-      .innerJoin(
-        ledgerAccounts,
-        eq(ledgerAccounts.id, ledgerBalances.accountId)
-      )
-      .where(inArray(ledgerAccounts.code, ['plat:clearing', 'plat:bank']))
+    const left = (await heldBy(t, 'platform')).filter(({ code }) =>
+      ['plat:clearing', 'plat:bank'].includes(code)
+    )
+    expect(left).not.toEqual([])
     expect(left.every((row) => row.amount === 0n)).toBe(true)
     // The afterEach check says the ledger is healthy
   })
@@ -556,20 +552,23 @@ describe('a send of ACUSD to a watched address, across onboarding, transfers, co
     const reviewer = await person(['ops_reviewer'])
     const hold = await holdOf(reviewer, transfer.id)
     // A release is behind step-up: refused until the reviewer verifies
-    const refused = await call('releaseHold', reviewer, {
+    const request = {
       params: { holdId: hold.id },
-      body: { expectedVersion: hold.version },
-    })
+      body: { expectedVersion: hold.version, note: 'CHECKED_WITH_CUSTOMER' },
+    }
+    const refused = await call('releaseHold', reviewer, request)
     expect(refused.status).toBe(403)
     expect(await refused.json()).toMatchObject({
       code: 'STEP_UP_REQUIRED',
       scope: 'ops:hold:release',
     })
-    await verify(reviewer, 'ops:hold:release')
-    const released = await expectCall<Hold>(200, 'releaseHold', reviewer, {
-      params: { holdId: hold.id },
-      body: { expectedVersion: hold.version },
-    })
+    await verify(reviewer, 'ops:hold:release', request)
+    const released = await expectCall<Hold>(
+      200,
+      'releaseHold',
+      reviewer,
+      request
+    )
     expect(released).toMatchObject({ state: 'released' })
 
     const settled = await until(

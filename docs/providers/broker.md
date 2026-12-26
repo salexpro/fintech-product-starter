@@ -15,6 +15,7 @@ talks to it through `BrokerPort`, and the mock is the default
 | ------------- | ------------------------------------------------------------- |
 | `placeOrder`  | Hands an order to the broker and answers with its reference   |
 | `getOrder`    | Where an order stands, with every fill so far                 |
+| `findOrder`   | The order placed under a key, or null when there is none      |
 | `cancelOrder` | Asks the broker to stop an order, and answers where it stands |
 
 Quantities are share units (six decimals) and prices are at the price
@@ -28,9 +29,19 @@ fill can cost more than was set aside. A market order whose price has
 left the buffer by the time the broker acts is rejected with
 `PRICE_MOVED`.
 
+`findOrder` is asked when an account was frozen and an earlier `placeOrder`
+got no answer ([freezing an account](../flows/account-freeze.md)). A null gives
+the customer's money back. So an adapter answers null only when it is sure
+that a call on its way will place nothing either, and otherwise throws a
+retryable error.
+
 A fill has an id that is unique within its order and never changes.
 The app keeps a fill once per id, so the broker may report it on every
 poll.
+
+A fill also says when it settles, `settlesAt`: when the broker pays for a
+sale, or is paid for a buy. What a sale brought in cannot leave the
+platform before that ([what may leave](../limits.md#money-from-a-sale-that-has-not-settled)).
 
 ## The mock
 
@@ -47,6 +58,9 @@ at the same moment, it answers the same.
   bucket, and fills whole in the first bucket whose price is at its
   limit or better, at that price. A limit the walk can never reach
   stays open until its end.
+- A fill settles on the next weekday at 14:00 UTC, which is the morning in
+  New York. The day of the trade is the date in New York. The mock knows no
+  holidays, so it can name a day on which no US broker pays.
 - A limit order ends at its `expiresAt`, a day after it was placed.
 - A cancel stops the order at the moment it reaches the mock. A fill
   that came first stands.
@@ -69,10 +83,11 @@ Any other quantity takes the normal path.
 
 ## Settlement of cash
 
-The mock settles every fill at once: the order flow posts
-`trade.settled` (see [the ledger](../ledger.md#trade-buy-and-sell-shares))
-in the same transaction as the fill. A real broker settles later, in a
-batch, usually a day or more after the fill. A real adapter posts
+The order flow posts `trade.settled`
+(see [the ledger](../ledger.md#trade-buy-and-sell-shares)) in the same
+transaction as the fill, before the day the mock names
+([why](../flows/orders.md#settlement-of-the-cash)). A real broker settles
+later, in a batch, usually a day or more after the fill. A real adapter posts
 `trade.settled` for each fill when the broker's settlement report
 arrives, with the fill's id as the reference, and `plat:clearing` holds
 the net owed in the meantime. It must not post it before the cash has
@@ -90,3 +105,5 @@ must:
    report every fill with a stable id.
 3. Never report a rejection after a fill. The app refuses such an
    answer and leaves the event for a person to look at.
+4. Say with each fill when it settles, from the vendor's own date and with
+   its holidays.

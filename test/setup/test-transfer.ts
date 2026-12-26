@@ -1,13 +1,20 @@
+import type { ParkReason } from '~domain/approvals/policy'
 import { TRANSFER_REASONS } from '~domain/transfers/reasons'
+import type { AddressDetails } from '~domain/travel-rule/details'
 import { withTx } from '~server/db/client'
-import { createDeposit } from '~server/transfers/create'
+import { createDeposit, createWithdrawal } from '~server/transfers/create'
+import { clearScreened } from '~server/transfers/clear'
+import { addDestination } from '~server/transfers/destinations'
 import {
   lockTransfer,
   parkTransfer,
   type Transfer,
 } from '~server/transfers/moves'
 
-import { createTestCustomer } from './test-customer'
+import { openReview } from '~server/travel-rule/review'
+import { lockRecord } from '~server/travel-rule/store'
+
+import { createTestCustomer, fundTestAcusd } from './test-customer'
 import type { TestDb } from './test-db'
 
 export interface ParkedTestDepositOptions {
@@ -20,7 +27,7 @@ export interface ParkedTestDepositOptions {
   /** When it was parked. `now` by default. */
   parkedAt?: Date
   /** Why it was parked. PROVIDER_RETRIES_EXHAUSTED by default. */
-  reason?: string
+  reason?: ParkReason
 }
 
 /**
@@ -52,5 +59,58 @@ export async function parkedTestDeposit(
       now: options.parkedAt ?? now,
       reason: options.reason ?? TRANSFER_REASONS.provider_retries_exhausted,
     })
+  })
+}
+
+/** What a customer says of an address that is a wallet of their own. */
+export const OWN_WALLET: AddressDetails = {
+  heldBy: 'self_hosted',
+  providerId: null,
+  recipient: 'self',
+  recipientName: null,
+}
+
+/**
+ * A send of 25 ACUSD whose Travel Rule record waits for a person,
+ * because its provider is not on the list: made and moved through the
+ * functions the app uses. Its record is at version 2. Its events stay
+ * pending, and find nothing to do.
+ */
+export async function reviewedTestSend(
+  t: TestDb,
+  options: { customerId?: string; now?: Date } = {}
+): Promise<Transfer> {
+  const customerId = options.customerId ?? (await createTestCustomer(t)).id
+  const now = options.now ?? new Date()
+  await fundTestAcusd(t, customerId, 100_00n)
+  return withTx(t.db, async (tx) => {
+    const actor = { type: 'system' } as const
+    const address = `0x${crypto.randomUUID().replaceAll('-', '')}00000011`
+    const destination = await addDestination(tx, {
+      customerId,
+      label: 'Another provider',
+      address,
+      details: { ...OWN_WALLET, heldBy: 'provider' },
+      actor,
+      now,
+      coolOffHours: 0,
+    })
+    const { transfer } = await createWithdrawal(tx, {
+      customerId,
+      amount: 25_000000n,
+      destinationId: destination.id,
+      actor,
+      trigger: 'system',
+      now,
+    })
+    await clearScreened(tx, transfer, {})
+    const record = await lockRecord(tx, transfer.id)
+    await openReview(tx, record!, {
+      reason: 'PROVIDER_NOT_REACHABLE',
+      now,
+      // What the vendor says of an address it does not know
+      changes: { assessedHolderId: null, controlShown: true },
+    })
+    return (await lockTransfer(tx, transfer.id))!
   })
 }

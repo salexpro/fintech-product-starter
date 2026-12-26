@@ -1,13 +1,14 @@
 import type { Role } from '~domain/authz/roles'
 
 /**
- * The people of the demo. All five are made up. They exist so that
+ * The people of the demo. All seven are made up. They exist so that
  * every role can be tried, on a laptop and on the public demo.
  *
- * This file is plain data and safe to show anywhere, the browser
- * included. Their password and authenticator secrets are not here:
- * they are in src/server/demo/credentials.ts, which only the server
- * can import. Never seed the personas into a database that holds real
+ * This file is plain data and holds no secret. Keep it out of client
+ * components all the same: scripts/check-build.mjs fails when an
+ * address from here reaches the browser's files. Their password and
+ * authenticator secrets are in src/server/demo/credentials.ts, which
+ * only the server can import. Never seed the personas into a database that holds real
  * accounts.
  */
 
@@ -15,6 +16,8 @@ import type { Role } from '~domain/authz/roles'
 export const PERSONA_KEYS = [
   'jordan',
   'sam',
+  'dana',
+  'casey',
   'riley',
   'morgan',
   'avery',
@@ -31,17 +34,14 @@ export interface Persona {
   /** Whether the persona starts with an authenticator app set up. */
   authenticator: boolean
   /**
-   * Whether the persona starts with their identity verified. Only a
-   * customer can be: staff have no customer record to verify.
+   * Whether the persona starts verified, as a person or for a business.
+   * Only a customer can be: staff have no customer record to verify.
    */
   verified: boolean
+  /** Whether the persona signs in for a business, and not as a person. */
+  business: boolean
   /** Who they are, in a few words. */
   about: string
-  /**
-   * What a visitor finds when they pick this persona on the demo page.
-   * One sentence.
-   */
-  startsWith: string
 }
 
 export const PERSONAS: readonly Persona[] = [
@@ -53,10 +53,9 @@ export const PERSONAS: readonly Persona[] = [
     roles: ['customer'],
     authenticator: true,
     verified: true,
+    business: false,
     about:
-      'A customer with a verified identity and an authenticator app, who can move money',
-    startsWith:
-      'Dollars, ACUSD and shares to spend, with a history of deposits, orders and withdrawals.',
+      'A customer with money to spend: dollars, digital dollars and shares',
   },
   {
     key: 'sam',
@@ -66,10 +65,31 @@ export const PERSONAS: readonly Persona[] = [
     roles: ['customer'],
     authenticator: false,
     verified: false,
+    business: false,
+    about: 'A new customer, before any identity check',
+  },
+  {
+    key: 'dana',
+    id: 'persona_dana_ortiz',
+    name: 'Dana Ortiz',
+    email: 'dana.ortiz@example.org',
+    roles: ['customer'],
+    authenticator: true,
+    verified: true,
+    business: true,
+    about: 'A customer that is a business, checked and approved',
+  },
+  {
+    key: 'casey',
+    id: 'persona_casey_wells',
+    name: 'Casey Wells',
+    email: 'casey.wells@example.org',
+    roles: ['customer'],
+    authenticator: true,
+    verified: true,
+    business: false,
     about:
-      'A new customer who has not verified their identity or set up a second factor',
-    startsWith:
-      'What a customer sees before onboarding, with no verified identity and no authenticator.',
+      'A customer whose account the demo has frozen, after a stranger got in',
   },
   {
     key: 'riley',
@@ -79,9 +99,8 @@ export const PERSONAS: readonly Persona[] = [
     roles: ['ops_reviewer'],
     authenticator: true,
     verified: false,
-    about: 'Ops staff who review',
-    startsWith:
-      'An identity application and a held withdrawal, each waiting for a decision.',
+    business: false,
+    about: 'Staff who review applications and held payments',
   },
   {
     key: 'morgan',
@@ -91,9 +110,9 @@ export const PERSONAS: readonly Persona[] = [
     roles: ['ops_admin'],
     authenticator: true,
     verified: false,
-    about: 'Ops staff who can also change roles',
-    startsWith:
-      'The whole console: parked transfers, stuck work, a dead outbox event and user roles.',
+    business: false,
+    about:
+      'Staff who handle the rest: stuck payments, differences with the bank and big approvals',
   },
   {
     key: 'avery',
@@ -103,9 +122,8 @@ export const PERSONAS: readonly Persona[] = [
     roles: ['auditor'],
     authenticator: true,
     verified: false,
-    about: 'An auditor with read-only access',
-    startsWith:
-      'Every queue, the ledger and the audit log, to read and never to change.',
+    business: false,
+    about: 'An auditor, who sees everything and changes nothing',
   },
 ]
 

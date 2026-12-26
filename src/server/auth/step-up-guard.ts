@@ -1,7 +1,12 @@
 import 'server-only'
 
 import type { AuditActorType } from '~domain/audit/types'
-import { STEP_UP_ERROR_CODES, type StepUpScope } from '~domain/step-up/policy'
+import { requestDigest, type ProtectedRequest } from '~domain/step-up/digest'
+import {
+  coversOneRequest,
+  STEP_UP_ERROR_CODES,
+  type StepUpScope,
+} from '~domain/step-up/policy'
 import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
 
@@ -53,8 +58,12 @@ export interface StepUpGuardContext {
   actorType: Extract<AuditActorType, 'user' | 'operator'>
   /** `off` is the kill switch. See docs/adr/0009. */
   enforcement: 'on' | 'off'
-  /** What is being protected, for the audit row of a bypass. */
-  operationId: string
+  /**
+   * What is being protected, as its route read it. A grant for one request
+   * has to be for this one. The operation also names it in the audit row
+   * of a bypass.
+   */
+  request: ProtectedRequest
   requestId?: string
   now: Date
 }
@@ -72,6 +81,10 @@ export type StepUpPass =
  * - The only thing that passes is a grant row for this user, this
  *   session and this scope that has not expired and, if single use, has
  *   not been spent. Nothing the browser sends counts.
+ * - Where the scope covers one request, the row has to hold the digest of
+ *   this request, worked out here from what arrived. Another amount or
+ *   another payee is another request: it is refused as if there were no
+ *   grant at all.
  * - A single-use grant is spent in `tx`, the transaction of the write.
  *   If the write rolls back, the grant is not spent. If it commits, the
  *   grant is gone with it.
@@ -98,7 +111,7 @@ export function requireStepUp(scope: StepUpScope) {
       await writeAudit(tx, {
         actor: { type: context.actorType, id: session.user.id },
         action: 'auth.step_up.bypassed',
-        entity: { type: 'api_operation', id: context.operationId },
+        entity: { type: 'api_operation', id: context.request.operationId },
         severity: 'critical',
         trigger: 'api',
         requestId: context.requestId,
@@ -113,6 +126,9 @@ export function requireStepUp(scope: StepUpScope) {
         userId: session.user.id,
         sessionId: session.id,
         scope,
+        requestDigest: coversOneRequest(scope)
+          ? requestDigest(context.request)
+          : null,
         now,
       })
     } catch (error) {

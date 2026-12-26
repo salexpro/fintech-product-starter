@@ -19,7 +19,7 @@ export interface StepUpButtonProps extends Omit<ButtonProps, 'asChild'> {
 }
 
 const HINTS = {
-  required: 'Asks for your authenticator code first',
+  required: 'Asks you to verify it is you first',
   verified: 'You verified a moment ago',
 } as const
 

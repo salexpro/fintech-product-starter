@@ -1,18 +1,22 @@
 import { z } from 'zod'
 
-import type { PasteRefusal } from '@acme/ui'
+import { finishAmount, type PasteRefusal } from '@acme/ui'
 
 import { ASSETS, type AssetCode } from '~domain/money/assets'
 import { MoneyError, parseDecimal } from '~domain/money/decimal'
 import { formatMoney } from '~domain/money/format'
 import { checkAddress, checkLabel } from '~domain/transfers/destinations'
+import { checkDemoDeposit, checkDemoWithdrawal } from '~domain/demo/limits'
+import { ROOM_ERROR_CODES } from '~domain/limits/room'
 import { checkTransferAmount } from '~domain/transfers/limits'
 import {
   TRANSFER_ERROR_CODES,
   type TransferAsset,
   type TransferKind,
 } from '~domain/transfers/transfer'
+import { checkPersonName } from '~domain/travel-rule/names'
 import { ApiError, isApiError } from '~lib/api/errors'
+import type { components } from '~lib/api/schema.gen'
 
 /** Minor units of a decimal string, or null for one that is not an amount. */
 function unitsOf(text: string, scale: number): bigint | null {
@@ -25,14 +29,22 @@ function unitsOf(text: string, scale: number): bigint | null {
 }
 
 /**
+ * What to say of an amount, in minor units, that there is no room for under
+ * the limits over time (useRoom). Null for one there is room for.
+ */
+export type RefusalFor = (units: bigint) => string | null
+
+/**
  * The amount of a transfer, checked with the server's own limits and
- * words, and against what the customer has available when the form
- * knows it. The server checks again, and its answer wins.
+ * words, and against what the customer has available and may move now when
+ * the form knows it. The server checks again, and its answer wins.
  */
 function amountRule(
   kind: TransferKind,
   asset: TransferAsset,
-  available?: string
+  available?: string,
+  demoCaps = false,
+  refusalFor?: RefusalFor
 ) {
   const { scale } = ASSETS[asset]
   return z.string().superRefine((value, context) => {
@@ -51,6 +63,18 @@ function amountRule(
       })
       return
     }
+    // In the demo the hint names the demo's cap, so a refusal names the
+    // same one: never the product's larger limit beside it
+    if (demoCaps) {
+      const capped =
+        kind === 'deposit'
+          ? checkDemoDeposit(units)
+          : checkDemoWithdrawal(asset, units)
+      if (!capped.ok) {
+        context.addIssue({ code: 'custom', message: capped.message })
+        return
+      }
+    }
     const check = checkTransferAmount(kind, asset, units)
     if (!check.ok) {
       context.addIssue({ code: 'custom', message: check.message })
@@ -62,7 +86,10 @@ function amountRule(
         code: 'custom',
         message: `You have ${formatMoney(spendable, asset)} available.`,
       })
+      return
     }
+    const refusal = refusalFor?.(units)
+    if (refusal) context.addIssue({ code: 'custom', message: refusal })
   })
 }
 
@@ -76,10 +103,13 @@ export function transferFormSchema(
   kind: TransferKind,
   asset: TransferAsset = 'USD',
   /** What the customer can spend, for a withdrawal. A decimal string. */
-  available?: string
+  available?: string,
+  /** Whether the demo's caps apply, as the form's hint says (useDemoCaps). */
+  demoCaps = false,
+  refusalFor?: RefusalFor
 ) {
   return z.object({
-    amount: amountRule(kind, asset, available),
+    amount: amountRule(kind, asset, available, demoCaps, refusalFor),
     fundingSourceId: z.string().min(1, { error: 'Choose an account.' }),
   })
 }
@@ -87,16 +117,95 @@ export function transferFormSchema(
 /** The form of a withdrawal of ACUSD to an address on the list. */
 export function chainWithdrawalSchema(
   /** ACUSD the customer can spend. A decimal string. */
-  available?: string
+  available?: string,
+  /** Whether the demo's caps apply (useDemoCaps). */
+  demoCaps = false,
+  refusalFor?: RefusalFor
 ) {
   return z.object({
-    amount: amountRule('withdrawal', 'ACUSD', available),
+    amount: amountRule('withdrawal', 'ACUSD', available, demoCaps, refusalFor),
     destinationId: z.string().min(1, { error: 'Choose an address.' }),
   })
 }
 
+/**
+ * What a transfer does and how much, for its button and for the dialog
+ * that asks for its code: "Withdraw $30.00", "Send 5.00 ACUSD". An amount
+ * the form would refuse is left out, so it never stands on a button as if
+ * it could be sent.
+ */
+export function actionLabel(
+  action: 'Deposit' | 'Withdraw' | 'Send',
+  asset: TransferAsset,
+  amount: string,
+  schema: { shape: { amount: z.ZodType } }
+): string {
+  const finished = finishAmount(amount)
+  return schema.shape.amount.safeParse(finished).success
+    ? `${action} ${formatMoney(parseDecimal(finished, ASSETS[asset].scale), asset)}`
+    : action
+}
+
+/** The choice for a provider that is not on the list. */
+export const ANOTHER_PROVIDER = 'another'
+
+/** The answers about an address as its form holds them. Empty until given. */
+export interface DetailsFormValues {
+  heldBy: string
+  providerId: string
+  recipient: string
+  recipientName: string
+}
+
+export const EMPTY_DETAILS: DetailsFormValues = {
+  heldBy: '',
+  providerId: '',
+  recipient: '',
+  recipientName: '',
+}
+
+type DestinationDetails = components['schemas']['DestinationDetails']
+
+/** Reads the answers into what the route takes, or says what is missing. */
+const detailsRule = z
+  .object({
+    heldBy: z.string(),
+    providerId: z.string(),
+    recipient: z.string(),
+    recipientName: z.string(),
+  })
+  .transform((values, context): DestinationDetails => {
+    const missing = (path: keyof DetailsFormValues, message: string) => {
+      context.addIssue({ code: 'custom', path: [path], message })
+      return z.NEVER
+    }
+    const { heldBy, providerId, recipient, recipientName } = values
+    if (heldBy !== 'provider' && heldBy !== 'self_hosted') {
+      missing('heldBy', 'Choose who holds the wallet.')
+    }
+    if (heldBy === 'provider' && providerId === '') {
+      missing('providerId', 'Choose the provider.')
+    }
+    if (recipient !== 'self' && recipient !== 'other') {
+      return missing('recipient', 'Choose who receives the money.')
+    }
+    const wallet =
+      heldBy === 'provider'
+        ? {
+            heldBy: 'provider' as const,
+            providerId: providerId === ANOTHER_PROVIDER ? null : providerId,
+          }
+        : { heldBy: 'self_hosted' as const }
+    if (recipient === 'self') return { ...wallet, recipient }
+    const name = checkPersonName(recipientName)
+    return name.ok
+      ? { ...wallet, recipient, recipientName: name.name }
+      : missing('recipientName', name.message)
+  })
+
 /** The form that adds an address, with the server's own checks. */
 export const destinationFormSchema = z.object({
+  details: detailsRule,
   label: z.string().superRefine((value, context) => {
     const check = checkLabel(value)
     if (!check.ok) context.addIssue({ code: 'custom', message: check.message })
@@ -144,22 +253,28 @@ export function issuesOf(error: {
   return errors
 }
 
-/** Whether an error is the server's refusal for lack of money. */
-export function isInsufficientFunds(error: unknown): boolean {
-  return (
-    isApiError(error) && error.code === TRANSFER_ERROR_CODES.insufficient_funds
-  )
+/** The refusals that another amount would not get. */
+const ABOUT_THE_AMOUNT: readonly string[] = [
+  TRANSFER_ERROR_CODES.insufficient_funds,
+  ...Object.values(ROOM_ERROR_CODES),
+]
+
+/**
+ * Whether an error is the server's refusal of the amount: for lack of
+ * money, or of room under the limits.
+ */
+export function isAmountRefused(error: unknown): boolean {
+  return isApiError(error) && ABOUT_THE_AMOUNT.includes(error.code)
 }
 
 /**
- * A refusal for lack of money is about the amount, so the form shows
- * it under that field, as it shows its own check. Any other error goes
- * on as it came.
+ * Such a refusal is shown under the amount, as the form shows its own
+ * check. Any other error goes on as it came.
  */
-export function insufficientFundsOnAmount(error: unknown): never {
+export function refusalOnAmount(error: unknown): never {
   if (
     isApiError(error) &&
-    isInsufficientFunds(error) &&
+    isAmountRefused(error) &&
     error.problem &&
     Object.keys(error.fieldErrors).length === 0
   ) {

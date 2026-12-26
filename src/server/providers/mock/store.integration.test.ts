@@ -5,6 +5,8 @@ import { PROVIDER_KINDS } from '~domain/providers/kinds'
 import { createDb, createPool, withTx } from '~server/db/client'
 import { mockProviderRecords } from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
+import { createMockBroker } from '~server/providers/broker/mock'
+import { createMockIssuer } from '~server/providers/issuer/mock'
 import { pgError } from '~test/setup/pg-error'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
@@ -76,6 +78,27 @@ describe('mockStore', () => {
 
   it('gives null for a reference it does not have', async () => {
     expect(await railsStore().get('mock_tr_nothing')).toBeNull()
+  })
+
+  it('finds a record by the key of its call, and makes none by looking', async () => {
+    const store = railsStore()
+    const key = unique('evt')
+    expect(await store.find(key)).toBeNull()
+    expect(await rowsWithKey(key)).toEqual([])
+
+    const made = await store.create({
+      reference: unique('mock_tr'),
+      idempotencyKey: key,
+      data: accepted(),
+    })
+    expect(await store.find(key)).toMatchObject({
+      reference: made.reference,
+      idempotencyKey: key,
+      data: accepted(),
+    })
+    // Another kind of provider has its own keys
+    const custody = mockStore<MockTransfer>('custody', { db: () => t.db })
+    expect(await custody.find(key)).toBeNull()
   })
 
   it('answers a second create under one idempotency key with the first record', async () => {
@@ -559,5 +582,51 @@ describe('mock_provider_records in the database', () => {
     )
     expect(error.code).toBe('23505')
     expect(error.constraint).toBe('mock_provider_records_idempotency_key')
+  })
+})
+
+describe('asking whether a call arrived', () => {
+  const now = new Date('2026-03-01T10:00:00.000Z')
+  const store = { db: () => t.db }
+
+  it('has the broker name the order of a key, and place none', async () => {
+    const broker = createMockBroker({ store, delaySeconds: () => 20 })
+    const key = unique('order-submit')
+    expect(await broker.findOrder(key, now)).toBeNull()
+    const { ref } = await broker.placeOrder({
+      key,
+      orderId: crypto.randomUUID(),
+      symbol: 'NOVA',
+      side: 'buy',
+      type: 'limit',
+      quantity: 1_000_000n,
+      worstPrice: 1n,
+      expiresAt: new Date(now.getTime() + 86_400_000),
+      now,
+    })
+    expect(await broker.findOrder(key, now)).toEqual(
+      await broker.getOrder(ref, now)
+    )
+  })
+
+  it('has the issuer name the request of a key, and make none', async () => {
+    const issuer = createMockIssuer({ store, delaySeconds: () => 20 })
+    const key = unique('mint')
+    expect(await issuer.find(key, now)).toBeNull()
+    const { ref } = await issuer.mint({
+      key,
+      conversionId: crypto.randomUUID(),
+      usdAmount: 40_00n,
+      now,
+    })
+    expect(await issuer.find(key, now)).toEqual({
+      ref,
+      status: 'pending',
+      reason: null,
+    })
+    const later = new Date(now.getTime() + 21_000)
+    expect(await issuer.find(key, later)).toEqual(
+      await issuer.status(ref, later)
+    )
   })
 })

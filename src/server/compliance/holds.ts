@@ -2,15 +2,17 @@ import 'server-only'
 
 import { and, desc, eq, sql } from 'drizzle-orm'
 
+import type { ApprovedRequest } from '~domain/approvals/request'
 import { redact } from '~domain/audit/redact'
 import {
   HOLD_ACTION_RESOLUTIONS,
   HOLD_AGGREGATE,
   holdMachine,
+  isHoldNoteFor,
   maskCounterpartyReference,
   type HoldAction,
+  type HoldNote,
   type HoldReason,
-  type HoldRejectNote,
 } from '~domain/compliance/holds'
 import {
   screeningEvent,
@@ -202,12 +204,17 @@ export interface DecideHoldInput {
   /** The hold as lockHold returned it, in this transaction. */
   hold: ScreeningHold
   action: HoldAction
-  /** Why, for a rejection. Null for a release. */
-  note: HoldRejectNote | null
+  /**
+   * Why, from the list of the action. Null only for a release a second
+   * person approves that was asked for before a release said why.
+   */
+  note: HoldNote | null
   /** The user id of the member of staff who decides. */
   actorId: string
   at: Date
   requestId?: string
+  /** The request this carries out, when a second person approved it. */
+  approved?: ApprovedRequest
 }
 
 /**
@@ -229,8 +236,9 @@ export async function decideHold(
   const { hold, action, actorId } = input
   const to = HOLD_ACTION_RESOLUTIONS[action]
   holdMachine.assertTransition(hold.state, to)
-  if ((action === 'reject') !== (input.note !== null)) {
-    throw new RangeError('A rejection has a note, and a release has none')
+  const askedBefore = action === 'release' && input.approved !== undefined
+  if (input.note === null ? !askedBefore : !isHoldNoteFor(action, input.note)) {
+    throw new RangeError('A decision has a note from the list of its action')
   }
 
   // The columns are named one by one. The version is never among them:
@@ -260,6 +268,7 @@ export async function decideHold(
     from: hold.state,
     to,
     reason: input.note,
+    detail: { ...input.approved },
     actor,
     requestId: input.requestId,
   })
@@ -282,6 +291,7 @@ export async function decideHold(
       customerId: hold.customerId,
       asset: hold.asset,
       amount: holdAmount(hold),
+      ...input.approved,
     },
   })
   // On the subject's own aggregate, so it queues behind the subject's

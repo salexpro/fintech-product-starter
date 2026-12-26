@@ -7,13 +7,16 @@ import {
   HOLD_ACTIONS,
   HOLD_AGGREGATE,
   HOLD_ERROR_CODES,
+  HOLD_NOTE_LABELS,
   HOLD_REASONS,
   HOLD_REJECT_NOTE_LABELS,
   HOLD_REJECT_NOTES,
+  HOLD_RELEASE_NOTE_LABELS,
+  HOLD_RELEASE_NOTES,
   HOLD_STATES,
   holdMachine,
+  isHoldNoteFor,
   isHoldReason,
-  isHoldRejectNote,
   maskCounterpartyReference,
   PROVIDER_REVIEW_REASONS,
 } from './holds'
@@ -101,22 +104,39 @@ describe('the reasons', () => {
   })
 })
 
-describe('the notes of a rejection', () => {
+describe('the notes of a decision', () => {
   it('are reason codes with a label each', () => {
-    expect(new Set(HOLD_REJECT_NOTES).size).toBe(HOLD_REJECT_NOTES.length)
-    expect(Object.keys(HOLD_REJECT_NOTE_LABELS).sort()).toEqual(
-      [...HOLD_REJECT_NOTES].sort()
-    )
-    for (const note of HOLD_REJECT_NOTES) {
-      expect(isReasonCode(note), note).toBe(true)
-      expect(isHoldRejectNote(note)).toBe(true)
-      expect(HOLD_REJECT_NOTE_LABELS[note].length).toBeGreaterThan(5)
+    const lists = [
+      [HOLD_RELEASE_NOTES, HOLD_RELEASE_NOTE_LABELS],
+      [HOLD_REJECT_NOTES, HOLD_REJECT_NOTE_LABELS],
+    ] as const
+    for (const [notes, labels] of lists) {
+      expect(new Set(notes).size).toBe(notes.length)
+      expect(Object.keys(labels).sort()).toEqual([...notes].sort())
+      for (const note of notes) {
+        expect(isReasonCode(note), note).toBe(true)
+        expect(HOLD_NOTE_LABELS[note].length).toBeGreaterThan(5)
+      }
     }
   })
 
-  it('refuse free text', () => {
-    for (const value of ['Looks wrong to me', 'other', '', null, undefined]) {
-      expect(isHoldRejectNote(value)).toBe(false)
+  it('are never in both lists, so a note says which decision it is for', () => {
+    const both = [...HOLD_RELEASE_NOTES, ...HOLD_REJECT_NOTES]
+    expect(new Set(both).size).toBe(both.length)
+  })
+
+  it('are taken by their own decision, and refuse free text', () => {
+    for (const note of HOLD_RELEASE_NOTES) {
+      expect(isHoldNoteFor('release', note)).toBe(true)
+      expect(isHoldNoteFor('reject', note)).toBe(false)
+    }
+    for (const note of HOLD_REJECT_NOTES) {
+      expect(isHoldNoteFor('reject', note)).toBe(true)
+      expect(isHoldNoteFor('release', note)).toBe(false)
+    }
+    for (const value of ['Looks fine to me', 'other', '', null, undefined]) {
+      expect(isHoldNoteFor('release', value)).toBe(false)
+      expect(isHoldNoteFor('reject', value)).toBe(false)
     }
   })
 })

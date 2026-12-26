@@ -14,6 +14,13 @@ export function isDemoPersonaId(userId: string): boolean {
   return PERSONAS.some((persona) => persona.id === userId)
 }
 
+/**
+ * The one demo person whose account a visitor may freeze and let go on. The
+ * demo world freezes it, so there is a frozen account to find, and to see
+ * from the customer's side (src/server/demo/world/build.ts).
+ */
+export const FREEZABLE_PERSONA_ID = 'persona_casey_wells'
+
 /** Why a change to a demo person is refused, for each kind of change. */
 export const DEMO_PERSON_FIXED_COPY = {
   roles:
@@ -25,9 +32,15 @@ export const DEMO_PERSON_FIXED_COPY = {
   sessions:
     'Other visitors are signed in as this demo person too, so signing out the other sessions is off in the demo.',
   address:
-    'This address came with the demo, and the tour needs it. You can remove an address you added yourself.',
+    'This address came with the demo, and the next visitor needs it too. You can remove an address you added yourself.',
   signIn:
     'The demo people are shared by every visitor, so their sign-in cannot change here. To try setting up an authenticator, start as a new customer.',
+  backupCodes:
+    'The demo people are shared by every visitor, so none of them has backup codes. To get some, start as a new customer and set up an authenticator.',
+  passkeys:
+    'The demo people are shared by every visitor, so none of them has a passkey. To add one of your own, start as a new customer.',
+  freeze:
+    'Every visitor shares the people of the demo, so this account cannot be frozen here. Try it on Casey Wells, who is there for that.',
   onboarding:
-    'The demo people are shared by every visitor, so their identity checks stay as they are. To go through onboarding, start as a new customer.',
+    'The demo people are shared by every visitor, so what was checked about them stays as it is. To go through onboarding, start as a new customer.',
 } as const

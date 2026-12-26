@@ -73,6 +73,10 @@ function describeWithdrawal(move: TransferMove): Words | null {
       )
     case 'held':
       return IN_REVIEW
+    // Only a send to an address comes here. The words are the same
+    // whether a provider or a person looks
+    case 'exchanging':
+      return step("Checking the recipient's details")
     case 'submitted':
       return step(
         move.rail === 'bank' ? 'Sent to the bank' : 'Sent to the network'

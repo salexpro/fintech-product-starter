@@ -16,6 +16,10 @@ open up.
 - The pages: `/app/onboarding` and the mock's check at
   `/app/onboarding/check/[reference]`
 
+This page is about a person. The first question of `/app/onboarding` is
+who the account is for, and a business goes on in
+[business onboarding](business-onboarding.md).
+
 ## What the person is asked
 
 Every answer is a choice from a fixed list:
@@ -259,8 +263,9 @@ the details.
 ## Try it
 
 Sign in as Sam Patel (`sam.patel@example.org`), the persona who has not
-been verified. The overview shows a card to finish setting up. On
-`/app/onboarding`, answer the questions and send, open the check, pick
+been verified. The home page shows a card to finish setting up, and
+each form that moves money says why it is closed, with a link to here. On
+`/app/onboarding`, choose "For myself", answer the questions and send, open the check, pick
 an outcome, and watch the page move on by itself. Pick "Send to a
 reviewer" and then decide it as Riley Chen at `/ops/kyc`.
 

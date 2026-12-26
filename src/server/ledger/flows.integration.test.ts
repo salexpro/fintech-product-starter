@@ -1,4 +1,3 @@
-import { and, eq, like, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { Journal } from '~domain/ledger/journal'
@@ -28,12 +27,13 @@ import {
 import { getInstrument } from '~domain/money/assets'
 import { notional } from '~domain/money/notional'
 import { withTx } from '~server/db/client'
-import { ledgerAccounts, ledgerBalances } from '~server/db/schema'
+import { uuidV5 } from '~server/outbox/event-id'
 import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { heldBy, postJournals as post } from '~test/setup/test-ledger'
 
-import { customerBalances } from './balances'
-import { post } from './post'
+import { balances, customerBalances } from './balances'
+import type { Balance } from './port'
 
 // Every sequence of templates a flow posts, walked through post() on a
 // real database. After every commit the customer must see at least
@@ -62,7 +62,7 @@ interface Holding {
 interface Step {
   /** What happened, for the message when the check fails. */
   name: string
-  /** Posted together, in one transaction: one commit point. */
+  /** Posted together, in one call: one commit point. */
   journals: readonly Journal[]
   /** What the customer is owed once the step has committed. */
   owed: Holding
@@ -100,9 +100,7 @@ function shortfalls(seen: Holding, owed: Holding): string[] {
 async function walk(customerId: string, steps: readonly Step[]) {
   const problems: string[] = []
   for (const step of steps) {
-    await withTx(t.db, async (tx) => {
-      for (const journal of step.journals) await post(tx, journal)
-    })
+    await withTx(t.db, (tx) => post(tx, ...step.journals))
     for (const short of shortfalls(await visibleTo(customerId), step.owed)) {
       problems.push(`after ${step.name}: ${short}`)
     }
@@ -113,7 +111,7 @@ async function walk(customerId: string, steps: readonly Step[]) {
 let count = 0
 const ref = (prefix: string) => {
   count += 1
-  return `${prefix}_${count}`
+  return uuidV5(`${prefix}_${count}`)
 }
 
 const usd = (cents: bigint) => cents * PER_CENT
@@ -823,15 +821,14 @@ const walks: Record<string, Walk> = {
   },
 }
 
+const dollarsIn = (held: readonly Balance[]): bigint =>
+  held
+    .filter(({ asset }) => asset === 'USD')
+    .reduce((sum, { amount }) => sum + amount, 0n)
+
 /** Cents in every bucket of one account, in USD. */
-async function dollarsAt(code: string): Promise<bigint> {
-  const [row] = await t.db
-    .select({ total: sql<string>`coalesce(sum(${ledgerBalances.amount}), 0)` })
-    .from(ledgerBalances)
-    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerBalances.accountId))
-    .where(and(eq(ledgerAccounts.code, code), eq(ledgerBalances.asset, 'USD')))
-  return BigInt(row.total)
-}
+const dollarsAt = async (code: string): Promise<bigint> =>
+  dollarsIn(await balances(t.db, code))
 
 const bankCash = () => dollarsAt('plat:bank')
 
@@ -840,16 +837,8 @@ const bankCash = () => dollarsAt('plat:bank')
  * and the reserve behind the stablecoin. With the broker settled, the
  * bank's cash is exactly this, so a withdrawal is always covered.
  */
-async function dollarsOwed(): Promise<bigint> {
-  const [customers] = await t.db
-    .select({ total: sql<string>`coalesce(sum(${ledgerBalances.amount}), 0)` })
-    .from(ledgerBalances)
-    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerBalances.accountId))
-    .where(
-      and(like(ledgerAccounts.code, 'cust:%'), eq(ledgerBalances.asset, 'USD'))
-    )
-  return BigInt(customers.total) + (await dollarsAt('plat:reserve'))
-}
+const dollarsOwed = async (): Promise<bigint> =>
+  dollarsIn(await heldBy(t, 'customer')) + (await dollarsAt('plat:reserve'))
 
 describe('every flow, through post()', () => {
   it.each(Object.entries(walks))(

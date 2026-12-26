@@ -28,6 +28,24 @@ export const mockSettleSeconds = 3
 /** The tag of the smoke tests, the only ones that run against a deployment. */
 export const SMOKE_TAG = '@smoke'
 
+/**
+ * Where the app keeps its ledger. With E2E_LEDGER_STORE=tigerbeetle it is the
+ * TigerBeetle that docker-compose.yml starts, or the one that
+ * E2E_TIGERBEETLE_ADDRESSES names.
+ */
+function ledgerEnvFrom(
+  env: Record<string, string | undefined>
+): Record<string, string> {
+  return env.E2E_LEDGER_STORE === 'tigerbeetle'
+    ? {
+        LEDGER_STORE: 'tigerbeetle',
+        TIGERBEETLE_ADDRESSES:
+          env.E2E_TIGERBEETLE_ADDRESSES ?? '127.0.0.1:3001',
+        TIGERBEETLE_CLUSTER_ID: '0',
+      }
+    : {}
+}
+
 /** The settings of a run, from the variables it was started with. */
 export function settingsFrom(env: Record<string, string | undefined>) {
   /**
@@ -41,10 +59,12 @@ export function settingsFrom(env: Record<string, string | undefined>) {
   /**
    * The database the app under test uses. The global setup builds a
    * template next to it, and each spec file starts from a fresh copy
-   * of that template.
+   * of that template. Each ledger store has its own, because the app
+   * does not start on a database whose ledger is in the other.
    */
   const databaseUrl =
-    env.E2E_DATABASE_URL ?? 'postgres://acme:acme@localhost:5432/acme_e2e'
+    env.E2E_DATABASE_URL ??
+    `postgres://acme:acme@localhost:5432/${env.E2E_LEDGER_STORE === 'tigerbeetle' ? 'acme_tigerbeetle_e2e' : 'acme_e2e'}`
 
   return {
     remoteBaseUrl,
@@ -56,7 +76,7 @@ export function settingsFrom(env: Record<string, string | undefined>) {
      * signs in and moves money, and resets a database of its own.
      */
     grep: remoteBaseUrl ? new RegExp(SMOKE_TAG) : undefined,
-    appEnv: appEnvFor(baseURL, databaseUrl),
+    appEnv: { ...appEnvFor(baseURL, databaseUrl), ...ledgerEnvFrom(env) },
   }
 }
 
@@ -82,6 +102,9 @@ function appEnvFor(
   return {
     DATABASE_URL: databaseUrl,
     DATABASE_POOL_MAX: '5',
+    LEDGER_STORE: 'postgres',
+    TIGERBEETLE_ADDRESSES: '',
+    TIGERBEETLE_CLUSTER_ID: '',
     AUTH_SECRET: authSecret,
     CRON_SECRET: cronSecret,
     NEXT_PUBLIC_SITE_URL: baseURL,
@@ -91,16 +114,35 @@ function appEnvFor(
     AUTH_SIGN_UP_ENABLED: 'false',
     STEP_UP_ENFORCEMENT: 'on',
     KYC_PROVIDER: 'mock',
+    KYB_PROVIDER: 'mock',
     SCREENING_PROVIDER: 'mock',
     RAILS_PROVIDER: 'mock',
     CUSTODY_PROVIDER: 'mock',
     ISSUER_PROVIDER: 'mock',
     BROKER_PROVIDER: 'mock',
     MARKET_DATA_PROVIDER: 'mock',
+    STATEMENTS_PROVIDER: 'mock',
+    TRAVEL_RULE_PROVIDER: 'mock',
+    ALERTS_PROVIDER: 'mock',
+    ALERT_WEBHOOK_URL: '',
+    HEARTBEAT_URL: '',
+    EMAIL_PROVIDER: 'mock',
+    // No schedule calls the app under test
+    SCHEDULE_LATE_AFTER_MINUTES: '10080',
     MOCK_SETTLE_SECONDS: String(mockSettleSeconds),
     DESTINATION_COOL_OFF_HOURS: '24',
     // One hour with the mock bank
     BANK_RETURN_WINDOW_HOURS: '',
+    DEPOSIT_HOLD_DAYS: '5',
+    RECOVERY_HOLD_HOURS: '24',
+    BENEFICIAL_OWNER_THRESHOLD_BPS: '2500',
+    KYB_RETENTION_DAYS: '1827',
+    TRAVEL_RULE_EXCHANGE_FROM: '0',
+    TRAVEL_RULE_CONTROL_FROM: '1000',
+    TRAVEL_RULE_ANSWER_HOURS: '24',
+    TRAVEL_RULE_RETENTION_DAYS: '1827',
+    // Above what the other journeys release, resolve and settle
+    SECOND_APPROVAL_FROM: '400',
     VERCEL_GIT_COMMIT_SHA: '',
     NEXT_TELEMETRY_DISABLED: '1',
   }
@@ -108,6 +150,9 @@ function appEnvFor(
 
 export const { remoteBaseUrl, port, baseURL, databaseUrl, grep, appEnv } =
   settingsFrom(process.env)
+
+/** Whether the app under test keeps its ledger in TigerBeetle. */
+export const onTigerBeetle = appEnv.LEDGER_STORE === 'tigerbeetle'
 
 /**
  * The settings of the run in demo mode (playwright.demo.config.ts): the

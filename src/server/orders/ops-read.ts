@@ -1,6 +1,7 @@
 import 'server-only'
 
-import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, notInArray, or, sql, type SQL } from 'drizzle-orm'
+import { ORDER_STATES_UNDER_WAY } from '~domain/customers/under-way'
 import type { z } from 'zod'
 
 import { ASSETS, PRICE_SCALE, SHARE_SCALE } from '~domain/money/assets'
@@ -31,14 +32,15 @@ import type {
 import { postingsFor } from '~server/ops'
 import { auditTrail } from '~server/ops/audit-trail'
 import { notOwnedBy } from '~server/ops/own-records'
+import { customerNames } from '~server/ops/people'
 import { timelineOf, toTimeline } from '~server/transitions'
+import { hasDeadEvent } from '~server/work/unfinished'
 
 import { ORDER_AGGREGATE } from './events'
 import {
   afterCursor,
   customerRowOf,
   customerViewOf,
-  deadEventOf,
   decodeOpsCursor,
   encodeOpsCursor,
   eventFlagsOf,
@@ -79,11 +81,17 @@ function stuckReason(
 /** An order as the ops list shows it. `stuck` is the sweeper's rule. */
 export function opsOrderSummaryOf(
   order: Order,
-  context: { stuck: boolean; dead: boolean; now: Date }
+  context: {
+    stuck: boolean
+    dead: boolean
+    now: Date
+    customerName: string | null
+  }
 ): OpsOrderSummaryBody {
   return {
     id: order.id,
     customerId: order.customerId,
+    customerName: context.customerName,
     symbol: order.symbol,
     side: order.side,
     type: order.type,
@@ -111,10 +119,14 @@ export function opsOrderSummaryOf(
 
 export interface OpsOrderFilters {
   state?: OrderState
+  /** Only what is over, however it ended (ORDER_STATES_UNDER_WAY). */
+  hasEnded?: boolean
   side?: OrderSide
   symbol?: InstrumentSymbol
   customerId?: string
   orderId?: string
+  /** The id of an order, or of a customer. */
+  search?: string
 }
 
 /** The name a cursor of a view is written for. */
@@ -153,6 +165,7 @@ export async function listOpsOrders(
     now: Date
     /** The person asking. Their own orders are left out. */
     viewerId: string
+    auth: AuthAdapter
   }
 ): Promise<{ orders: OpsOrderSummaryBody[]; nextCursor: string | null }> {
   const { view, filters, cursor, limit, now } = input
@@ -163,10 +176,16 @@ export async function listOpsOrders(
     notOwnedBy(input.viewerId, orders.customerId),
     view === 'stuck' ? stuck : undefined,
     filters.state ? eq(orders.state, filters.state) : undefined,
+    filters.hasEnded
+      ? notInArray(orders.state, [...ORDER_STATES_UNDER_WAY])
+      : undefined,
     filters.side ? eq(orders.side, filters.side) : undefined,
     filters.symbol ? eq(orders.symbol, filters.symbol) : undefined,
     filters.customerId ? eq(orders.customerId, filters.customerId) : undefined,
     filters.orderId ? eq(orders.id, filters.orderId) : undefined,
+    filters.search
+      ? or(eq(orders.id, filters.search), eq(orders.customerId, filters.search))
+      : undefined,
     afterCursor({ at: orders.createdAt, id: orders.id }, cursor, oldestFirst),
   ]
 
@@ -174,7 +193,7 @@ export async function listOpsOrders(
     .select({
       order: orders,
       stuck: sql<boolean>`${stuck}`,
-      dead: sql<boolean>`${deadEventOf(ORDER_AGGREGATE, orders.id)}`,
+      dead: sql<boolean>`${hasDeadEvent(ORDER_AGGREGATE, orders.id)}`,
     })
     .from(orders)
     .where(and(...conditions))
@@ -188,9 +207,19 @@ export async function listOpsOrders(
 
   const page = rows.slice(0, limit)
   const last = page.at(-1)
+  const nameOf = await customerNames(
+    db,
+    input.auth,
+    page.map((row) => row.order.customerId)
+  )
   return {
     orders: page.map((row) =>
-      opsOrderSummaryOf(row.order, { stuck: row.stuck, dead: row.dead, now })
+      opsOrderSummaryOf(row.order, {
+        stuck: row.stuck,
+        dead: row.dead,
+        now,
+        customerName: nameOf(row.order.customerId),
+      })
     ),
     nextCursor:
       rows.length > limit && last
@@ -235,6 +264,7 @@ const REASON_LABELS: Record<OrderReason, string> = {
   [ORDER_REASONS.time_expired]: 'A limit order reached the end of its day.',
   [ORDER_REASONS.market_time_ended]:
     'A market order was still open at the end of its 15 minutes.',
+  [ORDER_REASONS.account_paused]: 'The account was frozen.',
 }
 
 function reasonText(reason: string | null): string | undefined {
@@ -328,6 +358,7 @@ export async function opsOrderView(
 ): Promise<OpsOrderBody> {
   const { order, auth, viewer, now } = input
   const customer = await customerRowOf(db, order.customerId)
+  const nameOf = await customerNames(db, auth, [customer.id])
   const fills = await fillsOf(db, order.id)
   const moves = await timelineOf(db, ORDER_AGGREGATE, order.id)
   const stuck = await isStuck(db, order.id, now)
@@ -339,7 +370,12 @@ export async function opsOrderView(
   })
 
   return {
-    ...opsOrderSummaryOf(order, { stuck, dead: events.dead, now }),
+    ...opsOrderSummaryOf(order, {
+      stuck,
+      dead: events.dead,
+      now,
+      customerName: nameOf(customer.id),
+    }),
     quotePrice: price(order.quotePrice),
     brokerReference: order.providerRef,
     customer: await customerViewOf(db, auth, customer),

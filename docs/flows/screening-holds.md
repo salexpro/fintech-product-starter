@@ -32,7 +32,7 @@ sequenceDiagram
     actor Ops as Person in ops
 
     Customer->>T: Asks for a withdrawal
-    T->>DB: Saves it, locks the money, appends its event
+    T->>DB: Saves it, appends its event, locks the money
     Note over T,DB: The outbox runs the event's handler
     T->>S: screen(tx, request) in the handler's transaction
     S->>DB: Lock this subject, look for an earlier hold
@@ -46,20 +46,20 @@ sequenceDiagram
         Note over S,P: Down or silent for 5 s, it throws and the outbox retries
         alt Neither a rule nor the provider flagged it
             S-->>T: clear
-            T->>T: Hands the payout to the bank
+            T->>T: Goes on to the payout, or to the Travel Rule
         else A rule or the provider flagged it
             S->>DB: Opens one hold, its first move, an audit row
             Note over S,DB: The provider's reason first, both findings in details
             S-->>T: hold, with the hold's id and reason
             T->>T: Parks the withdrawal under the hold
             Customer->>T: Sees "In review"
-            Ops->>H: Release or Reject, with the version they saw
+            Ops->>H: Release or Reject, with why and the version they saw
             H->>DB: Lock, check the version, ask the gate
             H->>DB: Decide, record the move, audit row at high severity
             H->>DB: Append the screening event on the transfer
             Note over T,DB: The outbox runs the transfers handler
             alt Released
-                T->>T: Hands the payout to the bank
+                T->>T: Goes on to the payout, or to the Travel Rule
             else Rejected
                 T->>T: Gives the locked money back
             end
@@ -106,7 +106,7 @@ decision throws, its transaction rolls back, and the route answers 409
 ```mermaid
 stateDiagram-v2
     [*] --> open: a check flags the movement
-    open --> released: a person releases it
+    open --> released: a person releases it, with a note
     open --> rejected: a person rejects it, with a note
     released --> [*]
     rejected --> [*]
@@ -223,12 +223,13 @@ reason without an entry.
 | Customer     | No        | No      | No     |
 
 - Seeing is `ops:holds:read`. Deciding is `ops:holds:decide`.
+- Both ask why, in a dialog that shows the amount, the customer and
+  where the money goes. Letting money go asks as much as refusing it.
 - Releasing lets money leave, so it also needs a fresh authenticator
-  code, the step-up scope `ops:hold:release`. One code covers ten
-  minutes of releases.
-- Rejecting asks for a note from a fixed list
-  (`HOLD_REJECT_NOTES`). It is never free text: it is stored in logs
-  that cannot be edited.
+  code, the step-up scope `ops:hold:release`. The dialog that asks for
+  the code shows the same facts and the reason. The code is good for
+  that release and no other: this hold, this version, this reason, for
+  five minutes.
 - **Nobody sees a hold about their own money in ops.** For a member of
   staff who is also a customer, a hold on their own account is a hold
   that does not exist: `GET /api/ops/v1/holds/{holdId}` answers 404,
@@ -239,6 +240,25 @@ reason without an entry.
 - **Nobody decides a hold about their own money.** Should such a
   person send a release or a rejection by its id all the same, it is
   refused with 403 `HOLD_OWN_CUSTOMER`, whatever their role.
+
+### Why it was decided
+
+The reason is a note from a fixed list, one list for each decision
+(`HOLD_RELEASE_NOTES` and `HOLD_REJECT_NOTES`). It is never free text: it
+is stored in logs that cannot be edited.
+
+| Release                               | Reject                                 |
+| ------------------------------------- | -------------------------------------- |
+| False match                           | The check was right: a confirmed match |
+| Known counterparty                    | Suspected fraud                        |
+| Checked with the customer             | The counterparty could not be verified |
+| Fits what is known about the customer | The customer asked to cancel           |
+| Checked by hand, without the provider | Outside what the policy allows         |
+
+The note is on the hold, it is the reason of the move in the transitions
+log, and it is in the audit row. The page of the hold shows it under
+Decision and in the timeline. A check on the table refuses a note from
+the other list. A release from before this was asked for has none.
 
 ### The action gate
 
@@ -258,12 +278,14 @@ disabled with the same reason the server would give.
 ### A decision, step by step
 
 `POST /api/ops/v1/holds/{holdId}/release` and `.../reject` carry an
-`Idempotency-Key` and the `expectedVersion` the person looked at.
+`Idempotency-Key`, the `expectedVersion` the person looked at and a
+`note`.
 
-1. The permission, the rate limit and the request, as on every route.
+1. The permission, the rate limit and the request, as on every route. No
+   note, or one from the other list, is 422.
 2. A finished request with the same key gets its stored answer, and
    nothing else happens: a replay appends no second event.
-3. Release only: the step-up grant.
+3. Release only: the step-up grant, for this very request.
 4. The row is locked.
 5. An old version is 409 `STALE_RECORD`. The screen loads the hold
    again. When the fresh copy is still open, it says the hold changed
@@ -272,8 +294,12 @@ disabled with the same reason the server would give.
    left to decide.
 6. The gate. A hold that was decided is 409 `HOLD_DECIDED`, and the
    screen shows that reason and does not send again.
-7. The state, the move, an audit row at high severity and the
-   screening event, in one transaction. Then the background work is
+7. A release from the amount of `SECOND_APPROVAL_FROM` on stops here: it
+   is filed as a request with its note, the answer is 202 and the hold
+   stays open until someone else approves ([second-approval.md](second-approval.md)). A
+   rejection never needs that.
+8. The state, the move and an audit row at high severity, each with the
+   note, and the screening event without it, in one transaction. Then the background work is
    started, so the transfer moves on without waiting for the next
    tick.
 

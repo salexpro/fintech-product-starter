@@ -21,56 +21,73 @@ export function units(text: string): bigint {
   return minus ? -value : value
 }
 
+/** Dollars as the screen writes them: "$1,000.00" for "1000.00". */
+export const dollars = (amount: string) =>
+  `$${amount.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`
+
+/** What a customer has of one asset, as the home page says it. */
 export interface Balance {
+  /** What is held, less what is set aside and what is not here yet. */
   available: bigint
+  /** On its way, whether the total counts it already or not. */
   pending: bigint
+  /** Set aside for a request. */
   locked: bigint
 }
 
 const NONE: Balance = { available: 0n, pending: 0n, locked: 0n }
 
+/** The amount of the line that ends in these words, or none without one. */
+function amountOf(lines: string[], words: string): bigint {
+  const line = lines.find((text) => text.replace(/^\S+ /, '') === words)
+  return line ? units(line) : 0n
+}
+
 /**
- * The customer's balances as the overview shows them, by asset code.
- * An asset the overview does not list holds nothing.
+ * What the customer has, as "What you hold" on the home page shows it, by
+ * asset code. An asset that is not on the list holds nothing.
  *
- * Read at a width where Pending and Locked have columns of their own.
+ * Read at the width of a desktop, where the first column has the name and
+ * the quantity ("Acme Robotics", "2 ACME"), and the last one the value and
+ * what is not free ("$256.80", "$125.00 set aside").
  */
 export async function balancesOnScreen(
   page: Page
 ): Promise<Record<string, Balance>> {
   await page.goto('/app')
-  const table = page.getByRole('table', { name: 'Your balances by asset' })
-  const empty = page.getByText('No balances yet')
+  const table = page.getByRole('table', { name: 'What you hold, by asset' })
+  const empty = page.getByText(
+    'Dollars, ACUSD and shares show here once you have some.'
+  )
   await expect(table.or(empty)).toBeVisible()
   if (await empty.isVisible()) return {}
 
   const rows = await table.locator('tbody tr').evaluateAll((elements) =>
     elements.map((row) => {
-      // The row's header as a screen reader reads it: the code, then
-      // the name, without the symbol that is only drawn
-      const words: string[] = []
-      const walker = document.createTreeWalker(
-        row.querySelector('th')!,
-        NodeFilter.SHOW_TEXT
-      )
-      while (walker.nextNode()) {
-        const text = walker.currentNode
-        if (!text.parentElement?.closest('[aria-hidden]')) {
-          words.push(text.textContent ?? '')
-        }
-      }
+      const linesOf = (element: Element | null | undefined) =>
+        (element as HTMLElement).innerText.split('\n').filter(Boolean)
       return {
-        asset: words.join(' '),
-        cells: [...row.querySelectorAll('td')].map(
-          (cell) => (cell as HTMLElement).innerText
-        ),
+        // Around the link, so without the mark that is only drawn
+        what: linesOf(row.querySelector('th a')?.parentElement),
+        worth: linesOf(row.querySelector('td:last-of-type')),
       }
     })
   )
   const balances: Record<string, Balance> = {}
-  for (const { asset, cells } of rows) {
-    const [available, pending, locked] = cells.map(units)
-    balances[asset.trim().split(/\s+/)[0]] = { available, pending, locked }
+  for (const {
+    what: [, quantity],
+    worth: [value, ...notFree],
+  } of rows) {
+    const code = quantity.trim().split(/\s+/).at(-1) as string
+    // Dollars are worth what they are, so only their code stands there
+    const held = units(quantity.trim() === code ? value : quantity)
+    const locked = amountOf(notFree, 'set aside')
+    const due = amountOf(notFree, 'on its way')
+    balances[code] = {
+      available: held - locked - due,
+      pending: due + amountOf(notFree, 'more on its way'),
+      locked,
+    }
   }
   return balances
 }

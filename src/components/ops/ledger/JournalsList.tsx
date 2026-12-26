@@ -1,26 +1,20 @@
 'use client'
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
-import { useId } from 'react'
 import { z } from 'zod'
 
-import {
-  DataTable,
-  type DataTableColumn,
-  type DataTableLinkProps,
-} from '@acme/ui'
+import { ShortId, type DataTableAmount, type DataTableColumn } from '@acme/ui'
 import { isAccountCode } from '~domain/ledger/accounts'
-import { CursorPager } from '~components/data/CursorPager'
+import { journalKindWords } from '~domain/ledger/words'
 import { FilterBar } from '~components/data/FilterBar'
+import { RecordTable } from '~components/data/RecordTable'
 import { IdFilterNotice } from '~components/ops/audit/IdFilterNotice'
-import { formatTime } from '~components/ops/holds/holds-query'
-import { errorMessage } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
+import { amountDisplayOf, formatListTime } from '~components/ops/format'
+import { RowLink } from '~components/ops/list-parts'
+import { Toolbar } from '~components/ops/ListPage'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import {
-  amountText,
   JOURNAL_KIND_OPTIONS,
   journalsQueryOptions,
   type JournalSummary,
@@ -52,40 +46,55 @@ export const journalFilters = defineUrlState({
     .default(''),
 })
 
-function RowLink({ href, children, ...props }: DataTableLinkProps) {
-  return (
-    <Link href={href} {...props}>
-      {children}
-    </Link>
-  )
+/**
+ * The amounts of a journal, dollars first. A journal moves one asset, or
+ * two against each other: a fill has shares and dollars, and a conversion
+ * dollars and ACUSD.
+ */
+function amountsOf({ amounts }: JournalSummary): DataTableAmount[] {
+  const dollars = amounts.filter(({ asset }) => asset === 'USD')
+  const others = amounts.filter(({ asset }) => asset !== 'USD')
+  return [...dollars, ...others].map(({ amount, asset }) => ({
+    value: amount,
+    ...amountDisplayOf(asset),
+  }))
 }
 
 const columns: DataTableColumn<JournalSummary>[] = [
   {
     id: 'kind',
-    header: 'Kind',
-    cell: (journal) => <code className="break-all">{journal.kind}</code>,
+    header: 'What was posted',
+    grow: true,
+    cell: ({ kind }) => <span title={kind}>{journalKindWords(kind)}</span>,
   },
   {
     id: 'moved',
-    header: 'Moved',
-    numeric: true,
-    cell: (journal) =>
-      journal.amounts
-        .map(({ amount, asset }) => amountText(amount, asset))
-        .join(', '),
+    header: 'Amount',
+    width: '10rem',
+    unit: 'ACUSD',
+    amount: (journal) => amountsOf(journal).at(0) ?? null,
+  },
+  {
+    id: 'against',
+    header: 'Against',
+    width: '10rem',
+    unit: 'ACUSD',
+    amount: (journal) => amountsOf(journal).at(1) ?? null,
   },
   {
     id: 'reference',
     header: 'Reference',
+    width: '9.5rem',
     hideOnSmall: true,
-    cell: (journal) => <code className="break-all">{journal.reference}</code>,
+    cell: ({ reference }) => <ShortId value={reference} label="reference" />,
   },
   {
     id: 'posted',
     header: 'Posted',
     numeric: true,
-    cell: (journal) => formatTime(journal.postedAt),
+    width: '8.5rem',
+    onSmall: 'line',
+    cell: (journal) => formatListTime(journal.postedAt),
   },
 ]
 
@@ -96,7 +105,6 @@ const columns: DataTableColumn<JournalSummary>[] = [
 export function JournalsList() {
   const filters = useUrlState(journalFilters)
   const { kind, reference, account } = filters.values
-  const tableId = useId()
 
   const query: JournalsQuery = {
     ...(kind !== ANY ? { kind } : {}),
@@ -116,12 +124,23 @@ export function JournalsList() {
     // A kind from a link that the list does not name
     ...(kind === ANY || JOURNAL_KIND_OPTIONS.some((o) => o.value === kind)
       ? []
-      : [{ value: kind, label: kind }]),
+      : [{ value: kind, label: journalKindWords(kind) }]),
   ]
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-3 px-4 pt-4 sm:px-6">
+    <>
+      <Toolbar
+        below={
+          account !== '' && (
+            <IdFilterNotice
+              label="Only journals with an entry on"
+              value={account}
+              onClear={() => filters.set({ account: '' })}
+              clearLabel="Every account"
+            />
+          )
+        }
+      >
         <FilterBar
           state={filters}
           label="Filter journals"
@@ -133,42 +152,17 @@ export function JournalsList() {
             invalidMessage: 'A reference has letters, digits and dashes only.',
           }}
         />
-        {account !== '' && (
-          <IdFilterNotice
-            label="Only journals with an entry on"
-            value={account}
-            onClear={() => filters.set({ account: '' })}
-            clearLabel="Every account"
-          />
-        )}
-      </div>
-      {journals.isError && journals.data && (
-        <p className="px-4 text-body-sm text-fg-muted sm:px-6">
-          The journals could not be loaded again. These are the ones loaded
-          before.
-        </p>
-      )}
-      <DataTable
-        id={tableId}
-        columns={columns}
+      </Toolbar>
+      <RecordTable
+        what="journals"
+        query={journals}
         rows={journals.data?.journals}
+        state={filters}
+        columns={columns}
         rowKey={(journal) => journal.id}
         rowHref={(journal) => `/ops/ledger/${journal.id}`}
         linkAs={RowLink}
         caption="Journals, newest first"
-        loading={journals.isPending}
-        error={
-          showsLoadError(journals)
-            ? {
-                title: 'The journals did not load',
-                description: errorMessage(
-                  journals.error,
-                  'Try again in a moment.'
-                ),
-                onRetry: () => void journals.refetch(),
-              }
-            : null
-        }
         empty={
           filters.filtered
             ? {
@@ -181,14 +175,6 @@ export function JournalsList() {
               }
         }
       />
-      <CursorPager
-        state={filters}
-        nextCursor={journals.data?.nextCursor}
-        loading={journals.isPending || journals.isPlaceholderData}
-        focusTarget={tableId}
-        label="Pages of journals"
-        className="px-4 pb-4 sm:px-6"
-      />
-    </div>
+    </>
   )
 }

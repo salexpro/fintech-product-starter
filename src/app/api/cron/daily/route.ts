@@ -27,6 +27,7 @@ async function daily(input: { db: Executor; now: Date; requestId: string }) {
   const work = await runBackgroundWork(db, {
     budgetMs: TICK_BUDGET_MS,
     workerId: newWorkerId('daily', input.requestId),
+    isScheduled: true,
   })
   return { status: 200 as const, body: { purged, work } }
 }

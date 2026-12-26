@@ -176,6 +176,8 @@ export const ORDER_REASONS = {
   time_expired: 'TIME_EXPIRED',
   /** A market order was still open at the end of its time: the rest was cancelled. */
   market_time_ended: 'MARKET_TIME_ENDED',
+  /** Staff froze the account while the order was open. */
+  account_paused: 'ACCOUNT_PAUSED',
 } as const
 export type OrderReason = (typeof ORDER_REASONS)[keyof typeof ORDER_REASONS]
 
@@ -206,6 +208,10 @@ const REASON_COPY: Record<OrderReason, { none: string; part: string }> = {
   MARKET_TIME_ENDED: {
     none: `The order did not fill within ${MARKET_MINUTES} minutes, so it was cancelled.`,
     part: `The order was still open ${MARKET_MINUTES} minutes after it was placed, so the rest of it was cancelled.`,
+  },
+  ACCOUNT_PAUSED: {
+    none: 'Your account was paused, so this order was stopped.',
+    part: 'Your account was paused, so the rest of this order was cancelled.',
   },
 }
 

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   afterEach,
@@ -12,6 +12,7 @@ import {
 } from 'vitest'
 
 import { fakeBrowser } from '~test/support/fake-navigation'
+import { rowsOf } from '~test/support/table-rows'
 
 import { ConversionsList } from './ConversionsList'
 import type { OpsConversionSummary } from './conversions-query'
@@ -35,6 +36,7 @@ const summary = (
 ): OpsConversionSummary => ({
   id: `7a9f8a52-4c11-4f7e-9d0a-${String(n).padStart(12, '0')}`,
   customerId: CUSTOMER,
+  customerName: 'Jordan Lee',
   direction: n % 2 === 0 ? 'burn' : 'mint',
   usdAmount: `${n}00.00`,
   acusdAmount: `${n}00.000000`,
@@ -100,25 +102,54 @@ describe('ConversionsList', () => {
       'href',
       `/ops/conversions/${summary(1, null).id}`
     )
-    const table = screen.getByRole('table')
-    expect(within(table).getByText('Polling ended')).toBeVisible()
-    expect(within(table).getByText('Held back by an event')).toBeVisible()
-    expect(within(table).getByText('ACUSD to dollars')).toBeVisible()
+    const [headings, ...conversions] = rowsOf(screen.getByRole('table'))
+    expect(headings).toEqual([
+      'Amount',
+      'Direction',
+      'Customer',
+      'State',
+      'Why',
+      'Requested',
+    ])
+    expect(conversions.map((row) => row.slice(0, 5))).toEqual([
+      [
+        '$100.00',
+        'Dollars to ACUSD',
+        'Jordan Lee',
+        'At the issuerPast its time',
+        'Past its time',
+      ],
+      [
+        '$200.00',
+        'ACUSD to dollars',
+        'Jordan Lee',
+        'At the issuerBehind a dead event',
+        'Behind a dead event',
+      ],
+    ])
+  })
+
+  it('leads from a customer to their page', async () => {
+    renderList()
+    const [customer] = await screen.findAllByRole('link', {
+      name: 'Jordan Lee',
+    })
+    expect(customer).toHaveAttribute('href', `/ops/customers/${CUSTOMER}`)
   })
 
   it('sends the filters of the URL, and writes a new one to it', async () => {
     fakeBrowser.reset(
       '/ops/conversions',
-      `view=all&direction=burn&find=customer&id=${CUSTOMER}`
+      `view=all&direction=burn&id=${CUSTOMER}`
     )
     renderList()
     expect(await screen.findByText('No conversions match')).toBeVisible()
-    expect(asked()).toEqual([`?view=all&direction=burn&customerId=${CUSTOMER}`])
+    expect(asked()).toEqual([`?view=all&direction=burn&search=${CUSTOMER}`])
 
     await userEvent.click(screen.getByRole('combobox', { name: 'State' }))
     await userEvent.click(await screen.findByRole('option', { name: 'Failed' }))
     expect(fakeBrowser.search).toBe(
-      `view=all&direction=burn&find=customer&id=${CUSTOMER}&state=failed`
+      `view=all&direction=burn&id=${CUSTOMER}&state=failed`
     )
   })
 

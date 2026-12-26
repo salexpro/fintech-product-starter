@@ -1,4 +1,5 @@
 import type { StepUpScope } from '~domain/step-up/policy'
+import type { ApprovedRequest, StepUpGrant } from '~lib/api/types'
 
 /**
  * The prompt that asks a person for a fresh second factor, as an
@@ -14,6 +15,21 @@ import type { StepUpScope } from '~domain/step-up/policy'
  */
 export interface StepUpChallenge {
   scope: StepUpScope
+  /**
+   * The one request the code is for, exactly as it will be sent. The
+   * server ties the grant to it. There where the scope covers one request.
+   */
+  request?: ApprovedRequest
+  /** The same in words. Without them the prompt names the scope. */
+  approval?: StepUpApproval
+}
+
+/** What a person is about to approve, for them to check before the code. */
+export interface StepUpApproval {
+  /** What it does and how much, such as "Send 5.00 ACUSD". */
+  title: string
+  /** Who gets it, and what else they should see. */
+  facts: readonly { label: string; value: string }[]
 }
 
 /** What the server said about the grant it stored. */
@@ -28,6 +44,15 @@ export type StepUpOutcome =
   | { status: 'verified'; grant: StepUpGrantInfo }
   /** The person closed the prompt. */
   | { status: 'cancelled' }
+
+/** The outcome of a code or a passkey the server took. */
+export const verifiedBy = (
+  scope: StepUpScope,
+  { expiresAt, singleUse }: StepUpGrant
+): StepUpOutcome => ({
+  status: 'verified',
+  grant: { scope, expiresAt: new Date(expiresAt), singleUse },
+})
 
 export interface StepUpUi {
   prompt(challenge: StepUpChallenge): Promise<StepUpOutcome>

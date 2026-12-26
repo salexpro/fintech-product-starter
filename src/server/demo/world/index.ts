@@ -4,7 +4,7 @@ import { inArray } from 'drizzle-orm'
 
 import { PERSONAS } from '~domain/demo/personas'
 import type { UserProvisioner } from '~server/auth/adapter'
-import type { Db, Executor, Tx } from '~server/db/client'
+import type { Executor, Tx } from '~server/db/client'
 import { authUser } from '~server/db/schema'
 import {
   seedPersonaAddresses,
@@ -14,31 +14,47 @@ import {
 
 import { buildDemoWorld, worldTimeline, type DemoWorldSummary } from './build'
 import { WORLD_CUSTOMERS } from './cast'
+import { inWorld } from './drive'
 
 export * from './build'
 export * from './cast'
 export * from './check'
 export { worldStepMs } from './drive'
 
+interface DemoWorldInput {
+  now: Date
+  provision: UserProvisioner
+}
+
+/**
+ * Puts the reference data and the seven personas in place in `tx`, with
+ * their roles, credentials and addresses, as of the first day of the
+ * world built at `now`: verified before the history starts. Safe to run
+ * on a database that has them already.
+ */
+export async function seedDemoPeople(
+  tx: Tx,
+  { now, provision }: DemoWorldInput
+): Promise<void> {
+  const { opened } = worldTimeline(now)
+  await inWorld(tx, opened, async (world) => {
+    await seedReferenceData(world.tx)
+    await seedPersonas(world.db, provision, PERSONAS, opened)
+    await seedPersonaAddresses(world.db, PERSONAS, opened)
+  })
+}
+
 /**
  * Puts the whole demo in place in `tx`, on a database that holds
- * nothing of it yet: the reference data, the five personas with their
- * roles, credentials and addresses, and the world around them. The
- * reset runs it after emptying the database. Each step is safe to run
- * on a database that already has the reference data and the personas,
- * as one set up by `pnpm demo:seed` has.
+ * nothing of it yet: the people, and the world around them. The reset
+ * runs it after emptying the database, and `pnpm demo:seed` on one that
+ * has the people already.
  */
 export async function seedDemoWorld(
   tx: Tx,
-  input: { now: Date; provision: UserProvisioner }
+  input: DemoWorldInput
 ): Promise<DemoWorldSummary> {
-  // Verified, and given their addresses, before the history starts
-  const { longAgo } = worldTimeline(input.now)
-  // The seed steps open a transaction per persona: savepoints of this one
-  const db = tx as unknown as Db
-  await seedReferenceData(tx)
-  await seedPersonas(db, input.provision, PERSONAS, longAgo)
-  await seedPersonaAddresses(db, PERSONAS, longAgo)
+  await seedDemoPeople(tx, input)
   return buildDemoWorld(tx, { now: input.now })
 }
 

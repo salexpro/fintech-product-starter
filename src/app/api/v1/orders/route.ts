@@ -1,4 +1,3 @@
-import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { requireCustomer } from '~server/customers'
 import type { Tx } from '~server/db/client'
@@ -6,6 +5,7 @@ import { requireCapability } from '~server/eligibility'
 import { listOrdersContract, placeOrderContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { ApiProblem } from '~server/http/problem'
+import { idempotencyKeyOf } from '~server/idempotency/request'
 import {
   decodeOrderCursor,
   encodeOrderCursor,
@@ -31,7 +31,7 @@ export const POST = defineRoute(placeOrderContract, {
       type: body.type,
       quantity: body.quantity,
       limitPrice: body.limitPrice ?? null,
-      idempotencyKey: request.headers.get(IDEMPOTENCY_KEY_HEADER),
+      idempotencyKey: idempotencyKeyOf(request),
       now,
       actor: { type: 'user', id: session.user.id },
       trigger: 'api',
@@ -65,6 +65,7 @@ export const GET = defineRoute(listOrdersContract)(async ({
   const page = await listCustomerOrders(db, {
     customerId: customer.id,
     group: query.group,
+    symbol: query.symbol,
     after,
     limit: query.limit,
   })

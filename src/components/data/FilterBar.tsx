@@ -1,10 +1,11 @@
 'use client'
 
 import { Search, X } from 'lucide-react'
-import { useRef, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 
 import {
   Button,
+  cn,
   Field,
   IconButton,
   Input,
@@ -47,10 +48,10 @@ export interface SelectFilter<Shape extends UrlShape> {
 /** The one field for an exact id or reference. */
 export interface TextFilter<Shape extends UrlShape> {
   key: TextKey<Shape>
+  /** What it finds by. It stands in the field while nothing is typed. */
   label: string
-  /** What can be typed, such as "A transfer id or a bank reference". */
+  /** More of it, for a screen reader: "A transfer id, in full." */
   hint?: string
-  placeholder?: string
   /** What to say when the schema refuses what was typed. */
   invalidMessage?: string
 }
@@ -64,9 +65,14 @@ export interface FilterBarProps<Shape extends UrlShape> {
   search?: TextFilter<Shape>
 }
 
+/** Whether a choice says by itself what it is about: "Any kind", "Anyone". */
+const saysItself = (choice: string) => /^any/i.test(choice)
+
 /**
- * The filters of a list, kept in the URL through useUrlState.
+ * The filters of a list on one line, kept in the URL through useUrlState.
  *
+ * - What a filter is about stands inside it, before the choice, so no line
+ *   of labels stands above the bar.
  * - A select changes the list at once.
  * - The text field is for an exact id or reference. It changes the list
  *   when it is sent, with Enter or the search button, not on every key,
@@ -91,21 +97,41 @@ export function FilterBar<Shape extends UrlShape>({
       ref={form}
       role="search"
       aria-label={label}
-      className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end"
+      className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-start sm:gap-3"
       onSubmit={(event) => event.preventDefault()}
     >
-      {selects.map((filter) => (
-        <Field key={filter.key} label={filter.label} className="sm:w-48">
+      {selects.map((filter, index) => {
+        const value = String(state.values[filter.key])
+        const chosen = filter.options.find((option) => option.value === value)
+        return (
           <Select
-            value={String(state.values[filter.key])}
-            onValueChange={(value) =>
-              state.set(changeOf<Shape>(filter.key, value))
+            key={filter.key}
+            value={value}
+            onValueChange={(next) =>
+              state.set(changeOf<Shape>(filter.key, next))
             }
           >
-            <SelectTrigger>
-              <SelectValue />
+            <SelectTrigger
+              aria-label={filter.label}
+              className={cn(
+                'sm:w-auto sm:max-w-48 sm:min-w-32 sm:flex-1',
+                // The last of an odd number has the line of a phone for itself
+                index === selects.length - 1 && index % 2 === 0 && 'col-span-2'
+              )}
+            >
+              <span className="flex min-w-0 items-baseline gap-1.5">
+                {!saysItself(chosen?.label ?? '') && (
+                  <span className="shrink-0 text-fg-subtle">
+                    {filter.label}
+                  </span>
+                )}
+                <span className="truncate">
+                  <SelectValue />
+                </span>
+              </span>
             </SelectTrigger>
-            <SelectContent>
+            {/* Its choices can be longer than what the line has room for */}
+            <SelectContent className="w-auto min-w-(--radix-select-trigger-width)">
               {filter.options.map((option) => (
                 <SelectItem key={option.value} value={option.value}>
                   {option.label}
@@ -113,13 +139,12 @@ export function FilterBar<Shape extends UrlShape>({
               ))}
             </SelectContent>
           </Select>
-        </Field>
-      ))}
-      {search && <SearchField state={state} filter={search} />}
+        )
+      })}
       {state.filtered && (
         <Button
           variant="ghost"
-          className="self-start sm:self-auto"
+          className="col-span-2 justify-self-start px-3 text-fg-muted"
           onClick={() => {
             state.reset()
             // The button goes with the filters: focus goes to the first
@@ -130,9 +155,11 @@ export function FilterBar<Shape extends UrlShape>({
             )
           }}
         >
+          <X aria-hidden />
           Clear filters
         </Button>
       )}
+      {search && <SearchField state={state} filter={search} />}
     </form>
   )
 }
@@ -154,6 +181,7 @@ function SearchField<Shape extends UrlShape>({
   const [lastShown, setLastShown] = useState(shown)
   const [error, setError] = useState<string | undefined>()
   const input = useRef<HTMLInputElement>(null)
+  const hintId = useId()
 
   // The URL moved: show its value, not what was typed before
   if (shown !== lastShown) {
@@ -181,19 +209,24 @@ function SearchField<Shape extends UrlShape>({
 
   return (
     <Field
-      label={filter.label}
-      hint={filter.hint}
       error={error}
-      className="sm:w-80"
+      className="col-span-2 sm:ml-auto sm:max-w-72 sm:min-w-52 sm:flex-1"
     >
+      {filter.hint && (
+        <span id={hintId} className="sr-only">
+          {filter.hint}
+        </span>
+      )}
       <Input
         ref={input}
+        aria-label={filter.label}
+        aria-describedby={filter.hint ? hintId : undefined}
         // Text, not search: the browser's own clear button would be a
         // second one next to this field's
         type="text"
         inputMode="search"
         value={text}
-        placeholder={filter.placeholder}
+        placeholder={filter.label}
         autoComplete="off"
         spellCheck={false}
         enterKeyHint="search"

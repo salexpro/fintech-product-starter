@@ -73,6 +73,19 @@ function providerFinding(value: unknown) {
   ])
 }
 
+/** What a provider matched, in words. */
+const PROVIDER_MATCH_LABELS = {
+  counterparty: 'The other side of the movement',
+  magic_amount: 'An amount the mock provider always holds',
+} as const
+
+/** The words for what a provider matched, or null for one it does not know. */
+export function providerMatchLabel(matched: string): string | null {
+  return Object.hasOwn(PROVIDER_MATCH_LABELS, matched)
+    ? PROVIDER_MATCH_LABELS[matched as keyof typeof PROVIDER_MATCH_LABELS]
+    : null
+}
+
 /** The details of a hold as ops may read them. */
 export function holdDetailsForOps(details: unknown): Record<string, unknown> {
   if (!isRecord(details)) return {}

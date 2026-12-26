@@ -44,8 +44,7 @@ export const conversionView = defineUrlState({
 export const conversionFilters = defineUrlState({
   state: z.enum(['any', ...CONVERSION_STATES]).default('any'),
   direction: z.enum(['any', 'mint', 'burn']).default('any'),
-  /** What the id field holds: a conversion id or a customer id. */
-  find: z.enum(['conversion', 'customer']).default('conversion'),
+  /** A conversion id or a customer id. */
   id: idField,
 })
 
@@ -64,11 +63,7 @@ export function conversionListQuery(
     view,
     ...(values.state === 'any' ? {} : { state: values.state }),
     ...(values.direction === 'any' ? {} : { direction: values.direction }),
-    ...(values.id === ''
-      ? {}
-      : values.find === 'customer'
-        ? { customerId: values.id }
-        : { conversionId: values.id }),
+    ...(values.id === '' ? {} : { search: values.id }),
     ...(cursor ? { cursor } : {}),
   }
 }
@@ -86,9 +81,6 @@ export const conversionListQueryOptions = (
     readPolicy('listOpsConversions')
   )
 
-/** The start of the key of every page of the list, to refresh them all. */
-export const conversionListsKey = ['get', CONVERSION_LIST_PATH] as const
-
 /** One conversion, with its cache key. */
 export const opsConversionQueryOptions = (conversionId: string) =>
   $api.queryOptions(
@@ -100,7 +92,7 @@ export const opsConversionQueryOptions = (conversionId: string) =>
 
 /** The link to the conversions of one customer. */
 export const customerConversionsHref = (customerId: string) =>
-  `/ops/conversions?view=all&find=customer&id=${customerId}`
+  `/ops/conversions?view=all&id=${customerId}`
 
 /** The states of a conversion, in words for ops. */
 export const CONVERSION_STATE_LABELS: Record<ConversionState, string> = {

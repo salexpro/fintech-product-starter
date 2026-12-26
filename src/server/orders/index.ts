@@ -1,6 +1,7 @@
 import 'server-only'
 
 export * from './cancel'
+export * from './detail'
 export * from './errors'
 export * from './events'
 export * from './handlers'

@@ -12,8 +12,9 @@ import {
 
 import {
   HOLD_REJECT_NOTES,
+  HOLD_RELEASE_NOTES,
   HOLD_STATES,
-  type HoldRejectNote,
+  type HoldNote,
   type HoldState,
 } from '../../../domain/compliance/holds'
 import {
@@ -90,8 +91,11 @@ export const screeningHolds = pgTable(
     /** The user id of the member of staff who decided. */
     decidedBy: text('decided_by'),
     decidedAt: timestampMs('decided_at'),
-    /** Why it was rejected, from a fixed list. Null unless rejected. */
-    note: text('note').$type<HoldRejectNote>(),
+    /**
+     * Why it was decided, from the list of its decision. Null while open,
+     * and on a release from before a release said why.
+     */
+    note: text('note').$type<HoldNote>(),
 
     version: rowVersion(),
     createdAt: timestampMs('created_at').notNull().defaultNow(),
@@ -129,14 +133,17 @@ export const screeningHolds = pgTable(
       'screening_holds_decision_check',
       sql`(${table.state} = 'open') = (${table.decidedBy} is null) and (${table.state} = 'open') = (${table.decidedAt} is null)`
     ),
-    // A rejection says why, and nothing else carries a note
+    // An open hold has no note, and a rejection always has one. A
+    // release has one too: the code sees to that. Here it may be null,
+    // for the releases made before one was asked for
     check(
       'screening_holds_note_check',
-      sql`(${table.state} = 'rejected') = (${table.note} is not null)`
+      sql`case ${table.state} when 'open' then ${table.note} is null when 'rejected' then ${table.note} is not null else true end`
     ),
+    // From the list of its decision, and never from the other's
     check(
       'screening_holds_note_value_check',
-      sql`${table.note} is null or ${oneOf(table.note, HOLD_REJECT_NOTES)}`
+      sql`${table.note} is null or (${table.state} = 'released' and ${oneOf(table.note, HOLD_RELEASE_NOTES)}) or (${table.state} = 'rejected' and ${oneOf(table.note, HOLD_REJECT_NOTES)})`
     ),
     // One open hold per subject. Two checks of one subject at the same
     // moment cannot both open one.

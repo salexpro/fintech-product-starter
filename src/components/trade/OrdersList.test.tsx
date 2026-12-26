@@ -4,34 +4,16 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { OrdersList } from './OrdersList'
+import { filled } from './test-orders'
 import type { ApiOrder } from './types'
 
 const fetchMock = vi.fn<typeof fetch>()
 vi.stubGlobal('fetch', fetchMock)
 
-const order = (index: number): ApiOrder => ({
-  id: `0193a5b0-7c1e-7d3a-9f4e-0000000000${String(index).padStart(2, '0')}`,
-  symbol: 'ACME',
-  side: 'buy',
-  type: 'market',
-  quantity: '1.000000',
-  filledQuantity: '1.000000',
-  limitPrice: null,
-  quotePrice: '128.4000',
-  worstPrice: '130.9680',
-  lockedAmount: '130.97',
-  filledAmount: '128.40',
-  state: 'filled',
-  displayState: 'filled',
-  group: 'done',
-  reasonCode: null,
-  reason: null,
-  cancelRequested: false,
-  expiresAt: null,
-  createdAt: '2026-03-01T10:00:00.000Z',
-  updatedAt: '2026-03-01T10:00:20.000Z',
-  version: 3,
-})
+const order = (index: number) =>
+  filled({
+    id: `0193a5b0-7c1e-7d3a-9f4e-0000000000${String(index).padStart(2, '0')}`,
+  })
 
 const page = (orders: ApiOrder[], nextCursor: string | null) =>
   new Response(JSON.stringify({ orders, nextCursor }), {

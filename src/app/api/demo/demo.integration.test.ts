@@ -63,8 +63,16 @@ import { GET as getMe } from '../v1/me/route'
 import { PUT as saveOnboardingDraft } from '../v1/onboarding/draft/route'
 import { GET as getOnboarding } from '../v1/onboarding/route'
 import { GET as listStepUpMethods } from '../v1/step-up/methods/route'
+import { POST as confirmAuthenticator } from '../v1/me/authenticator/confirm/route'
+import { POST as startOtherAuthenticator } from '../v1/me/authenticator/other/route'
+import { POST as renewBackupCodes } from '../v1/me/backup-codes/route'
+import { POST as signInWithBackupCode } from '../v1/recovery/backup-code/route'
+import { POST as readPasswordLink } from '../v1/recovery/password-link/read/route'
+import { POST as askForNewPassword } from '../v1/recovery/password-link/route'
+import { POST as setNewPassword } from '../v1/recovery/password/route'
 import { POST as verifyStepUp } from '../v1/step-up/verify/route'
 import { GET as getDemoAuthenticator } from './authenticator/route'
+import { GET as getDemoTour } from './tour/route'
 import { POST as signInAsPersona } from './sign-in/route'
 import { POST as startDemoAuthenticatorSetup } from './authenticator/setup/route'
 import { POST as startDemoVisitor } from './visitors/route'
@@ -270,6 +278,11 @@ const routes: Record<
     method: 'GET',
     path: '/api/demo/authenticator',
   },
+  getDemoTour: {
+    handler: getDemoTour,
+    method: 'GET',
+    path: '/api/demo/tour',
+  },
   startDemoVisitor: {
     handler: startDemoVisitor,
     method: 'POST',
@@ -373,6 +386,7 @@ describe('signing in as a persona', () => {
       expect(await response.json()).toEqual({
         persona: persona.key,
         name: persona.name,
+        signedInAt: clock.toISOString(),
       })
 
       const cookie = cookieOf(response)
@@ -694,7 +708,7 @@ describe('signing in as a persona', () => {
 
     it('signs in with no password and no second factor, a locked factor and another password included', async () => {
       const jordan = byKey('jordan')
-      // As if the provider had locked Jordan's second factor, and his
+      // As if the provider had locked Jordan's second factor, and the
       // password were another: signing in asks for neither
       await t.db
         .update(authTwoFactor)
@@ -820,13 +834,13 @@ describe('signing in as a persona', () => {
     })
   })
 
-  it('limits the rate per address to what a person needs: three a minute', async () => {
+  it('takes an office that looks at the demo together: twenty a minute from one address', async () => {
     const from = '192.0.2.44'
     const statuses: number[] = []
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 21; i += 1) {
       statuses.push((await signIn('avery', { from })).status)
     }
-    expect(statuses).toEqual([200, 200, 200, 429])
+    expect(statuses).toEqual([...Array<number>(20).fill(200), 429])
     // Another address is not held back
     expect((await signIn('avery', { from: '192.0.2.45' })).status).toBe(200)
   })
@@ -876,9 +890,11 @@ describe('the demo authenticator', () => {
 
   const withAuthenticator = PERSONAS.filter((persona) => persona.authenticator)
 
-  it('is there for four of the personas', () => {
+  it('is there for all of the personas but Sam, who is new', () => {
     expect(withAuthenticator.map((persona) => persona.key)).toEqual([
       'jordan',
+      'dana',
+      'casey',
       'riley',
       'morgan',
       'avery',
@@ -899,12 +915,15 @@ describe('the demo authenticator', () => {
         code: string
         secondsLeft: number
         period: number
+        used: boolean
       }
       expect(Object.keys(reading).sort()).toEqual([
         'code',
         'period',
         'secondsLeft',
+        'used',
       ])
+      expect(reading.used).toBe(false)
       expect(reading.code).toBe(
         await currentTotp(personaTotpSecret(persona), clock)
       )
@@ -928,6 +947,15 @@ describe('the demo authenticator', () => {
         }
       )
       expect(verified.status).toBe(200)
+
+      // Used once, it is no good again, and the demo says so. Another
+      // visitor as the same person has not used it.
+      const usedIn = async (session: string) =>
+        ((await (await read(session)).json()) as typeof reading).used
+      expect(await usedIn(cookie)).toBe(true)
+      expect(await usedIn(cookieOf(await signIn(persona.key)))).toBe(false)
+      clock = new Date(clock.getTime() + 30_000)
+      expect(await usedIn(cookie)).toBe(false)
     }
   )
 
@@ -1290,6 +1318,47 @@ describe('starting as a new customer', () => {
   })
 })
 
+describe('the ways back into an account', () => {
+  it('are not there in the demo, where nobody signs in with a password', async () => {
+    for (const [route, path, body] of [
+      [askForNewPassword, 'password-link', { email: 'jordan@example.org' }],
+      [readPasswordLink, 'password-link/read', { token: 'any' }],
+      [setNewPassword, 'password', { token: 'any', password: 'long enough' }],
+      [signInWithBackupCode, 'backup-code', { code: 'ABCDE-12345' }],
+    ] as const) {
+      const response = await call(
+        route as Handler,
+        'POST',
+        `/api/v1/recovery/${path}`,
+        { body }
+      )
+      expect(response.status, path).toBe(404)
+      expect(response.headers.get('set-cookie')).toBeNull()
+    }
+  })
+
+  it('leave the second factor of a demo person as it is', async () => {
+    const cookie = cookieOf(await signIn('jordan'))
+    for (const [route, path, body] of [
+      [renewBackupCodes, 'backup-codes', undefined],
+      [startOtherAuthenticator, 'authenticator/other', undefined],
+      [confirmAuthenticator, 'authenticator/confirm', { code: '123456' }],
+    ] as const) {
+      const response = await call(
+        route as Handler,
+        'POST',
+        `/api/v1/me/${path}`,
+        {
+          cookie,
+          body,
+        }
+      )
+      expect(response.status, path).toBe(403)
+      expect(await response.json()).toMatchObject({ code: 'DEMO_PERSON_FIXED' })
+    }
+  })
+})
+
 describe("a new customer's own authenticator app", () => {
   const startSetup = (cookie?: string, headers?: Record<string, string>) =>
     callRoute('startDemoAuthenticatorSetup', { cookie, headers })
@@ -1352,14 +1421,20 @@ describe("a new customer's own authenticator app", () => {
     expect(account.password).not.toContain(password)
 
     // The visitor's own app, holding the key they were shown, and the
-    // usual endpoint that confirms the setup
+    // usual route that confirms the setup and hands out the backup codes
     const secret = decodeStoredSecret(`base32:${body.manualKey}`)
-    const confirmed = await callAuth(testAuth, '/two-factor/verify-totp', {
-      cookie,
-      body: { code: await totpCode(secret, totpStep(new Date())) },
-    })
+    const confirmed = await call(
+      confirmAuthenticator as Handler,
+      'POST',
+      '/api/v1/me/authenticator/confirm',
+      { cookie, body: { code: await totpCode(secret, totpStep(clock)) } }
+    )
     expect(confirmed.status).toBe(200)
-    const enrolled = cookiesOf(confirmed, cookie)
+    expect(await confirmed.json()).toMatchObject({
+      backupCodes: expect.objectContaining({ length: 10 }),
+      nothingLeavesUntil: null,
+    })
+    const enrolled = cookie
     expect(
       (await testAuth.adapter.getSession(new Headers({ cookie: enrolled })))
         ?.user
@@ -1375,6 +1450,10 @@ describe("a new customer's own authenticator app", () => {
         cookie: enrolled,
         body: {
           scope: 'withdrawal:create',
+          // The code is for one payment, which it has to name
+          request: {
+            body: { amount: '10.00', fundingSourceId: crypto.randomUUID() },
+          },
           method: 'totp',
           code: await totpCode(secret, totpStep(clock)),
         },
@@ -1495,7 +1574,7 @@ describe("a step-up code, in a persona's shared sessions", () => {
 
     // A script in one session spends the code first
     expect((await verifyWith(theirs, code)).status).toBe(200)
-    // The other visitor can still use the code their panel shows
+    // The other visitor can still use the code their dialog offers
     expect((await verifyWith(mine, code)).status).toBe(200)
     // And in one session a code still works once
     const again = await verifyWith(mine, code)

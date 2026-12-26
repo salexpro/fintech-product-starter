@@ -166,12 +166,18 @@ const problemOf = async (response: Response) =>
   (await response.json()) as Problem
 
 /** Verifies for a scope through the API, with the next code. */
-async function verify(who: Person, scope: string) {
+async function verify(
+  who: Person,
+  scope: string,
+  /** What the code is for, where it covers one request. */
+  request?: Pick<CallOptions, 'params' | 'body'>
+) {
   clock = new Date(clock.getTime() + 30_000)
   const response = await call('verifyStepUp', {
     cookie: who.cookie,
     body: {
       scope,
+      request,
       method: 'totp',
       code: await currentTotp(who.totpSecret, clock),
     },
@@ -179,10 +185,9 @@ async function verify(who: Person, scope: string) {
   expect(response.status).toBe(200)
 }
 
-/** An admin who has verified for requeueing and for the switches. */
+/** An admin who has verified for the switches. */
 async function verifiedAdmin() {
   const admin = await person(['ops_admin'])
-  await verify(admin, 'ops:outbox:requeue')
   await verify(admin, 'ops:outbox:switch')
   return admin
 }
@@ -239,16 +244,26 @@ async function deadEvent(aggregateId?: string): Promise<EventRow> {
   return dead
 }
 
-const requeue = (who: Person, event: EventRow, options: CallOptions = {}) =>
-  call('requeueOutboxEvent', {
-    cookie: who.cookie,
+/** Puts an event back, with a code for this event unless told otherwise. */
+async function requeue(
+  who: Person,
+  event: EventRow,
+  { hasCode = true, ...options }: CallOptions & { hasCode?: boolean } = {}
+) {
+  const request = {
     params: { eventId: event.eventId },
     body: {
       note: 'FIX_RELEASED',
       expectedVersion: outboxEventVersion(event, 33),
-    },
+    } as unknown,
     ...options,
-  })
+  }
+  if (hasCode) {
+    const { params, body } = request
+    await verify(who, 'ops:outbox:requeue', { params, body })
+  }
+  return call('requeueOutboxEvent', { cookie: who.cookie, ...request })
+}
 
 const switchRow = async (key: string) => {
   const [row] = await t.db
@@ -341,9 +356,6 @@ describe('every role against every outbox and switch route', () => {
   it.each(Object.keys(expected))('%s, as every role', async (operationId) => {
     for (const role of [...ROLES, 'no role' as const]) {
       const caller = await person(role === 'no role' ? [] : [role])
-      if (operationId === 'requeueOutboxEvent') {
-        await verify(caller, 'ops:outbox:requeue')
-      }
       if (operationId === 'setOutboxSwitch') {
         await verify(caller, 'ops:outbox:switch')
       }
@@ -766,8 +778,14 @@ describe('POST /api/ops/v1/outbox/events/{eventId}/requeue', () => {
   it('asks for a fresh code first', async () => {
     const admin = await person(['ops_admin'])
     const event = await deadEvent()
+    // One for another event is not one for this
+    const { eventId } = await deadEvent()
+    await verify(admin, 'ops:outbox:requeue', {
+      params: { eventId },
+      body: { note: 'FIX_RELEASED', expectedVersion: 1 },
+    })
 
-    const response = await requeue(admin, event)
+    const response = await requeue(admin, event, { hasCode: false })
 
     expect(response.status).toBe(403)
     expect(await problemOf(response)).toMatchObject({
@@ -788,7 +806,7 @@ describe('POST /api/ops/v1/outbox/events/{eventId}/requeue', () => {
       },
       { expectedVersion: 0, note: 'FIX_RELEASED' },
     ]) {
-      const response = await requeue(admin, event, { body })
+      const response = await requeue(admin, event, { body, hasCode: false })
       expect(response.status).toBe(422)
     }
     expect((await rowOf(event.eventId)).status).toBe('dead')
@@ -796,10 +814,14 @@ describe('POST /api/ops/v1/outbox/events/{eventId}/requeue', () => {
 
   it('answers 404 for an event that does not exist', async () => {
     const admin = await verifiedAdmin()
-    const response = await call('requeueOutboxEvent', {
-      cookie: admin.cookie,
+    const request = {
       params: { eventId: crypto.randomUUID() },
       body: { note: 'FIX_RELEASED', expectedVersion: 1 },
+    }
+    await verify(admin, 'ops:outbox:requeue', request)
+    const response = await call('requeueOutboxEvent', {
+      cookie: admin.cookie,
+      ...request,
     })
     expect(response.status).toBe(404)
     expect((await problemOf(response)).code).toBe('NOT_FOUND')
@@ -872,6 +894,23 @@ describe('PUT /api/ops/v1/switches/{key}', () => {
       severity: 'high',
       trigger: 'api',
     })
+  })
+
+  it('says who turned it on and when, also after somebody set it on once more', async () => {
+    const [first, second] = [await verifiedAdmin(), await verifiedAdmin()]
+    const set = async (admin: typeof first) =>
+      (await (await setSwitch(admin, NOOP_SWITCH, true)).json()) as OutboxSwitch
+    const on = await set(first)
+    const again = await set(second)
+    // How long it has been on goes by this (src/server/alerts)
+    expect(again).toMatchObject({
+      changedBy: { id: first.id },
+      changedAt: on.changedAt,
+      version: on.version + 1,
+    })
+    const audit = await auditOf(NOOP_SWITCH, 'system.switch.changed')
+    expect(audit.at(-1)?.actorId).toBe(second.id)
+    await setSwitch(first, NOOP_SWITCH, false)
   })
 
   it('refuses a key the code does not know, and writes nothing', async () => {

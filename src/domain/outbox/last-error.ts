@@ -4,7 +4,7 @@ import type { ProviderKind } from '../providers/kinds'
  * What a screen shows of an outbox event's last error.
  *
  * The drain stores the chain of causes, root first, for the log and for
- * engineers (describeError in src/server/outbox/drain.ts). Staff read a
+ * engineers (src/server/describe-error.ts). Staff read a
  * shorter form: the first line, never a stack frame, and nothing a
  * provider said. A provider's own words can hold an account number or
  * a reason it gave about a person, so a failed provider call becomes a
@@ -27,12 +27,17 @@ export const MAX_LAST_ERROR_LENGTH = 300
 /** Who a provider of each kind is, in a sentence. */
 const PROVIDER_WORDS: Record<ProviderKind, string> = {
   kyc: 'the identity checks',
+  kyb: 'the business checks',
   screening: 'screening',
   rails: 'the bank',
   custody: 'the custodian',
   issuer: 'the issuer',
   broker: 'the broker',
   marketData: 'market data',
+  statements: 'the bank statements',
+  travelRule: 'the Travel Rule vendor',
+  alerts: 'the channel for alerts',
+  email: 'the mail service',
 }
 
 /** The codes a chain can carry, in a word or two. */

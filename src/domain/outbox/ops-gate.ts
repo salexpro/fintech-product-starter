@@ -233,7 +233,7 @@ export const OUTBOX_REQUEUE_NOTES = [
 export type OutboxRequeueNote = (typeof OUTBOX_REQUEUE_NOTES)[number]
 
 export const OUTBOX_REQUEUE_NOTE_LABELS: Record<OutboxRequeueNote, string> = {
-  FIX_RELEASED: 'A fix for its handler was released',
+  FIX_RELEASED: 'A fix was released',
   PROVIDER_RECOVERED: 'The provider answers again',
   DATA_CORRECTED: 'The record it needs was corrected',
   CAUSE_PASSED: 'What made it fail has passed',
@@ -250,7 +250,7 @@ export const OUTBOX_SWITCH_NOTES = [
 export type OutboxSwitchNote = (typeof OUTBOX_SWITCH_NOTES)[number]
 
 export const OUTBOX_SWITCH_NOTE_LABELS: Record<OutboxSwitchNote, string> = {
-  HANDLERS_DOING_HARM: 'Handlers are doing harm',
+  HANDLERS_DOING_HARM: 'Background work is doing harm',
   PROVIDER_FAILING: 'A provider is failing or answering nonsense',
   PLANNED_WORK: 'Planned work on the system',
   CAUSE_FIXED: 'The cause is fixed',

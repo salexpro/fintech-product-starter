@@ -16,6 +16,7 @@ import {
   refuseUntilTheDemoIsSetUp,
   SetupRefusedError,
   startVisitorAuthenticatorSetup,
+  whileThere,
 } from '~server/demo/visitor'
 import { startDemoAuthenticatorSetupContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
@@ -59,10 +60,8 @@ export const POST = demoOnly(
         })
       }
       try {
-        const started = await startVisitorAuthenticatorSetup(
-          demoAuth(),
-          userId,
-          request.headers
+        const started = await whileThere(db, userId, () =>
+          startVisitorAuthenticatorSetup(demoAuth(), userId, request.headers)
         )
         return { status: 200, body: started }
       } catch (error) {

@@ -11,6 +11,9 @@ import {
   useFocusAfter,
 } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
+import { useDemoCaps } from '~components/demo/demo-caps'
+import { limitsQueryKey } from '~components/limits/limits-query'
+import { useRoom } from '~components/limits/use-room'
 import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import {
@@ -21,7 +24,10 @@ import { writePolicy } from '~lib/api/query-policy'
 import { useSubmitGuard } from '~lib/api/submit-guard'
 
 import {
+  actionLabel,
+  isAmountRefused,
   issuesOf,
+  refusalOnAmount,
   transferFormSchema,
   type TransferFormValues,
 } from './transfer-form'
@@ -37,10 +43,12 @@ export interface TransferFormProps {
    */
   onCreated?: (transferId: string) => void
 }
-const schema = transferFormSchema('deposit')
 
 /**
  * A deposit from a linked bank account.
+ *
+ * The button names the amount once it is one that can be sent, and can
+ * be pressed before that: a press says what is missing, under its field.
  *
  * The form is checked first, with the server's own limits. Then the
  * request goes out under the idempotency key of its content, so a
@@ -59,6 +67,15 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
   const [checkErrors, setCheckErrors] = useState<Record<string, string>>({})
   const { guard, inFlight } = useSubmitGuard()
   const formRef = useRef<HTMLFormElement>(null)
+  // In the demo the form refuses past the demo's cap, as its hint says
+  const room = useRoom('deposit', 'USD')
+  const schema = transferFormSchema(
+    'deposit',
+    'USD',
+    undefined,
+    useDemoCaps(),
+    room?.refusalFor
+  )
   const focusAfter = useFocusAfter()
   // After a refusal: the first field it marked, or the button, so focus
   // is never left on the page
@@ -78,8 +95,15 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
           body: request,
         })
         return bodyOf(data)
+      }).catch((error: unknown) => {
+        // The room changed under the page: read it again
+        if (isAmountRefused(error)) {
+          void queryClient.invalidateQueries({ queryKey: limitsQueryKey })
+        }
+        return refusalOnAmount(error)
       }),
     onSuccess: async ({ transfer }) => {
+      void queryClient.invalidateQueries({ queryKey: limitsQueryKey })
       await queryClient.invalidateQueries({ queryKey: transfersQueryKey })
       if (onCreated) onCreated(transfer.id)
       else router.push(`/app/transfers/${transfer.id}`)
@@ -146,8 +170,8 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
               {formError}
             </p>
           )}
-          <Button type="submit" loading={busy} className="self-start">
-            Deposit
+          <Button type="submit" size="lg" fullWidth loading={busy}>
+            {actionLabel('Deposit', 'USD', amount, schema)}
           </Button>
         </div>
       </ActionGate>

@@ -13,7 +13,9 @@ import { isApiError, isStaleRecord } from './errors'
  * - **Business rule.** The record does not allow the action, such as a
  *   hold that was decided already. Show the reason that came with the
  *   code. Loading again does not change the answer, and the request is
- *   never sent again by itself.
+ *   never sent again by itself. The one exception is LEDGER_AHEAD: a
+ *   minute later the record may show what an earlier decision did, and
+ *   if not, making that decision again helps. Its message says so.
  *
  * Neither is sent again on its own. Sending again is the person's
  * choice, after they have seen what changed.

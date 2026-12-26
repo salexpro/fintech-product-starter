@@ -7,6 +7,8 @@ import { createDb, createPool } from '~server/db/client'
 import { runMigrations } from '~server/db/migrate'
 import { seedReferenceData } from '~server/db/seed'
 
+import { setUpTigerBeetle } from './tigerbeetle.global'
+
 /**
  * Runs once before the integration tests.
  *
@@ -17,6 +19,8 @@ import { seedReferenceData } from '~server/db/seed'
  *
  * Set TEST_DATABASE_URL to use a Postgres that is already running
  * instead of a container. The user must be allowed to create databases.
+ *
+ * A run that asks for a TigerBeetle gets one too (tigerbeetle.global.ts).
  */
 export interface TestDbInfo {
   /** Connection string to the maintenance database, for CREATE DATABASE. */
@@ -81,6 +85,7 @@ export default async function setup(project: TestProject) {
     ? { adminUrl: external, stop: async () => {} }
     : await startContainer()
   const template = `acme_template_${randomBytes(4).toString('hex')}`
+  let tigerBeetle: Awaited<ReturnType<typeof setUpTigerBeetle>>
 
   try {
     await withAdmin(server.adminUrl, (admin) =>
@@ -98,14 +103,17 @@ export default async function setup(project: TestProject) {
       // Postgres refuses to clone a database that has open connections.
       await pool.end()
     }
+    tigerBeetle = await setUpTigerBeetle()
   } catch (error) {
     await server.stop()
     throw error
   }
 
   project.provide('testDb', { adminUrl: server.adminUrl, template })
+  project.provide('tigerBeetle', tigerBeetle.info)
 
   return async () => {
+    await tigerBeetle.stop()
     if (external) {
       await withAdmin(server.adminUrl, (admin) =>
         admin.query(`DROP DATABASE IF EXISTS "${template}" WITH (FORCE)`)

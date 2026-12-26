@@ -1,13 +1,18 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { STEP_UP_SCOPES, type StepUpScope } from '~domain/step-up/policy'
+import { requestDigest, type ProtectedRequest } from '~domain/step-up/digest'
+import {
+  coversOneRequest,
+  STEP_UP_SCOPES,
+  type StepUpScope,
+} from '~domain/step-up/policy'
 import { createDb, createPool, withTx, type Db } from '~server/db/client'
 import { auditLog, stepUpGrants } from '~server/db/schema'
 import { pgError } from '~test/setup/pg-error'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
-import type { AuthSession, CredentialKind } from './adapter'
+import type { AuthSession, CredentialKind, StepUpTarget } from './adapter'
 import { issueGrant, purgeExpiredGrants, redeemGrant } from './step-up-grants'
 import {
   requireStepUp,
@@ -44,15 +49,38 @@ function someone(): AuthSession {
   }
 }
 
+/** A payment, as the route of the guard reads it. */
+const payment = (amount: string, to = 'address_1'): ProtectedRequest => ({
+  operationId: 'testOperation',
+  body: { amount, destinationId: to },
+})
+
+/** The request of a test that is not about which one it is. */
+const FIVE = payment('5.00')
+
+const targetOf = (
+  scope: StepUpScope,
+  request: ProtectedRequest
+): StepUpTarget => ({
+  scope,
+  requestDigest: coversOneRequest(scope) ? requestDigest(request) : null,
+})
+
 const grantFor = (
   session: AuthSession,
   scope: StepUpScope,
-  options: { verifiedAt?: Date; at?: Date; reference?: string } = {}
+  options: {
+    /** What the code was asked for. */
+    request?: ProtectedRequest
+    verifiedAt?: Date
+    at?: Date
+    reference?: string
+  } = {}
 ) =>
   issueGrant(t.db, {
     userId: session.user.id,
     sessionId: session.id,
-    scope,
+    ...targetOf(scope, options.request ?? FIVE),
     evidence: {
       method: 'totp',
       verifiedAt: options.verifiedAt ?? now,
@@ -66,6 +94,8 @@ function guard(
   session: AuthSession,
   scope: StepUpScope,
   options: {
+    /** What arrived. */
+    request?: ProtectedRequest
     at?: Date
     enforcement?: 'on' | 'off'
     credentialKind?: CredentialKind
@@ -81,7 +111,7 @@ function guard(
       credentialKind: options.credentialKind ?? 'session',
       actorType: 'user',
       enforcement: options.enforcement ?? 'on',
-      operationId: 'testOperation',
+      request: options.request ?? FIVE,
       requestId: 'req_guard_test',
       now: options.at ?? now,
     })
@@ -178,11 +208,76 @@ describe('requireStepUp: the guard matrix', () => {
     )
   })
 
-  it('a grant that is not single use covers every write in its window', async () => {
+  it.each<[string, ProtectedRequest]>([
+    ['amount', payment('6.00')],
+    ['spelling of the amount', payment('5.0')],
+    ['payee', payment('5.00', 'address_2')],
+    [
+      'field nobody mentioned',
+      { ...FIVE, body: { ...(FIVE.body as object), memo: 'x' } },
+    ],
+    ['record in the path', { ...FIVE, params: { holdId: 'hold_2' } }],
+    ['route', { ...FIVE, operationId: 'anotherOperation' }],
+  ])(
+    'another %s: refused as if there were no grant, which stays good for its own',
+    async (_, other) => {
+      const session = someone()
+      await grantFor(session, 'withdrawal:create')
+
+      const error = await guard(session, 'withdrawal:create', {
+        request: other,
+      }).catch((e) => e)
+      expect(error).toBeInstanceOf(StepUpRequiredError)
+      expect(error).toMatchObject({
+        code: 'STEP_UP_REQUIRED',
+        scope: 'withdrawal:create',
+      })
+      // Not spent by the one it was not for
+      expect((await grantsOf(session))[0].consumedAt).toBeNull()
+      await expect(guard(session, 'withdrawal:create')).resolves.toMatchObject({
+        passed: 'grant',
+      })
+    }
+  )
+
+  it('every scope whose code is for one thing: another thing is refused', async () => {
+    for (const scope of STEP_UP_SCOPES) {
+      const session = someone()
+      await grantFor(session, scope, { request: payment('5.00') })
+      const attempt = guard(session, scope, { request: payment('6.00') })
+      if (coversOneRequest(scope)) {
+        await expect(attempt, scope).rejects.toBeInstanceOf(StepUpRequiredError)
+      } else {
+        await expect(attempt, scope).resolves.toMatchObject({ passed: 'grant' })
+      }
+    }
+  })
+
+  it('a grant that says nothing of a request: covers none where it has to', async () => {
     const session = someone()
-    await grantFor(session, 'ops:role:assign')
-    for (let i = 0; i < 3; i += 1) {
-      await expect(guard(session, 'ops:role:assign')).resolves.toMatchObject({
+    // As the version before this rule writes them, while a deploy runs
+    await t.db.insert(stepUpGrants).values({
+      userId: session.user.id,
+      sessionId: session.id,
+      scope: 'withdrawal:create',
+      requestDigest: null,
+      method: 'totp',
+      verifiedAt: now,
+      expiresAt: later(300),
+      singleUse: true,
+    })
+    await expect(guard(session, 'withdrawal:create')).rejects.toBeInstanceOf(
+      StepUpRequiredError
+    )
+  })
+
+  it('a grant for a short session covers every write in its window, whatever it says', async () => {
+    const session = someone()
+    await grantFor(session, 'security:change')
+    for (const amount of ['1', '2', '3']) {
+      await expect(
+        guard(session, 'security:change', { request: payment(amount) })
+      ).resolves.toMatchObject({
         passed: 'grant',
         grant: { consumedAt: null },
       })
@@ -398,6 +493,27 @@ describe('a single-use grant and the write it covers', () => {
     expect(grant.consumedAt).toEqual(now)
   })
 
+  it('gives each of two payments at once the grant that is for it', async () => {
+    const session = someone()
+    const [five, six] = [payment('5.00'), payment('6.00')]
+    const forFive = await grantFor(session, 'withdrawal:create', {
+      request: five,
+      reference: 'totp:5',
+    })
+    const forSix = await grantFor(session, 'withdrawal:create', {
+      request: six,
+      reference: 'totp:6',
+    })
+    const [first, second] = await Promise.all([
+      guard(session, 'withdrawal:create', { request: six }),
+      guard(session, 'withdrawal:create', { request: five }),
+    ])
+    expect([first, second]).toMatchObject([
+      { grant: { id: forSix.issued && forSix.grant.id } },
+      { grant: { id: forFive.issued && forFive.grant.id } },
+    ])
+  })
+
   it('uses two grants for two concurrent writes, one each', async () => {
     const session = someone()
     await grantFor(session, 'withdrawal:create', { reference: 'totp:1' })
@@ -415,7 +531,7 @@ describe('a single-use grant and the write it covers', () => {
 })
 
 describe('issueGrant', () => {
-  it('stores the scope, the window and whether it is single use', async () => {
+  it('stores the scope, the request, the window and whether it is single use', async () => {
     const session = someone()
     const result = await grantFor(session, 'withdrawal:create')
     expect(result).toMatchObject({
@@ -424,6 +540,7 @@ describe('issueGrant', () => {
         userId: session.user.id,
         sessionId: session.id,
         scope: 'withdrawal:create',
+        requestDigest: requestDigest(FIVE),
         method: 'totp',
         verifiedAt: now,
         expiresAt: later(300),
@@ -431,6 +548,24 @@ describe('issueGrant', () => {
         consumedAt: null,
       },
     })
+  })
+
+  it('stores nothing for code that forgot the request, or named one where it means nothing', async () => {
+    for (const scope of STEP_UP_SCOPES) {
+      const session = someone()
+      await expect(
+        issueGrant(t.db, {
+          userId: session.user.id,
+          sessionId: session.id,
+          scope,
+          requestDigest: coversOneRequest(scope) ? null : requestDigest(FIVE),
+          evidence: { method: 'totp', verifiedAt: now },
+          now,
+        }),
+        scope
+      ).rejects.toThrow(RangeError)
+      expect(await grantsOf(session)).toHaveLength(0)
+    }
   })
 
   it('counts the window from the verification, not from the request', async () => {
@@ -497,7 +632,7 @@ describe('issueGrant', () => {
       const replay = await issueGrant(tx, {
         userId: session.user.id,
         sessionId: session.id,
-        scope: 'security:change',
+        ...targetOf('security:change', FIVE),
         evidence: { method: 'totp', verifiedAt: now, reference: 'totp:7' },
         now,
       })
@@ -517,7 +652,7 @@ describe('redeemGrant', () => {
       redeemGrant(tx, {
         userId: session.user.id,
         sessionId: session.id,
-        scope: 'security:change',
+        ...targetOf('security:change', FIVE),
         now,
       })
     )
@@ -544,10 +679,12 @@ describe('step_up_grants in the database', () => {
     expect(error.message).toMatch(/can only be marked consumed/)
   })
 
-  it('rejects a move to another scope, user or session', async () => {
+  it('rejects a move to another scope, request, user or session', async () => {
     const grant = await stored()
     for (const change of [
       { scope: 'security:change' as const },
+      { requestDigest: requestDigest(payment('6.00')) },
+      { requestDigest: null },
       { userId: 'someone-else' },
       { sessionId: 'another-session' },
     ]) {
@@ -591,17 +728,23 @@ describe('step_up_grants in the database', () => {
     expect(error.constraint).toBe('step_up_grants_consumed_check')
   })
 
-  it('rejects a scope or method outside the known lists, and an empty window', async () => {
+  it('rejects a scope or method outside the known lists, a digest that is none, and an empty window', async () => {
     const insert = (patch: Record<string, string>) =>
       pgError(
         t.db.execute(sql`
           INSERT INTO step_up_grants
-            (user_id, session_id, scope, method, verified_at, expires_at, single_use)
+            (user_id, session_id, scope, request_digest, method, verified_at,
+             expires_at, single_use)
           VALUES ('u', 's', ${patch.scope ?? 'security:change'},
-                  ${patch.method ?? 'totp'}, now(),
+                  ${patch.digest ?? null}, ${patch.method ?? 'totp'}, now(),
                   now() + ${patch.window ?? '5 minutes'}::interval, false)
         `)
       )
+    for (const digest of ['', '5.00', 'A'.repeat(64), 'a'.repeat(65)]) {
+      expect((await insert({ digest })).constraint).toBe(
+        'step_up_grants_request_digest_check'
+      )
+    }
     expect((await insert({ scope: 'everything' })).constraint).toBe(
       'step_up_grants_scope_check'
     )

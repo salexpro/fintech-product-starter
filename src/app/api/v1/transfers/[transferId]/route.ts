@@ -25,10 +25,16 @@ export const GET = defineRoute(getTransferContract)(async ({
     })
   }
 
-  // A customer who is watching a transfer keeps it moving (ADR 0007)
-  if (isMovingByItself(detail.transfer)) kickBackgroundWork()
+  // A customer who is watching a transfer keeps it moving (ADR 0007), unless
+  // nothing can move it before a certain time
+  const { transfer, view, timeline, waitsUntil } = detail
+  if (isMovingByItself(transfer) && !waitsUntil) kickBackgroundWork()
   return {
     status: 200,
-    body: { transfer: detail.view, timeline: detail.timeline },
+    body: {
+      transfer: view,
+      timeline,
+      waitsUntil: waitsUntil?.toISOString() ?? null,
+    },
   }
 })

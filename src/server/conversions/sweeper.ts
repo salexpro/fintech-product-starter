@@ -7,12 +7,12 @@ import {
   conversionPollDelayMs,
 } from '~domain/conversions/conversion'
 import { withTx, type Executor } from '~server/db/client'
-import { conversions, outboxEvents } from '~server/db/schema'
+import { conversions } from '~server/db/schema'
 import { notOwnedBy } from '~server/ops/own-records'
 import { append } from '~server/outbox/append'
 import { deadlineAfter } from '~server/work/budget'
 import type { Sweeper } from '~server/work/sweepers'
-import { noUnfinishedEvent } from '~server/work/unfinished'
+import { hasDeadEvent, noUnfinishedEvent } from '~server/work/unfinished'
 
 import {
   CONVERSION_AGGREGATE,
@@ -21,14 +21,6 @@ import {
 } from './events'
 
 const BATCH = 20
-
-/** The condition "this conversion has a dead outbox event". */
-const deadEvent = sql`exists (
-  select 1 from ${outboxEvents}
-   where ${outboxEvents.aggregateType} = ${CONVERSION_AGGREGATE}
-     and ${outboxEvents.aggregateId} = ${conversions.id}::text
-     and ${outboxEvents.status} = 'dead'
-)`
 
 /**
  * The condition "the sweeper leaves this conversion for a person", for
@@ -49,15 +41,19 @@ export function stuckConversions(now: Date): SQL {
   const tooOld = new Date(now.getTime() - CONVERSION_POLLING_MAX_AGE_MS)
   return and(
     eq(conversions.state, 'submitted'),
-    or(lte(conversions.pollingSince, tooOld), deadEvent)
+    or(
+      lte(conversions.pollingSince, tooOld),
+      hasDeadEvent(CONVERSION_AGGREGATE, conversions.id)
+    )
   )!
 }
 
 /**
  * The conversions the sweeper leaves for a person (stuckConversions),
- * counted. The sweeper counts every one. The console's home passes the
- * person looking, and their own conversions are left out, as the ops
- * list leaves them out.
+ * counted. The sweeper counts every one. With a `viewerId` their own
+ * conversions are left out, as the console's home and its list leave them
+ * out: the test of the overview holds the number of the home against this
+ * one.
  */
 export async function countStuckConversions(
   db: Executor,

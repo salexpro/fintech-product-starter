@@ -1,4 +1,4 @@
-import { eq, like } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import type { AuditEntry } from '~domain/audit/types'
@@ -161,12 +161,18 @@ function call(operationId: string, options: CallOptions = {}) {
 const problemOf = async (response: Response) =>
   (await response.json()) as Problem
 
-async function verify(who: Person, scope: string) {
+async function verify(
+  who: Person,
+  scope: string,
+  /** What the code is for, where it covers one request. */
+  request?: Pick<CallOptions, 'params' | 'body'>
+) {
   clock = new Date(clock.getTime() + 30_000)
   const response = await call('verifyStepUp', {
     cookie: who.cookie,
     body: {
       scope,
+      request,
       method: 'totp',
       code: await currentTotp(who.totpSecret, clock),
     },
@@ -468,7 +474,6 @@ describe('an auditor', () => {
   it('reads every outbox, switch, ledger and audit route, and changes nothing', async () => {
     const auditor = await person(['auditor'])
     // Even with fresh codes for both scopes
-    await verify(auditor, 'ops:outbox:requeue')
     await verify(auditor, 'ops:outbox:switch')
 
     const customer = await createTestCustomer(t)
@@ -519,10 +524,14 @@ describe('an auditor', () => {
     })
     expect(event.auditTrail).not.toBeNull()
 
-    const requeue = await call('requeueOutboxEvent', {
-      cookie: auditor.cookie,
+    const request = {
       params: { eventId },
       body: { note: 'FIX_RELEASED', expectedVersion: 33 * 4 + 3 + 1 },
+    }
+    await verify(auditor, 'ops:outbox:requeue', request)
+    const requeue = await call('requeueOutboxEvent', {
+      cookie: auditor.cookie,
+      ...request,
     })
     expect(requeue.status).toBe(403)
     expect((await problemOf(requeue)).code).toBe('FORBIDDEN')
@@ -596,11 +605,11 @@ describe('a member of staff who is also a customer', () => {
       .update(outboxEvents)
       .set({ status: 'dead', attempts: 33 })
       .where(eq(outboxEvents.eventId, eventId))
-    await fundTestCustomer(t, customerId, 10_00n)
+    const funding = await fundTestCustomer(t, customerId, 10_00n)
     const journals = await t.db
       .select({ id: ledgerJournals.id, reference: ledgerJournals.reference })
       .from(ledgerJournals)
-      .where(like(ledgerJournals.reference, `test_funding_%_${customerId}`))
+      .where(eq(ledgerJournals.reference, funding))
     const rows = [
       await write({
         action: 'onboarding.application.decided',
@@ -833,11 +842,14 @@ describe('a member of staff who is also a customer', () => {
     expect(detail.status).toBe(404)
     expect((await problemOf(detail)).code).toBe('NOT_FOUND')
 
-    await verify(staff, 'ops:outbox:requeue')
-    const requeue = await call('requeueOutboxEvent', {
-      cookie: staff.cookie,
+    const request = {
       params: { eventId: own.eventId },
       body: { note: 'FIX_RELEASED', expectedVersion: 33 * 4 + 3 + 1 },
+    }
+    await verify(staff, 'ops:outbox:requeue', request)
+    const requeue = await call('requeueOutboxEvent', {
+      cookie: staff.cookie,
+      ...request,
     })
     expect(requeue.status).toBe(404)
     expect((await problemOf(requeue)).code).toBe('NOT_FOUND')

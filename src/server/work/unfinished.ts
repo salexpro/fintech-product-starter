@@ -45,3 +45,19 @@ export function noUnfinishedEvent(
        and ${outboxEvents.status} <> 'done'
   )`
 }
+
+/**
+ * The condition "this record has a dead outbox event": one that used its
+ * last try. Nothing moves the record on until a person requeues the event.
+ */
+export function hasDeadEvent(
+  aggregateType: string,
+  idColumn: AnyPgColumn
+): SQL {
+  return sql`exists (
+    select 1 from ${outboxEvents}
+     where ${outboxEvents.aggregateType} = ${aggregateType}
+       and ${outboxEvents.aggregateId} = ${idColumn}::text
+       and ${outboxEvents.status} = 'dead'
+  )`
+}

@@ -1,5 +1,14 @@
 import { and, eq, sql } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 
 import { ROLES, type Role } from '~domain/authz/roles'
 import { HOLD_AGGREGATE } from '~domain/compliance/holds'
@@ -18,10 +27,16 @@ import {
   lockHold,
   type ScreeningHold,
 } from '~server/compliance/holds'
+import { fileApproval } from '~server/approvals/store'
 import { encodeHoldCursor } from '~server/compliance/ops'
 import { customerOfUser } from '~server/customers'
 import { withTx } from '~server/db/client'
-import { auditLog, outboxEvents, screeningHolds } from '~server/db/schema'
+import {
+  auditLog,
+  customers,
+  outboxEvents,
+  screeningHolds,
+} from '~server/db/schema'
 import { contracts } from '~server/http/contracts'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
@@ -41,6 +56,8 @@ import { openTestHold } from '~test/setup/test-hold'
 
 import { POST as verifyStepUp } from '../../../v1/step-up/verify/route'
 import { POST as rejectHold } from './[holdId]/reject/route'
+import { POST as approveApproval } from '../approvals/[approvalId]/approve/route'
+import { GET as getApproval } from '../approvals/[approvalId]/route'
 import { POST as releaseHold } from './[holdId]/release/route'
 import { GET as getHold } from './[holdId]/route'
 import { GET as listHolds } from './route'
@@ -81,12 +98,16 @@ const handlers: Record<string, Handler> = {
   getHold,
   releaseHold,
   rejectHold,
+  getApproval,
+  approveApproval,
   verifyStepUp,
 }
 
 let t: TestDb
 let testAuth: TestAuth
 let clock = new Date()
+/** The amount a release needs a second person from. Null for none. */
+let secondApprovalFrom: string | null = null
 
 beforeAll(async () => {
   t = await createTestDb({ poolMax: 20 })
@@ -96,6 +117,9 @@ beforeAll(async () => {
     db: t.db,
     auth: testAuth.adapter,
     stepUpEnforcement: 'on',
+    get secondApprovalFrom() {
+      return secondApprovalFrom
+    },
     now: () => clock,
   })
 })
@@ -168,13 +192,21 @@ function call(operationId: string, options: CallOptions = {}) {
 const problemOf = async (response: Response) =>
   (await response.json()) as Problem
 
-/** Verifies for a scope through the API, with the next code. */
-async function verify(who: Person, scope: string) {
+/**
+ * Verifies for a scope through the API, with the next code. A scope that
+ * covers one request takes the request the code is for.
+ */
+async function verify(
+  who: Person,
+  scope: string,
+  request?: { params?: Record<string, string>; body?: unknown }
+) {
   clock = new Date(clock.getTime() + 30_000)
   const response = await call('verifyStepUp', {
     cookie: who.cookie,
     body: {
       scope,
+      request,
       method: 'totp',
       code: await currentTotp(who.totpSecret, clock),
     },
@@ -182,20 +214,34 @@ async function verify(who: Person, scope: string) {
   expect(response.status).toBe(200)
 }
 
-/** A reviewer who has verified for releasing holds. */
-async function verifiedReviewer() {
-  const reviewer = await person(['ops_reviewer'])
-  await verify(reviewer, 'ops:hold:release')
-  return reviewer
-}
+type Held = Pick<ScreeningHold, 'id' | 'version'>
 
-const release = (who: Person, hold: ScreeningHold, options: CallOptions = {}) =>
+const releaseBody = (hold: Held) => ({
+  expectedVersion: hold.version,
+  note: 'KNOWN_COUNTERPARTY' as const,
+})
+
+/** Sends a release with the code it has, if it has one. */
+const release = (who: Person, hold: Held, options: CallOptions = {}) =>
   call('releaseHold', {
     cookie: who.cookie,
     params: { holdId: hold.id },
-    body: { expectedVersion: hold.version },
+    body: releaseBody(hold),
     ...options,
   })
+
+/** A code for the release of this hold, for this reason, and no other. */
+const verifyRelease = (who: Person, hold: Held) =>
+  verify(who, 'ops:hold:release', {
+    params: { holdId: hold.id },
+    body: releaseBody(hold),
+  })
+
+/** Asks for the code of this release, then sends it. */
+async function releaseWithCode(who: Person, hold: Held, options?: CallOptions) {
+  await verifyRelease(who, hold)
+  return release(who, hold, options)
+}
 
 const reject = (who: Person, hold: ScreeningHold, options: CallOptions = {}) =>
   call('rejectHold', {
@@ -254,7 +300,7 @@ describe('every role against every hold route', () => {
       auditor: 200,
       'no role': 403,
     },
-    // With a fresh grant for the scope, so step-up is not the answer
+    // With a fresh code for the release, so step-up is not the answer
     releaseHold: {
       customer: 403,
       ops_reviewer: 200,
@@ -287,15 +333,15 @@ describe('every role against every hold route', () => {
 
   it.each(rows)('%s as %s: %i', async (operationId, role, status) => {
     const caller = await person(role === 'no role' ? [] : [role])
-    if (operationId === 'releaseHold') await verify(caller, 'ops:hold:release')
     const hold = await openTestHold(t)
+    if (operationId === 'releaseHold') await verifyRelease(caller, hold)
 
     const response = await call(operationId, {
       cookie: caller.cookie,
       params: { holdId: hold.id },
       body:
         operationId === 'releaseHold'
-          ? { expectedVersion: 1 }
+          ? releaseBody(hold)
           : operationId === 'rejectHold'
             ? { expectedVersion: 1, note: 'OUTSIDE_POLICY' }
             : undefined,
@@ -331,10 +377,10 @@ describe('every role against every hold route', () => {
 
 describe('POST /api/ops/v1/holds/{holdId}/release', () => {
   it('releases: the hold, the move, the audit row and one event on the subject', async () => {
-    const reviewer = await verifiedReviewer()
+    const reviewer = await person(['ops_reviewer'])
     const hold = await openTestHold(t)
 
-    const response = await release(reviewer, hold)
+    const response = await releaseWithCode(reviewer, hold)
 
     expect(response.status).toBe(200)
     const body = (await response.json()) as Hold
@@ -345,8 +391,8 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
       decision: {
         by: { id: reviewer.id, name: reviewer.name },
         at: clock.toISOString(),
-        note: null,
-        noteLabel: null,
+        note: 'KNOWN_COUNTERPARTY',
+        noteLabel: 'Known counterparty',
       },
       actions: {
         release: { allowed: false, reason: 'HOLD_DECIDED' },
@@ -357,19 +403,22 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
       ['open', 'done'],
       ['released', 'done'],
     ])
-    expect(body.timeline[1].description).toBe(`By ${reviewer.name}.`)
+    expect(body.timeline[1].description).toBe(
+      `Known counterparty. By ${reviewer.name}.`
+    )
 
     expect(await findHold(t.db, hold.id)).toMatchObject({
       state: 'released',
       decidedBy: reviewer.id,
       decidedAt: clock,
-      note: null,
+      note: 'KNOWN_COUNTERPARTY',
       version: 2,
     })
     const moves = await timelineOf(t.db, HOLD_AGGREGATE, hold.id)
     expect(moves.at(-1)).toMatchObject({
       fromState: 'open',
       toState: 'released',
+      reason: 'KNOWN_COUNTERPARTY',
       actorType: 'operator',
       actorId: reviewer.id,
       requestId: response.headers.get('x-request-id'),
@@ -386,6 +435,10 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
       actorType: 'operator',
       actorId: reviewer.id,
       requestId: response.headers.get('x-request-id'),
+      after: expect.objectContaining({
+        state: 'released',
+        note: 'KNOWN_COUNTERPARTY',
+      }),
     })
 
     const expected = expectedEvent(hold, 'released')
@@ -425,19 +478,54 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
     expect(await eventsOf(hold)).toEqual([])
   })
 
-  it('is refused once the code is ten minutes old', async () => {
-    const reviewer = await verifiedReviewer()
-    clock = new Date(clock.getTime() + 600_000)
-    const response = await release(reviewer, await openTestHold(t))
+  it('is refused once the code is five minutes old', async () => {
+    const reviewer = await person(['ops_reviewer'])
+    const hold = await openTestHold(t)
+    await verifyRelease(reviewer, hold)
+    clock = new Date(clock.getTime() + 300_000)
+    const response = await release(reviewer, hold)
     expect((await problemOf(response)).code).toBe('STEP_UP_REQUIRED')
   })
 
+  it('takes a code for the hold and the reason it was asked for, and for no other', async () => {
+    const reviewer = await person(['ops_reviewer'])
+    const hold = await openTestHold(t)
+    const other = await openTestHold(t)
+    await verifyRelease(reviewer, hold)
+
+    for (const response of [
+      await release(reviewer, other),
+      await release(reviewer, hold, {
+        body: { ...releaseBody(hold), note: 'FALSE_MATCH' },
+      }),
+    ]) {
+      expect(response.status).toBe(403)
+      expect((await problemOf(response)).code).toBe('STEP_UP_REQUIRED')
+    }
+    expect((await findHold(t.db, other.id))?.state).toBe('open')
+    expect((await release(reviewer, hold)).status).toBe(200)
+  })
+
+  it('needs a note from its own list, before any code', async () => {
+    const reviewer = await person(['ops_reviewer'])
+    const hold = await openTestHold(t)
+    for (const note of [undefined, 'Looks fine to me', 'SUSPECTED_FRAUD']) {
+      const response = await release(reviewer, hold, {
+        body: { expectedVersion: 1, note },
+      })
+      expect(response.status).toBe(422)
+      expect((await problemOf(response)).errors?.[0].path).toBe('note')
+    }
+    expect((await findHold(t.db, hold.id))?.state).toBe('open')
+    expect(await eventsOf(hold)).toEqual([])
+  })
+
   it('runs a repeated request once, and appends nothing more', async () => {
-    const reviewer = await verifiedReviewer()
+    const reviewer = await person(['ops_reviewer'])
     const hold = await openTestHold(t)
     const key = crypto.randomUUID()
 
-    const first = await release(reviewer, hold, { key })
+    const first = await releaseWithCode(reviewer, hold, { key })
     const again = await release(reviewer, hold, { key })
 
     expect(again.status).toBe(200)
@@ -449,7 +537,7 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
   })
 
   it('refuses an old copy with STALE_RECORD, and changes nothing', async () => {
-    const reviewer = await verifiedReviewer()
+    const reviewer = await person(['ops_reviewer'])
     const hold = await openTestHold(t)
     // Someone else's change, made since the person loaded it
     await t.db
@@ -457,7 +545,7 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
       .set({ details: { added: 'later' } })
       .where(eq(screeningHolds.id, hold.id))
 
-    const response = await release(reviewer, hold)
+    const response = await releaseWithCode(reviewer, hold)
 
     expect(response.status).toBe(409)
     expect(await problemOf(response)).toMatchObject({
@@ -472,14 +560,14 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
   })
 
   it('refuses a hold that was decided, with a code of its own', async () => {
-    const reviewer = await verifiedReviewer()
+    const reviewer = await person(['ops_reviewer'])
     const hold = await openTestHold(t)
     await reject(reviewer, hold)
     const decided = (await findHold(t.db, hold.id))!
 
     // With the version the person sees now, so it is not about a copy
     for (const response of [
-      await release(reviewer, decided),
+      await releaseWithCode(reviewer, decided),
       await reject(reviewer, decided),
     ]) {
       expect(response.status).toBe(409)
@@ -493,12 +581,12 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
   })
 
   it('refuses a hold whose decision the outbox has already, and changes nothing', async () => {
-    const reviewer = await verifiedReviewer()
+    const reviewer = await person(['ops_reviewer'])
     const hold = await openTestHold(t)
     // The one event of this hold is stored, while its row says open
     await append(t.db, expectedEvent(hold, 'rejected'))
 
-    const response = await release(reviewer, hold)
+    const response = await releaseWithCode(reviewer, hold)
 
     expect(response.status).toBe(409)
     expect(await problemOf(response)).toMatchObject({ code: 'HOLD_DECIDED' })
@@ -512,9 +600,9 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
   })
 
   it('answers an old copy of a decided hold with STALE_RECORD first', async () => {
-    const reviewer = await verifiedReviewer()
+    const reviewer = await person(['ops_reviewer'])
     const hold = await openTestHold(t)
-    await release(reviewer, hold)
+    await releaseWithCode(reviewer, hold)
 
     const response = await reject(reviewer, hold)
     expect((await problemOf(response)).code).toBe('STALE_RECORD')
@@ -522,7 +610,6 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
 
   it('answers 404 to the customer the hold is about, even with every permission and an old copy', async () => {
     const both = await person(['ops_admin', 'customer'])
-    await verify(both, 'ops:hold:release')
     const customer = await customerOfUser(t.db, both.id)
     const hold = await openTestHold(t, { customerId: customer!.id })
 
@@ -530,9 +617,9 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
     // nothing about the hold, not even a stale version or a decision
     const stale = { ...hold, version: 7 } as ScreeningHold
     for (const response of [
-      await release(both, hold),
+      await releaseWithCode(both, hold),
       await reject(both, hold),
-      await release(both, stale),
+      await releaseWithCode(both, stale),
       await reject(both, stale),
     ]) {
       expect(response.status).toBe(404)
@@ -545,12 +632,12 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
     expect(await eventsOf(hold)).toEqual([])
 
     // Someone else can
-    const other = await verifiedReviewer()
-    expect((await release(other, hold)).status).toBe(200)
+    const other = await person(['ops_reviewer'])
+    expect((await releaseWithCode(other, hold)).status).toBe(200)
 
     // Decided, and still not a word to the person it is about
     for (const response of [
-      await release(both, hold),
+      await releaseWithCode(both, hold),
       await reject(both, hold),
     ]) {
       expect(response.status).toBe(404)
@@ -558,21 +645,118 @@ describe('POST /api/ops/v1/holds/{holdId}/release', () => {
   })
 
   it('answers 404 for a hold that does not exist, and 422 for an id that is not one', async () => {
-    const reviewer = await verifiedReviewer()
-    const missing = await release(reviewer, {
+    const reviewer = await person(['ops_reviewer'])
+    const missing = await releaseWithCode(reviewer, {
       id: crypto.randomUUID(),
       version: 1,
-    } as ScreeningHold)
+    })
     expect(missing.status).toBe(404)
     expect((await problemOf(missing)).code).toBe('NOT_FOUND')
 
     const malformed = await call('releaseHold', {
       cookie: reviewer.cookie,
       params: { holdId: 'not-a-uuid' },
-      body: { expectedVersion: 1 },
+      body: releaseBody({ id: 'not-a-uuid', version: 1 }),
     })
     expect(malformed.status).toBe(422)
     expect((await problemOf(malformed)).errors?.[0].path).toBe('holdId')
+  })
+})
+
+describe('a release that needs a second person', () => {
+  beforeEach(() => {
+    secondApprovalFrom = '0'
+  })
+  afterEach(() => {
+    secondApprovalFrom = null
+  })
+
+  /** Morgan approves a request with a code for it. */
+  async function approve(morgan: Person, approvalId: string) {
+    const params = { approvalId }
+    const body = { expectedVersion: 1 }
+    await verify(morgan, 'ops:approval:decide', { params, body })
+    return call('approveApproval', { cookie: morgan.cookie, params, body })
+  }
+
+  it('carries the reason of the person who asked, from the request to the decision', async () => {
+    const riley = await person(['ops_reviewer'])
+    const morgan = await person(['ops_admin'])
+    const hold = await openTestHold(t)
+    const asked = await releaseWithCode(riley, hold)
+    expect(asked.status).toBe(202)
+    const { approval } = (await asked.json()) as Hold
+    const params = { approvalId: approval.pending!.id }
+    // Asked for, with why, and not done
+    expect(await findHold(t.db, hold.id)).toMatchObject({
+      state: 'open',
+      note: null,
+    })
+    const request = await call('getApproval', {
+      cookie: morgan.cookie,
+      params,
+    })
+    expect(await request.json()).toMatchObject({
+      noteLabel: 'Known counterparty',
+    })
+
+    expect((await approve(morgan, params.approvalId)).status).toBe(200)
+    expect(await findHold(t.db, hold.id)).toMatchObject({
+      state: 'released',
+      decidedBy: morgan.id,
+      note: 'KNOWN_COUNTERPARTY',
+    })
+    const people = { approvalId: params.approvalId, requestedBy: riley.id }
+    const moves = await timelineOf(t.db, HOLD_AGGREGATE, hold.id)
+    expect(moves.at(-1)).toMatchObject({
+      reason: 'KNOWN_COUNTERPARTY',
+      actorId: morgan.id,
+      detail: people,
+    })
+    const audit = await auditOf(hold)
+    expect(audit.at(-1)).toMatchObject({
+      action: 'compliance.hold.released',
+      actorId: morgan.id,
+      after: expect.objectContaining({ note: 'KNOWN_COUNTERPARTY', ...people }),
+    })
+    const page = await call('getHold', {
+      cookie: morgan.cookie,
+      params: { holdId: hold.id },
+    })
+    const { decision, timeline } = (await page.json()) as Hold
+    expect(decision?.noteLabel).toBe('Known counterparty')
+    expect(timeline.at(-1)?.description).toMatch(/^Known counterparty\. /)
+    expect(timeline.at(-1)?.description).toContain(riley.name)
+  })
+
+  it('still goes through when it was asked for before a release said why', async () => {
+    const riley = await person(['ops_reviewer'])
+    const morgan = await person(['ops_admin'])
+    const hold = await openTestHold(t)
+    const [customer] = await t.db
+      .select()
+      .from(customers)
+      .where(eq(customers.id, hold.customerId))
+    // As the version before filed it
+    const asked = await withTx(t.db, (tx) =>
+      fileApproval(tx, {
+        ask: { action: 'hold.release', payload: { direction: 'out' } },
+        subject: {
+          id: hold.id,
+          version: hold.version,
+          aboutUserId: customer.userId,
+          money: hold,
+        },
+        requestedBy: riley.id,
+        now: clock,
+      })
+    )
+
+    expect((await approve(morgan, asked.id)).status).toBe(200)
+    expect(await findHold(t.db, hold.id)).toMatchObject({
+      state: 'released',
+      note: null,
+    })
   })
 })
 
@@ -708,9 +892,10 @@ describe('POST /api/ops/v1/holds/{holdId}/reject', () => {
 describe('two people deciding one hold at the same moment', () => {
   it('let exactly one decision through, with one event, whichever way', async () => {
     for (let round = 0; round < 5; round += 1) {
-      const riley = await verifiedReviewer()
+      const riley = await person(['ops_reviewer'])
       const morgan = await person(['ops_admin'])
       const hold = await openTestHold(t)
+      await verifyRelease(riley, hold)
 
       const responses = await Promise.all([
         release(riley, hold),
@@ -825,10 +1010,12 @@ describe('GET /api/ops/v1/holds/{holdId}', () => {
         userId: jordan.id,
         name: jordan.name,
         email: `${jordan.id}@example.org`,
+        businessName: null,
         status: 'active',
         verified: false,
       },
       decision: null,
+      approval: { needed: false, because: null, pending: null },
       timeline: [
         {
           id: expect.any(String),

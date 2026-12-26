@@ -11,9 +11,10 @@ import type {
   ScreeningRequest,
 } from '~domain/compliance/screening'
 import type { Json } from '~domain/shared/json'
+import { withoutNames } from '~domain/travel-rule/names'
 import type { Tx } from '~server/db/client'
 import { withDeadline } from '~server/providers/deadline'
-import { classifyProviderError } from '~server/providers/errors'
+import { classifyProviderError, ProviderError } from '~server/providers/errors'
 import { providerKey } from '~server/providers/key'
 import {
   SCREENING_PROVIDER_DEADLINE_MS,
@@ -95,6 +96,7 @@ async function askProvider(
   // Outside the try: a key that cannot be made is a bug, not a
   // provider failure
   const key = screeningProviderKey(request.subject)
+  const names = request.recipientName ? [request.recipientName] : []
   let verdict
   try {
     verdict = await withDeadline(
@@ -109,16 +111,29 @@ async function askProvider(
           asset: request.asset,
           amount: request.amount,
           counterparty: request.counterparty,
+          recipientName: request.recipientName,
           signal,
         })
     )
   } catch (error) {
     const failure = classifyProviderError(error)
-    if (failure.retryable) throw error
+    if (failure.retryable) {
+      // The outbox keeps what is thrown, and a name must not be in it
+      if (names.length === 0) throw error
+      throw new ProviderError({
+        code: failure.code,
+        retryable: true,
+        provider: 'screening',
+        message: withoutNames(failure.message, names),
+      })
+    }
     return {
       reason: 'SCREENING_CHECK_FAILED',
       reference: null,
-      details: { error: failure.code, message: failure.message },
+      details: {
+        error: failure.code,
+        message: withoutNames(failure.message, names),
+      },
     }
   }
   if (verdict.outcome === 'clear') {
@@ -132,7 +147,7 @@ async function askProvider(
   return {
     reason,
     reference: verdict.reference,
-    details: { ...verdict.details, ...said },
+    details: withoutNames({ ...verdict.details, ...said }, names),
   }
 }
 

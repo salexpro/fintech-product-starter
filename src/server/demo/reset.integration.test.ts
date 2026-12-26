@@ -1,4 +1,13 @@
-import { and, count, eq, inArray, isNotNull, sql } from 'drizzle-orm'
+import {
+  and,
+  count,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  sql,
+  type SQL,
+} from 'drizzle-orm'
 import { Client } from 'pg'
 import {
   afterAll,
@@ -11,7 +20,11 @@ import {
 } from 'vitest'
 
 import { permissionsFor } from '~domain/authz/permissions'
+import { DEMO_WEBHOOK_URL } from '~domain/demo/limits'
+import { nightOf } from '~domain/demo/night'
 import { PERSONAS, personaByKey } from '~domain/demo/personas'
+import { sendingOf } from '~server/business/applications'
+import { businessNameOf } from '~server/customers/legal-name'
 import { createBetterAuth } from '~server/auth/better-auth/auth'
 import {
   provisionUser,
@@ -27,13 +40,22 @@ import {
   type Tx,
 } from '~server/db/client'
 import {
+  alertMessages,
+  alertWatch,
+  apiKeys,
+  apiKeyUses,
+  auditLog,
+  authPasskeyChallenge,
   authSession,
   authUser,
   conversions,
   customers,
   demoJourneys,
   demoMetaTable,
+  demoWebhookReceipts,
   idempotencyRecords,
+  kybApplications,
+  kybParties,
   kycApplications,
   mockProviderRecords,
   orders,
@@ -43,6 +65,8 @@ import {
   stepUpGrants,
   transfers,
   userRoles,
+  webhookDeliveries,
+  webhookEndpoints,
   withdrawalDestinations,
 } from '~server/db/schema'
 import { PERSONA_ADDRESSES } from '~server/db/seed'
@@ -69,6 +93,7 @@ import {
   resetDemo,
   schemaTables,
   tablesToEmpty,
+  tablesToLock,
   type DemoResetOptions,
   type DemoTransactionLimits,
 } from './reset'
@@ -78,6 +103,7 @@ import {
   queuesOf,
   WORLD_CUSTOMERS,
   worldSnapshot,
+  worldTimeline,
   type WorldSnapshot,
 } from './world'
 
@@ -213,11 +239,42 @@ const jordan = personaByKey('jordan')!
 const sam = personaByKey('sam')!
 const morgan = personaByKey('morgan')!
 
-/** Everything but Jordan's dollars, which follow the prices of his fills. */
+/** Everything but the dollars of who bought shares: they follow the prices. */
 function withoutPrices(snapshot: WorldSnapshot) {
   const copy = structuredClone(snapshot)
-  copy.customers[jordan.id].balances.USD.available = 'follows the prices'
+  for (const id of [jordan.id, 'world_elena_ruiz', 'world_ines_moreau']) {
+    copy.customers[id].balances.USD.available = 'follows the prices'
+  }
   return copy
+}
+
+/** What Jordan made since the first of the played days, as its states. */
+async function lastDaysOfJordan() {
+  const mine = <
+    Table extends typeof transfers | typeof orders | typeof conversions,
+  >(
+    table: Table
+  ) =>
+    and(
+      eq(
+        table.customerId,
+        sql`(select id from ${customers} where ${customers.userId} = ${jordan.id})`
+      ),
+      gte(table.createdAt, worldTimeline(now).cleanDay)
+    )
+  return {
+    transfers: (await t.db.select().from(transfers).where(mine(transfers)))
+      .map(({ kind, state }) => `${kind}:${state}`)
+      .sort(),
+    orders: (await t.db.select().from(orders).where(mine(orders)))
+      .map(({ symbol, state }) => `${symbol}:${state}`)
+      .sort(),
+    conversions: (
+      await t.db.select().from(conversions).where(mine(conversions))
+    )
+      .map(({ direction, state }) => `${direction}:${state}`)
+      .sort(),
+  }
 }
 
 describe('resetDemo', () => {
@@ -254,22 +311,25 @@ describe('resetDemo', () => {
   it('gives Jordan Lee what the tour needs, and leaves Sam Patel and the staff as they start', async () => {
     const snapshot = await worldSnapshot(t.db)
     const mine = snapshot.customers[jordan.id]
-    expect(mine.transfers).toEqual([
-      'deposit:returned',
-      'deposit:settled',
-      'deposit:settled',
-      'withdrawal:parked',
-      'withdrawal:settled',
-    ])
-    expect(mine.orders).toEqual([
-      'ACME:filled',
-      'NOVA:submitted',
-      'ORBT:filled',
-    ])
-    expect(mine.conversions).toEqual(['mint:confirmed'])
-    expect(mine.balances.ACME.available).toBe('2.000000')
-    expect(mine.balances.ORBT.available).toBe('10.000000')
-    expect(mine.balances.ACUSD.available).toBe('200.000000')
+    // What the docs tell of the last days, next to what was before
+    expect(await lastDaysOfJordan()).toEqual({
+      transfers: [
+        'deposit:returned',
+        'deposit:settled',
+        'deposit:settled',
+        'withdrawal:parked',
+        'withdrawal:settled',
+      ],
+      orders: ['ACME:filled', 'NOVA:submitted', 'ORBT:filled'],
+      conversions: ['mint:confirmed'],
+    })
+    expect(mine.transfers.length).toBeGreaterThan(20)
+    expect(mine.orders.length).toBeGreaterThan(10)
+    // Two of the six ACME and ten of the thirteen ORBT are from last night
+    expect(mine.balances.ACME.available).toBe('6.000000')
+    expect(mine.balances.ORBT.available).toBe('13.000000')
+    // Eighty tours of 25.00, since every visitor is the same Jordan
+    expect(mine.balances.ACUSD.available).toBe('2000.000000')
     // The open order and the parked withdrawal hold their dollars
     expect(Number(mine.balances.USD.locked)).toBeGreaterThan(90)
     expect(Number(mine.balances.USD.available)).toBeGreaterThan(800)
@@ -314,6 +374,7 @@ describe('resetDemo', () => {
       orders: [],
       conversions: [],
       applications: [],
+      businessApplications: [],
       holds: [],
       balances: {},
     })
@@ -333,6 +394,36 @@ describe('resetDemo', () => {
         .from(customers)
         .where(inArray(customers.userId, staff))
     ).toEqual([])
+  })
+
+  it('gives Dana Ortiz an approved business with money, and Riley one to decide', async () => {
+    const [dana] = await t.db
+      .select()
+      .from(customers)
+      .where(eq(customers.userId, 'persona_dana_ortiz'))
+    expect(dana).toMatchObject({ kind: 'business', status: 'active' })
+    expect(dana.verifiedAt).not.toBeNull()
+    expect(await businessNameOf(t.db, dana)).toBe('Example Bakery Lda')
+    const { balances } = (await worldSnapshot(t.db)).customers[dana.userId]
+    expect(balances.USD.available).toBe('2400.00')
+
+    const [waiting] = await t.db
+      .select()
+      .from(kybApplications)
+      .where(eq(kybApplications.state, 'in_review'))
+    expect(await sendingOf(t.db, waiting.id, 1)).toMatchObject({
+      legalName: 'Example Freight GmbH',
+      companyOutcome: 'refer',
+      companyReason: 'REGISTRY_MISMATCH',
+    })
+    const people = await t.db
+      .select({ name: kybParties.name, outcome: kybParties.outcome })
+      .from(kybParties)
+      .where(eq(kybParties.applicationId, waiting.id))
+    expect(people.sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { name: 'Ivo Lund', outcome: 'clear' },
+      { name: 'Mila Brandt', outcome: 'clear' },
+    ])
   })
 
   it('leaves work in every ops queue, and the home counts it as planned', async () => {
@@ -406,6 +497,11 @@ describe('resetDemo', () => {
           .where(isNotNull(screeningHolds.providerReference))
       ).map((row) => row.ref),
     ]
+    const [business] = await t.db
+      .select({ ref: kybApplications.providerReference })
+      .from(kybApplications)
+      .where(eq(kybApplications.state, 'in_review'))
+    handedOver.push(business.ref)
     // Deposits, payouts, sends, orders, conversions, the check and the hold
     expect(handedOver.length).toBeGreaterThanOrEqual(15)
     for (const ref of handedOver) expect(references.has(ref!)).toBe(true)
@@ -515,13 +611,71 @@ describe('resetDemo', () => {
     ).toEqual([{ count: 3 }])
   }, 120_000)
 
+  it("empties every visitor's keys and endpoints, and starts again with the world's one endpoint", async () => {
+    await reset()
+    // A key and an endpoint a visitor made as Morgan, from their browser
+    const [key] = await t.db
+      .insert(apiKeys)
+      .values({
+        name: 'Data pipeline',
+        prefix: 'ak_visitor0key1',
+        secretHash: 'b'.repeat(64),
+        scopes: ['events:read'],
+        createdBy: morgan.id,
+      })
+      .returning()
+    await t.db.insert(apiKeyUses).values({ keyId: key.id, lastUsedAt: now })
+    const [endpoint] = await t.db
+      .insert(webhookEndpoints)
+      .values({
+        url: DEMO_WEBHOOK_URL,
+        eventTypes: ['transfer.settled'],
+        secretBox: 'sealed',
+        createdBy: morgan.id,
+      })
+      .returning()
+    await t.db.insert(demoJourneys).values([
+      { recordType: 'api_key', recordId: key.id, journey: 'k'.repeat(43) },
+      {
+        recordType: 'webhook_endpoint',
+        recordId: endpoint.id,
+        journey: 'k'.repeat(43),
+      },
+    ])
+
+    await reset()
+
+    expect(await t.db.select().from(apiKeys)).toEqual([])
+    expect(await t.db.select().from(apiKeyUses)).toEqual([])
+    expect(await t.db.select().from(demoJourneys)).toEqual([])
+    const endpoints = await t.db.select().from(webhookEndpoints)
+    expect(endpoints).toHaveLength(1)
+    expect(endpoints[0]).toMatchObject({
+      url: DEMO_WEBHOOK_URL,
+      status: 'active',
+      createdBy: morgan.id,
+    })
+    expect(endpoints[0].id).not.toBe(endpoint.id)
+    // What the sink holds is the new world's, one receipt for each try
+    const deliveries = await t.db.select().from(webhookDeliveries)
+    expect(deliveries.length).toBeGreaterThanOrEqual(3)
+    expect(
+      deliveries.every((delivery) => delivery.endpointId === endpoints[0].id)
+    ).toBe(true)
+    const receipts = await t.db.select().from(demoWebhookReceipts)
+    expect(receipts).toHaveLength(
+      deliveries.reduce((sum, delivery) => sum + delivery.tries, 0)
+    )
+    expect(receipts.every((receipt) => receipt.signatureChecked)).toBe(true)
+  }, 120_000)
+
   it('runs two resets at once one after the other: the second finds the world fresh and skips', async () => {
     await builtHoursAgo(30)
     const before = (await demoMeta(t.db))!
     const first = await worldSnapshot(t.db)
     const results = await Promise.all([
-      reset(now, { unlessBuiltWithinMs: 6 * HOUR }),
-      reset(now, { unlessBuiltWithinMs: 6 * HOUR }),
+      reset(now, { unlessBuiltSince: nightOf(now) }),
+      reset(now, { unlessBuiltSince: nightOf(now) }),
     ])
     expect(results.map((result) => result.status).sort()).toEqual([
       'reset',
@@ -531,6 +685,128 @@ describe('resetDemo', () => {
     // One world, not two
     expect(await worldSnapshot(t.db)).toEqual(first)
   }, 120_000)
+
+  it('waits for a look of the watch that is under way, and neither ends the other', async () => {
+    let resetting: ReturnType<typeof reset> | undefined
+    await withTx(t.db, async (tx) => {
+      // As a look does: this table first, and the others after it
+      await tx.select().from(alertWatch).for('update')
+      resetting = reset(now)
+      await vi.waitFor(async () => {
+        const { rows } = await t.db.execute(
+          sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`
+        )
+        expect(rows).toHaveLength(1)
+      })
+      // Emptied before the watch's own table, and after it
+      await tx.select().from(alertMessages)
+      await tx.select().from(customers)
+      await tx.select().from(transfers)
+    })
+    expect((await resetting)?.status).toBe('reset')
+  }, 120_000)
+
+  /** A request that is under way as a reset comes, and holds a table. */
+  async function withRequestUnderWay(work: () => Promise<unknown>) {
+    let resetting: ReturnType<typeof reset> | undefined
+    await withTx(t.db, async (tx) => {
+      await tx.select().from(withdrawalDestinations)
+      resetting = reset(now)
+      await vi.waitFor(async () => {
+        const { rows } = await t.db.execute(
+          sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`
+        )
+        expect(rows).toHaveLength(1)
+      })
+      await work()
+    })
+    expect((await resetting)?.status).toBe('reset')
+  }
+
+  it('is not in the way of what a request writes last, or on a second connection', async () => {
+    await withRequestUnderWay(() =>
+      withTx(t.db, async (second) => {
+        for (const table of [
+          auditLog,
+          authPasskeyChallenge,
+          demoJourneys,
+          mockProviderRecords,
+        ]) {
+          // Fails when the reset that waits has it already
+          await second.execute(
+            sql`LOCK TABLE ${table} IN ROW EXCLUSIVE MODE NOWAIT`
+          )
+        }
+      })
+    )
+  }, 120_000)
+
+  it('lets go for a request that asks for another table on a second connection, and comes again', async () => {
+    // The database sees no circle here, and would let both wait
+    await withRequestUnderWay(() => t.db.select().from(customers))
+  }, 120_000)
+
+  it('gets its turn while visitors go on writing', async () => {
+    // A write holds this table to its end, also while it stands in line for a
+    // customer. Each here does so for longer than one try waits for a table
+    let isOver = false
+    const pause = (ms: number) =>
+      new Promise((resolve) => setTimeout(resolve, ms))
+    const writer = async (_: unknown, index: number) => {
+      await pause(index * 250)
+      while (!isOver) {
+        await withTx(t.db, async (tx) => {
+          await tx.execute(
+            sql`LOCK TABLE ${idempotencyRecords} IN ROW EXCLUSIVE MODE`
+          )
+          await pause(900)
+        })
+      }
+    }
+    const writers = Array.from({ length: 4 }, writer)
+    await pause(500)
+    const { status } = await reset(now).finally(() => {
+      isOver = true
+    })
+    await Promise.all(writers)
+    expect(status).toBe('reset')
+  }, 120_000)
+
+  it('waits for all its tables together no longer than for another reset', async () => {
+    const meta = await demoMeta(t.db)
+    const pause = (ms: number) =>
+      new Promise((resolve) => setTimeout(resolve, ms))
+    let letGo = () => {}
+    const isOver = new Promise<void>((resolve) => {
+      letGo = resolve
+    })
+    const hold = (lock: SQL) =>
+      withTx(t.db, async (tx) => {
+        await tx.execute(lock)
+        await isOver
+      })
+    const reader = hold(sql`LOCK TABLE ${customers} IN ACCESS SHARE MODE`)
+    await pause(200)
+    const failing = reset(now, {
+      limits: { ...DEMO_TRANSACTION_LIMITS, lock: 5_000 },
+    }).catch((thrown: unknown) => thrown)
+    // It has let go and come again a few times. Now somebody has the table that
+    // it takes first, and waits for the longest
+    await pause(3_500)
+    const since = performance.now()
+    const writer = hold(
+      sql`LOCK TABLE ${idempotencyRecords} IN ROW EXCLUSIVE MODE`
+    )
+    try {
+      expect(pgCode(await failing)).toBe('55P03')
+      // Only what was left of the five seconds, not another five
+      expect(performance.now() - since).toBeLessThan(5_000)
+    } finally {
+      letGo()
+      await Promise.all([reader, writer])
+    }
+    expect(await demoMeta(t.db)).toEqual(meta)
+  }, 60_000)
 
   it('gives up on another reset that holds the lock past its bound, and changes nothing', async () => {
     const meta = await demoMeta(t.db)
@@ -542,7 +818,7 @@ describe('resetDemo', () => {
       )
       await expect(
         reset(now, {
-          limits: { ...DEMO_TRANSACTION_LIMITS, lock: '200ms' },
+          limits: { ...DEMO_TRANSACTION_LIMITS, lock: 200 },
         })
       ).rejects.toThrow(DemoResetBusyError)
     } finally {
@@ -634,22 +910,19 @@ describe('resetDemo', () => {
     expect(await personaAuthenticatorsReadable(t.db, secretCheck)).toBe(true)
   }, 120_000)
 
-  it('skips while the world is younger than it is asked to be, and changes nothing', async () => {
+  it('skips a world built since the time it is asked about, and changes nothing', async () => {
     const meta = (await demoMeta(t.db))!
     const counts = await rowCounts()
     const builtAt = meta.resetAt!
-    const hours = (n: number) => n * 60 * 60 * 1000
+    const after = (ms: number) => new Date(builtAt.getTime() + ms)
 
-    const skipped = await reset(new Date(builtAt.getTime() + hours(5)), {
-      unlessBuiltWithinMs: hours(6),
-    })
+    // However long ago that was
+    const skipped = await reset(after(23 * HOUR), { unlessBuiltSince: builtAt })
     expect(skipped).toEqual({ status: 'skipped', meta, builtAt })
     expect(await demoMeta(t.db)).toEqual(meta)
     expect(await rowCounts()).toEqual(counts)
 
-    const done = await reset(new Date(builtAt.getTime() + hours(7)), {
-      unlessBuiltWithinMs: hours(6),
-    })
+    const done = await reset(after(HOUR), { unlessBuiltSince: after(1) })
     expect(done.status).toBe('reset')
     expect(done.meta.epoch).toBe(meta.epoch + 1)
   }, 120_000)
@@ -687,16 +960,18 @@ describe('resetDemo', () => {
 
     expect(result?.status).toBe('reset')
     if (result?.status !== 'reset') return
-    // Under a second next to the database. The bound leaves room for a
+    // About two seconds next to the database. The bound leaves room for a
     // machine running other tests at the same time
     expect(result.durationMs).toBeLessThan(20_000)
-    // At 5 ms a round trip, under 15 seconds of a 60 second function
-    expect(statements).toBeLessThan(3_000)
+    // Measured at about 3,100. At 5 ms a round trip the limit is under 18
+    // seconds of a 60 second function
+    expect(statements).toBeLessThan(3_500)
     // The busy day is gone, and the world is back
     const { outbox } = await worldSnapshot(t.db)
     expect(Object.keys(outbox).sort()).toEqual(['dead', 'done'])
     expect(outbox.dead).toBe(1)
-    expect(outbox.done).toBeLessThan(200)
+    // The world's own, most of them from the three months before
+    expect(outbox.done).toBeLessThan(400)
   }, 120_000)
 
   it('refuses a marked database that holds someone the demo did not make, and changes nothing', async () => {
@@ -709,7 +984,7 @@ describe('resetDemo', () => {
       const meta = await demoMeta(t.db)
       const counts = await rowCounts()
       const { error, sent } = await statementsOf(() =>
-        reset(later(1), { unlessBuiltWithinMs: 6 * HOUR })
+        reset(later(1), { unlessBuiltSince: nightOf(later(1)) })
       )
       expect(error).toBeInstanceOf(StrangersInDatabaseError)
       expect((error as StrangersInDatabaseError).tables).toEqual(['user_roles'])
@@ -790,7 +1065,7 @@ describe('resetDemo on a database that is not marked as the demo yet', () => {
 
   it('builds and marks an empty, migrated database in one call', async () => {
     expect(await demoMeta(empty.db)).toBeNull()
-    const result = await firstBuild(empty, { unlessBuiltWithinMs: 6 * HOUR })
+    const result = await firstBuild(empty, { unlessBuiltSince: nightOf(now) })
     expect(result).toMatchObject({
       status: 'built',
       meta: { epoch: 1, seededAt: now, resetAt: null },
@@ -837,8 +1112,8 @@ describe('resetDemo on a database that is not marked as the demo yet', () => {
 
   it('builds once when two first calls come at once', async () => {
     const results = await Promise.all([
-      firstBuild(race, { unlessBuiltWithinMs: 6 * HOUR }),
-      firstBuild(race, { unlessBuiltWithinMs: 6 * HOUR }),
+      firstBuild(race, { unlessBuiltSince: nightOf(now) }),
+      firstBuild(race, { unlessBuiltSince: nightOf(now) }),
     ])
     expect(results.map((result) => result.status).sort()).toEqual([
       'built',
@@ -926,7 +1201,7 @@ describe('the bounds of a transaction of demo work', () => {
   it('end a statement that runs too long', async () => {
     await withOwnPool(async (db) => {
       const error = await failureIn(db, async (tx) => {
-        await boundDemoTransaction(tx, short({ statement: '200ms' }))
+        await boundDemoTransaction(tx, short({ statement: 200 }))
         await tx.execute(sql`SELECT pg_sleep(2)`)
       })
       expect(pgCode(error)).toBe('57014')
@@ -936,7 +1211,7 @@ describe('the bounds of a transaction of demo work', () => {
   it('end the transaction of a client that falls silent, as a frozen function does', async () => {
     await withOwnPool(async (db) => {
       const error = await failureIn(db, async (tx) => {
-        await boundDemoTransaction(tx, short({ idle: '200ms' }))
+        await boundDemoTransaction(tx, short({ idle: 200 }))
         await new Promise((resolve) => setTimeout(resolve, 1_000))
         await tx.execute(sql`SELECT 1`)
       })
@@ -948,7 +1223,7 @@ describe('the bounds of a transaction of demo work', () => {
   it('end a transaction that lasts too long in all', async () => {
     await withOwnPool(async (db) => {
       const error = await failureIn(db, async (tx) => {
-        await boundDemoTransaction(tx, short({ transaction: '500ms' }))
+        await boundDemoTransaction(tx, short({ transaction: 500 }))
         for (let i = 0; i < 5; i += 1) {
           await tx.execute(sql`SELECT pg_sleep(0.2)`)
         }
@@ -960,6 +1235,15 @@ describe('the bounds of a transaction of demo work', () => {
 })
 
 describe('the tables a reset empties', () => {
+  it('are locked once each, and one that a single statement writes before the one it looks at', () => {
+    const order = tablesToLock()
+    expect([...order].sort()).toEqual(tablesToEmpty())
+    // An INSERT takes its own table, and then auth_user for the foreign key
+    for (const table of ['auth_session', 'auth_two_factor']) {
+      expect(order.indexOf(table)).toBeLessThan(order.indexOf('auth_user'))
+    }
+  })
+
   it('are every table in the database but the ones it keeps, each named with a reason', async () => {
     const inDatabase = (
       await t.db.execute<{ table_name: string }>(

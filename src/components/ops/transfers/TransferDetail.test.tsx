@@ -1,5 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  act,
+  cleanup,
   configure,
   render,
   screen,
@@ -12,12 +14,13 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LiveRegion } from '@acme/ui'
 import { permissionsFor } from '~domain/authz/permissions'
 import type { Role } from '~domain/authz/roles'
+import { ledgerAheadMessage } from '~domain/ledger/words'
 import { TRANSFER_GATE_MESSAGES } from '~domain/transfers/ops-gate'
 import { meQueryKey } from '~components/auth/use-me'
 import type { Me } from '~lib/api/types'
+import { answersPrompts, wantsCode } from '~test/support/code-prompt'
 
 import { TransferDetail } from './TransferDetail'
-import { journalKindWords } from './TransferRecords'
 import {
   transferQueryOptions,
   type OpsTransfer,
@@ -86,6 +89,7 @@ const parked: OpsTransfer = {
   reason: 'PROVIDER_RETRIES_EXHAUSTED',
   reasonLabel: 'The provider stayed down',
   customerId: CUSTOMER_ID,
+  customerName: 'Jordan Lee',
   asset: 'USD',
   amount: '40.17',
   providerReference: null,
@@ -96,6 +100,7 @@ const parked: OpsTransfer = {
   attempt: 0,
   resumes: 0,
   nextAttemptAt: null,
+  waitsUntil: null,
   completedAt: null,
   settledAt: null,
   counterparty: {
@@ -108,6 +113,7 @@ const parked: OpsTransfer = {
     userId: 'user_jordan',
     name: 'Jordan Lee',
     email: 'jordan.lee@example.org',
+    businessName: null,
     status: 'active',
     verified: true,
   },
@@ -126,7 +132,9 @@ const parked: OpsTransfer = {
   },
   holdId: null,
   hold: null,
-  payout: { payable: true, because: null },
+  travelRule: null,
+  payout: { payable: true, because: null, frozenSince: false },
+  approval: { needed: false, because: null, pending: null },
   timeline: [
     {
       id: '1',
@@ -181,6 +189,7 @@ const parked: OpsTransfer = {
   events: [
     {
       id: '12',
+      eventId: '7f1d3a52-6f0f-5a55-9a37-0f0d0f0a0012',
       type: 'transfer.cleared',
       status: 'done',
       attempts: 33,
@@ -191,9 +200,9 @@ const parked: OpsTransfer = {
     },
   ],
   exits: [
-    { to: 'submitting', effect: 'resume' },
-    { to: 'settled', effect: 'settle' },
-    { to: 'failed', effect: 'fail' },
+    { to: 'submitting', effect: 'resume', secondPerson: false },
+    { to: 'settled', effect: 'settle', secondPerson: false },
+    { to: 'failed', effect: 'fail', secondPerson: false },
   ],
   actions: {
     created: notAllowedThere,
@@ -257,13 +266,14 @@ function renderDetail(transfer: OpsTransfer, viewer: Me = me(['ops_admin'])) {
   })
   client.setQueryData(meQueryKey, viewer)
   client.setQueryData(transferQueryOptions(TRANSFER_ID).queryKey, transfer)
-  return render(
+  const page = render(
     <QueryClientProvider client={client}>
       <LiveRegion>
         <TransferDetail transferId={TRANSFER_ID} />
       </LiveRegion>
     </QueryClientProvider>
   )
+  return { ...page, client }
 }
 
 const json = (body: unknown, status = 200) =>
@@ -279,6 +289,7 @@ const problem = (status: number, code: string, detail: string) =>
   json({ type: 'about:blank', title: 'Conflict', status, code, detail }, status)
 
 const button = (name: RegExp) => screen.getByRole('button', { name })
+const section = (name: string) => screen.getByRole('region', { name })
 
 /** The requests the screen sent, as method and path. */
 const sent = () =>
@@ -288,12 +299,12 @@ const sent = () =>
   })
 
 async function failWith(note: string) {
-  await userEvent.click(button(/^Mark failed/))
+  await userEvent.click(button(/^(Mark|Ask to mark) failed/))
   const dialog = await screen.findByRole('dialog')
   await userEvent.click(within(dialog).getByRole('combobox', { name: /Why/ }))
   await userEvent.click(await screen.findByRole('option', { name: note }))
   await userEvent.click(
-    within(dialog).getByRole('button', { name: /Mark failed/ })
+    within(dialog).getByRole('button', { name: /mark failed/i })
   )
 }
 
@@ -329,16 +340,19 @@ describe('TransferDetail: a transfer that moves by itself', () => {
 })
 
 describe('TransferDetail: what it shows', () => {
-  it('puts the actions right after the facts, and the records after them', () => {
+  it('says what it is, how much and whose, then what to do and why, and the past at the end', () => {
     renderDetail(parked)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      /^Withdrawal of \$40\.17, Jordan Lee$/
+    )
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     ).toEqual([
+      'What to do',
       'Why it was parked',
-      'The transfer',
       'Customer',
-      'The provider',
-      'Resolve',
+      'Transfer',
+      'Provider',
       'Timeline',
       'Postings',
       'Outbox events',
@@ -346,58 +360,231 @@ describe('TransferDetail: what it shows', () => {
     ])
   })
 
-  it('shows the transfer, why it was parked, the ways out, the moves and the records', () => {
+  it('shows why it was parked, the ways out, the facts and the records', () => {
     renderDetail(parked)
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Withdrawal of $40.17'
-    )
-    expect(screen.getAllByText('Parked').length).toBeGreaterThan(0)
-    expect(screen.getByText(/Parked at submitting since/)).toHaveTextContent(
-      'The provider stayed down.'
-    )
-    // One plain line for each way out
+    // Under the title: why it waits, and what that means
     expect(
-      screen.getByText(/the payout is sent again, under the same key/)
+      screen.getByText(`The provider stayed down. ${parked.park!.meaning}`)
     ).toBeVisible()
-    expect(screen.getByText(/post the settlement/)).toBeVisible()
-    expect(screen.getByText(/give the money back/)).toBeVisible()
+    const why = section('Why it was parked')
+    expect(why).toHaveTextContent(/It wasSubmitting/)
+    // Beside each way out one plain line, which the button is described by
+    expect(button(/^Carry on/)).toHaveAccessibleDescription(
+      /the payout is sent again, under the same key/
+    )
+    expect(button(/^Mark settled/)).toHaveAccessibleDescription(
+      /post the settlement/
+    )
+    expect(button(/^Mark failed/)).toHaveAccessibleDescription(
+      /give the money back/
+    )
     expect(
       screen.getByText('The customer can be paid right now.')
     ).toBeVisible()
     // The facts, masked where they should be
+    expect(section('Transfer')).toHaveTextContent(
+      /ToSavings, Sample Credit Union\*\*\*\*9073/
+    )
+    expect(screen.getByTitle(`payout:${TRANSFER_ID}`)).toBeVisible()
+    // The title and the card lead to their page, and the card to the list
+    for (const link of screen.getAllByRole('link', { name: 'Jordan Lee' })) {
+      expect(link).toHaveAttribute('href', `/ops/customers/${CUSTOMER_ID}`)
+    }
     expect(
-      screen.getByText('Savings, Sample Credit Union, ****9073')
-    ).toBeVisible()
-    expect(screen.getByText(`payout:${TRANSFER_ID}`)).toHaveClass('break-all')
-    expect(
-      screen.getByRole('link', { name: 'Every transfer of this customer' })
+      screen.getByRole('link', { name: 'All their transfers' })
     ).toHaveAttribute('href', `/ops/transfers?view=all&customer=${CUSTOMER_ID}`)
     // The records
-    expect(screen.getByText('Withdrawal locked')).toBeVisible()
+    expect(
+      screen.getByRole('link', { name: 'Withdrawal locked' })
+    ).toHaveAttribute('href', `/ops/ledger/${parked.postings![0].id}`)
     expect(
       screen.getByRole('table', { name: 'The lines of withdrawal locked' })
-    ).toHaveTextContent(/The customer.*Available.*\$40\.17/)
+    ).toHaveTextContent(/The customer Available\$40\.17/)
     expect(
       screen.getByRole('link', { name: 'Transfer parked' })
     ).toHaveAttribute('href', '/ops/audit/7')
-    expect(screen.getByText('transfer.cleared')).toBeVisible()
   })
 
-  it('puts debits and credits in columns of their own, aligned to the end', () => {
-    renderDetail(parked)
-    const table = screen.getByRole('table', {
-      name: 'The lines of withdrawal locked',
+  it('leaves out what the record does not have, and never says None', () => {
+    renderDetail({
+      ...parked,
+      nextAttemptAt: null,
+      settledAt: null,
+      resumes: 0,
     })
-    const headers = within(table).getAllByRole('columnheader')
-    expect(headers.map((header) => header.textContent)).toEqual([
-      'Account',
-      'Bucket',
-      'Debit',
-      'Credit',
-    ])
-    expect(headers[2]).toHaveClass('sm:text-right')
-    expect(headers[3]).toHaveClass('sm:text-right')
+    expect(screen.queryByText('Settled')).toBeNull()
+    expect(screen.queryByText('Next check')).toBeNull()
+    expect(screen.queryByText('Sent back by staff')).toBeNull()
+    expect(screen.getByRole('region', { name: 'Provider' })).toBeVisible()
+    expect(document.body).not.toHaveTextContent(/\bNone\b/)
+  })
+
+  it('leads to the decision a transfer waits for with a button, and with a link once it was made', () => {
+    const hold = {
+      id: '4b0e5c1f-0000-4000-8000-000000000009',
+      state: 'open' as const,
+      reason: 'SCREENING_PROVIDER_REVIEW',
+      reasonLabel: 'Provider asked for a review',
+      openedAt: '2026-03-02T09:05:00.000Z',
+    }
+    const held: OpsTransfer = {
+      ...parked,
+      state: 'held',
+      park: null,
+      holdId: hold.id,
+      hold,
+    }
+    const way = () => screen.getByRole('link', { name: 'Open the hold' })
+    const { unmount } = renderDetail(held)
+    expect(
+      screen.getByText(
+        'Provider asked for a review. It waits until somebody decides on its hold.'
+      )
+    ).toBeVisible()
+    expect(way()).toHaveAttribute('href', `/ops/holds/${hold.id}`)
+    expect(way()).toHaveClass('bg-brand')
+    unmount()
+    renderDetail({
+      ...held,
+      state: 'settled',
+      hold: { ...hold, state: 'released' },
+    })
+    expect(way()).not.toHaveClass('bg-brand')
+  })
+
+  it('does not say the provider gave no reference to one it was never told of', () => {
+    const held = { ...parked, park: null, providerReference: null, attempt: 0 }
+    const { unmount } = renderDetail({ ...held, state: 'held' })
+    expect(section('Provider')).toHaveTextContent(
+      /ReferenceNot handed over yet/
+    )
+    expect(section('Provider')).not.toHaveTextContent('Status checks')
+    unmount()
+    renderDetail({ ...held, state: 'submitted' })
+    expect(section('Provider')).toHaveTextContent(/ReferenceIt gave none/)
+  })
+
+  it('says why a settled bank transfer is still checked: it is watched for a return', () => {
+    renderDetail({
+      ...parked,
+      state: 'settled',
+      parkedFrom: null,
+      park: null,
+      exits: [],
+      settledAt: '2026-03-02T09:10:00.000Z',
+      completedAt: '2026-03-02T09:10:00.000Z',
+      attempt: 9,
+      nextAttemptAt: '2026-03-02T11:00:00.000Z',
+    })
+    expect(
+      screen.getByText(
+        'The bank can still send it back, so it is asked until the return window closes.'
+      )
+    ).toBeVisible()
+  })
+
+  it('says until when a payout waits after a recovery, and why', () => {
+    renderDetail({
+      ...parked,
+      state: 'submitting',
+      parkedFrom: null,
+      park: null,
+      exits: [],
+      waitsUntil: '2026-03-03T09:00:00.000Z',
+    })
+    expect(
+      screen.getByText(/The customer got back into their account/)
+    ).toHaveTextContent(/^It goes out after Mar 3/)
+    expect(screen.queryByText(/Background work asks/)).toBeNull()
+  })
+
+  it('does not say so of a transfer that is not watched', () => {
+    renderDetail(parked)
+    expect(screen.queryByText(/return window closes/)).toBeNull()
+  })
+
+  it('leads from each background event to its page in the outbox, and says what a dead one does', () => {
+    const dead = '7f1d3a52-6f0f-5a55-9a37-0f0d0f0a0013'
+    renderDetail({
+      ...parked,
+      events: [
+        ...(parked.events ?? []),
+        {
+          id: '13',
+          eventId: dead,
+          type: 'transfer.created',
+          status: 'dead',
+          attempts: 33,
+          lastError: 'The provider did not answer',
+          createdAt: '2026-03-02T09:00:02.000Z',
+          nextAttemptAt: '2026-03-02T09:00:02.000Z',
+          processedAt: null,
+        },
+      ],
+    })
+    const events = within(
+      screen.getByRole('table', {
+        name: 'The outbox events of this record, oldest first',
+      })
+    )
+    // The words first, and the type of the event small behind them. By its
+    // id in the outbox: its place in the line opens no page
+    const [cleared, created] = events.getAllByRole('link')
+    expect(cleared).toHaveTextContent(/^Cleared to go out transfer\.cleared$/)
+    expect(cleared).toHaveAttribute(
+      'href',
+      `/ops/outbox/${parked.events![0].eventId}`
+    )
+    expect(created).toHaveTextContent(/^Transfer created transfer\.created/)
+    expect(created).toHaveAttribute('href', `/ops/outbox/${dead}`)
+    expect(events.getByText('The provider did not answer')).toBeVisible()
+    expect(
+      screen.getByText(/^A dead event holds back the ones after it\./)
+    ).toBeVisible()
+  })
+
+  it('shows the last of many events, and the rest when asked', async () => {
+    const events = Array.from({ length: 9 }, (_, index) => ({
+      ...parked.events![0],
+      id: String(index),
+      eventId: `7f1d3a52-6f0f-5a55-9a37-0f0d0f0a010${index}`,
+      // The second one is not done, so it is never left out
+      status: index === 1 ? ('pending' as const) : ('done' as const),
+    }))
+    renderDetail({ ...parked, events })
+    const rows = () =>
+      within(section('Outbox events')).getAllByRole('link').length
+    expect(rows()).toBe(6)
+    expect(screen.getByText('3 earlier events are done.')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Show all' }))
+    expect(rows()).toBe(9)
+    expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull()
+  })
+
+  it('puts debits and credits in columns of their own, named in every journal', () => {
+    const undone = { ...parked.postings![0], id: 'journal-2' }
+    renderDetail({
+      ...parked,
+      postings: [
+        parked.postings![0],
+        { ...undone, kind: 'withdrawal.locked.reverted' },
+      ],
+    })
+    for (const name of [
+      'The lines of withdrawal locked',
+      'The lines of withdrawal locked, undone',
+    ]) {
+      const table = within(screen.getByRole('table', { name }))
+      expect(
+        table.getAllByRole('columnheader').map((header) => header.textContent)
+      ).toEqual(['Account', 'Debit', 'Credit'])
+      const [, debit, credit] = table.getAllByRole('row')
+      expect(within(debit).getAllByRole('cell')[1]).toHaveTextContent('$40.17')
+      expect(within(debit).getAllByRole('cell')[2]).toBeEmptyDOMElement()
+      expect(within(credit).getAllByRole('cell')[1]).toBeEmptyDOMElement()
+      expect(within(credit).getAllByRole('cell')[2]).toHaveTextContent('$40.17')
+    }
   })
 
   it('says so instead of the trail to a role that does not read the audit log', () => {
@@ -411,7 +598,11 @@ describe('TransferDetail: what it shows', () => {
   it('warns before a payout goes back to a customer who cannot be paid', () => {
     renderDetail({
       ...parked,
-      payout: { payable: false, because: 'customer is restricted' },
+      payout: {
+        payable: false,
+        because: 'customer is restricted',
+        frozenSince: false,
+      },
     })
     expect(
       screen.getByText(
@@ -420,6 +611,37 @@ describe('TransferDetail: what it shows', () => {
     ).toBeVisible()
     // The server would let it go back: the payout parks it again
     expect(button(/^Carry on/)).toBeEnabled()
+  })
+
+  it('says that carrying on takes the payout past a freeze, before anyone does', async () => {
+    renderDetail(parked)
+    expect(screen.queryByText(/The account was frozen/)).toBeNull()
+    cleanup()
+
+    renderDetail({
+      ...parked,
+      payout: { payable: true, because: null, frozenSince: true },
+    })
+    await userEvent.click(button(/^Carry on/))
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      /Pay it out after all\. The account was frozen after the customer asked for it/
+    )
+  })
+
+  it('says so as well when the page was open before the freeze', async () => {
+    const { client } = renderDetail(parked)
+    // Frozen, and going on again since. The page loads once more, as when its
+    // window gets the focus, and the transfer itself has not changed
+    act(() => {
+      client.setQueryData(transferQueryOptions(TRANSFER_ID).queryKey, {
+        ...parked,
+        payout: { payable: true, because: null, frozenSince: true },
+      })
+    })
+    await userEvent.click(button(/^Carry on/))
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      /The account was frozen after the customer asked for it/
+    )
   })
 
   it('warns that the provider may have taken the payout, before anyone fails it', () => {
@@ -435,7 +657,11 @@ describe('TransferDetail: what it shows', () => {
   it('says in each confirm what the page warns of, for the way out it is about', async () => {
     renderDetail({
       ...parked,
-      payout: { payable: false, because: 'customer is restricted' },
+      payout: {
+        payable: false,
+        because: 'customer is restricted',
+        frozenSince: false,
+      },
       park: { ...parked.park!, providerMayHave: true },
     })
 
@@ -467,21 +693,12 @@ describe('TransferDetail: what it shows', () => {
         returnReason: 'RETURNED_BY_BANK',
       },
     })
-    const facts = screen
-      .getByRole('heading', { name: 'Why it was parked' })
-      .closest('section, [class*="card"], div')!.parentElement!
-    expect(facts).toHaveTextContent(/Tries of the hand-over\s*33/)
-    expect(facts).toHaveTextContent(/Status checks made\s*40/)
+    const facts = section('Why it was parked')
+    expect(facts).toHaveTextContent(/Tries to hand it over33/)
+    expect(facts).toHaveTextContent(/Status checks40/)
     expect(facts).toHaveTextContent(
-      /Reason the bank gave\s*Sent back by the bank/
+      /The bank saidSent back by the bank RETURNED_BY_BANK/
     )
-  })
-
-  it('names the journal kinds in words', () => {
-    expect(journalKindWords('deposit.settled.reverted')).toBe(
-      'Deposit settled, undone'
-    )
-    expect(journalKindWords('withdrawal.locked')).toBe('Withdrawal locked')
   })
 })
 
@@ -519,12 +736,13 @@ describe('TransferDetail: ways out the gate does not allow', () => {
     ).toBeVisible()
   })
 
-  it('offers nothing on a transfer that is not parked', () => {
+  it('has no place for actions on a transfer that is not parked, and says why it ended', () => {
     renderDetail(failed)
-    expect(
-      screen.getByText(/Only a parked transfer is resolved here/)
-    ).toBeVisible()
+    expect(screen.queryByRole('region', { name: 'What to do' })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Mark/ })).toBeNull()
+    expect(screen.getByText(/^Confirmed with the bank\./)).toHaveTextContent(
+      / CONFIRMED_WITH_BANK$/
+    )
   })
 })
 
@@ -583,6 +801,80 @@ describe('TransferDetail: a resolve on an old copy', () => {
   })
 })
 
+describe('TransferDetail: a resolve after one that was lost', () => {
+  it('says that an earlier decision may have gone through, and what to do, and sends nothing more', async () => {
+    const message = ledgerAheadMessage(['withdrawal.locked.reverted'])
+    fetchMock
+      .mockResolvedValueOnce(problem(409, 'LEDGER_AHEAD', message))
+      .mockResolvedValueOnce(json(parked))
+    renderDetail(parked, me(['ops_admin'], false))
+
+    await failWith('Confirmed with the bank')
+
+    expect(await screen.findByText(message)).toBeVisible()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // The screen is brought up to date, and the other decision is still open
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        `POST /api/ops/v1/transfers/${TRANSFER_ID}/resolve`,
+        `GET /api/ops/v1/transfers/${TRANSFER_ID}`,
+      ])
+    )
+    expect(button(/^Mark settled/)).toBeEnabled()
+  })
+})
+
+describe('TransferDetail: the code for a way out', () => {
+  const prompt = answersPrompts()
+
+  it('is asked for this transfer and this way out, in words that say how much, whose and why', async () => {
+    fetchMock
+      .mockResolvedValueOnce(wantsCode('ops:transfer:resolve'))
+      .mockImplementation(async () => json(failed))
+    renderDetail(parked)
+    await failWith('Confirmed with the bank')
+
+    expect(
+      await screen.findByText(
+        'Failed. The money is back in the balance of the customer.'
+      )
+    ).toBeVisible()
+    expect(prompt).toHaveBeenCalledExactlyOnceWith({
+      scope: 'ops:transfer:resolve',
+      request: {
+        params: { transferId: TRANSFER_ID },
+        body: {
+          expectedVersion: parked.version,
+          note: 'CONFIRMED_WITH_BANK',
+          to: 'failed',
+        },
+      },
+      approval: {
+        title: 'Mark failed: withdrawal of $40.17',
+        facts: [
+          { label: 'Customer', value: 'Jordan Lee' },
+          { label: 'Why', value: 'Confirmed with the bank' },
+        ],
+      },
+    })
+  })
+
+  it('says that it only asks, when a second person has to agree', async () => {
+    fetchMock
+      .mockResolvedValueOnce(wantsCode('ops:transfer:resolve'))
+      .mockImplementation(never)
+    renderDetail({
+      ...parked,
+      exits: parked.exits.map((exit) => ({ ...exit, secondPerson: true })),
+    })
+    await failWith('Confirmed with the bank')
+    await waitFor(() => expect(prompt).toHaveBeenCalled())
+    expect(prompt.mock.calls[0][0].approval?.title).toBe(
+      'Ask to mark failed: withdrawal of $40.17'
+    )
+  })
+})
+
 describe('TransferDetail: a resolve that goes through', () => {
   it('shows the transfer the server sent back, and what happened to the money', async () => {
     fetchMock.mockResolvedValueOnce(json(failed))
@@ -606,7 +898,7 @@ describe('TransferDetail: a resolve that goes through', () => {
     // The answer closed the button that had focus: the heading of the
     // actions takes it, so the answer next to the buttons is on screen
     await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'Resolve' })).toHaveFocus()
+      expect(screen.getByRole('heading', { name: 'What to do' })).toHaveFocus()
     )
   })
 

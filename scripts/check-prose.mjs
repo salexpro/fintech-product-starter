@@ -264,7 +264,8 @@ function headingText(raw) {
     segment
       .replace(/\\_/g, ESCAPED_UNDERSCORE)
       .replace(/!?\[((?:\\.|[^[\]\\])*)\](?:\([^)]*\)|\[[^\]]*\])/g, '$1')
-      .replace(/<[^>]+>/g, '')
+      .split(/<[^>]+>/)
+      .join('')
       .replace(/\*+|~~/g, '')
       // Emphasis with underscores opens before a word and closes after
       // one. An underscore inside a word, as in snake_case, stays.

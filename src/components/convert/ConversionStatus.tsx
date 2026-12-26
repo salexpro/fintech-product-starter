@@ -19,7 +19,9 @@ import {
   type StatusPillStatus,
   type TimelineStep,
 } from '@acme/ui'
+import { stepTime } from '~components/app/When'
 import { balancesQueryKey } from '~components/balances/balances-query'
+import { portfolioQueryKey } from '~components/balances/portfolio-queries'
 import {
   CONVERSION_DISPLAY_LABELS,
   isConversionFinal,
@@ -104,7 +106,7 @@ export function ConversionSummary({
     <AmountDisplay value={conversion.usdAmount} symbol="$" />
   )
   return (
-    <Card>
+    <Card padding="none" className="gap-4 p-5 sm:p-6">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle
@@ -142,7 +144,10 @@ export function ConversionSummary({
         )}
       </InfoList>
       <div className="mt-6">
-        <Timeline steps={conversionSteps(conversion, timeline)} />
+        <Timeline
+          steps={conversionSteps(conversion, timeline)}
+          formatTime={stepTime}
+        />
       </div>
     </Card>
   )
@@ -178,6 +183,7 @@ export function ConversionStatus({
     if (!final || refreshed.current === conversionId) return
     refreshed.current = conversionId
     void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
+    void queryClient.invalidateQueries({ queryKey: portfolioQueryKey })
     void queryClient.invalidateQueries({ queryKey: recentConversionsQueryKey })
   }, [final, conversionId, queryClient])
 

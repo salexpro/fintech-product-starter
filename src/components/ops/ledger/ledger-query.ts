@@ -1,6 +1,7 @@
 'use client'
 
 import * as templates from '~domain/ledger/templates'
+import { journalKindWords } from '~domain/ledger/words'
 import { $api } from '~lib/api/client'
 import { readPolicy } from '~lib/api/query-policy'
 import type { components, operations } from '~lib/api/schema.gen'
@@ -71,10 +72,6 @@ export const JOURNAL_KIND_OPTIONS = [
   ...KIND_GROUPS,
   ...[...new Set(TEMPLATE_KINDS)].sort().map((kind) => ({
     value: kind,
-    label: kind,
+    label: journalKindWords(kind),
   })),
 ]
-
-/** An amount and its asset, for staff: 250.00 USD. */
-export const amountText = (amount: string, asset: string) =>
-  `${amount} ${asset}`

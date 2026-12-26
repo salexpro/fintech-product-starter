@@ -1,5 +1,7 @@
 import 'server-only'
 
+import { after } from 'next/server'
+
 import type { Persona } from '~domain/demo/personas'
 import {
   hasSessionCookie,
@@ -207,13 +209,40 @@ export async function signInAsPersona(
   return { sessionCookie: sessionCookieOf(made.headers) }
 }
 
+/** How long the session a visitor had goes on once they are someone else. */
+const OLD_SESSION_MS = 5_000
+
 /**
- * Ends the session a request carries, if it carries one, through Better
- * Auth's sign-out. Signing in as someone else replaces the session, and
- * the old one must not stay alive behind it. Call it once the new
- * session exists: a refusal leaves the visitor as they were.
+ * Ends the session a request carries, if it carries one. Signing in as
+ * someone else replaces the session, and the old one must not stay alive
+ * behind it. Call it once the new session exists: a refusal leaves the
+ * visitor as they were.
+ *
+ * It ends a few seconds after the answer. The page the visitor is
+ * leaving may have a request under way, with the old cookie: one that
+ * watches a payment asks every two seconds. An answer that finds no
+ * session tells the browser to forget the session cookie, by its name,
+ * and that is the new one by then. The visitor would be signed out in the
+ * middle of the tour.
  */
-export async function endSessionOf(
+export async function endSessionSoon(
+  auth: BetterAuth,
+  requestHeaders: Headers
+): Promise<void> {
+  try {
+    after(async () => {
+      await new Promise((resolve) => setTimeout(resolve, OLD_SESSION_MS))
+      await endSessionOf(auth, requestHeaders)
+    })
+  } catch {
+    // Outside a request there is no page that asks, as in a test that
+    // calls the route itself
+    await endSessionOf(auth, requestHeaders)
+  }
+}
+
+/** The same at once, through Better Auth's sign-out. */
+async function endSessionOf(
   auth: BetterAuth,
   requestHeaders: Headers
 ): Promise<void> {

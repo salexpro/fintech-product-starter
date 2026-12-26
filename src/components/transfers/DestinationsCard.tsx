@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Wallet } from 'lucide-react'
 import { useId, useRef, useState, useSyncExternalStore } from 'react'
+import type { z } from 'zod'
 
 import {
   Badge,
@@ -27,6 +28,7 @@ import {
 } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
 import { useMe } from '~components/auth/use-me'
+import { describeHolder, type Counterparty } from '~domain/travel-rule/details'
 import { api } from '~lib/api/client'
 import { errorMessage } from '~lib/api/errors'
 import {
@@ -38,7 +40,8 @@ import { stepUpStore } from '~lib/auth/step-up-store'
 import { useStepUpForm } from '~lib/auth/use-step-up-form'
 import { stepUpScopeFor } from '~lib/auth/with-step-up'
 
-import { destinationFormSchema } from './transfer-form'
+import { DestinationDetailsFields } from './DestinationDetailsFields'
+import { destinationFormSchema, EMPTY_DETAILS } from './transfer-form'
 import {
   bodyOf,
   destinationsQueryOptions,
@@ -91,7 +94,7 @@ function DestinationRow({
   })
 
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-6 py-4 first:border-t-0">
+    <li className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-4 first:border-t-0 sm:px-6">
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="text-body-sm font-medium text-fg">
           {destination.label}
@@ -100,9 +103,21 @@ function DestinationRow({
         <span className="font-mono text-caption [overflow-wrap:anywhere] text-fg-muted">
           {destination.address}
         </span>
+        <span className="text-caption [overflow-wrap:anywhere] text-fg-muted">
+          {destination.details
+            ? describeHolder({
+                ...destination.details,
+                recipientName: destination.recipientName,
+              })
+            : 'Remove it and add it again to say who receives money there.'}
+        </span>
       </span>
       <span className="flex flex-wrap items-center gap-3">
-        {destination.usable ? (
+        {destination.details === null ? (
+          <Badge tone="warning" size="sm">
+            Details needed
+          </Badge>
+        ) : destination.usable ? (
           <Badge tone="success" size="sm">
             Ready
           </Badge>
@@ -138,20 +153,26 @@ function DestinationRow({
  *
  * With `labelChoices`, the name is picked from that list instead of
  * typed. The demo does this: its people are shared by every visitor,
- * and a name one of them typed would be shown to the next.
+ * and a name one of them typed would be shown to the next. The name of
+ * another person who receives is picked from `recipientChoices` there.
  */
 function AddDestination({
   labelChoices,
+  recipientChoices,
+  providers,
 }: {
   labelChoices: readonly string[] | null
+  recipientChoices: readonly string[] | null
+  providers: readonly Counterparty[] | null | undefined
 }) {
   const queryClient = useQueryClient()
   const me = useMe()
   const [keys] = useState(() =>
-    createIdempotencyKeys<{ label: string; address: string }>()
+    createIdempotencyKeys<z.output<typeof destinationFormSchema>>()
   )
   const [label, setLabel] = useState('')
   const [address, setAddress] = useState('')
+  const [details, setDetails] = useState(EMPTY_DETAILS)
   const formRef = useRef<HTMLFormElement>(null)
   const focusAfter = useFocusAfter()
   const announce = useAnnounce()
@@ -165,6 +186,17 @@ function AddDestination({
   const form = useStepUpForm({
     schema: destinationFormSchema,
     scope,
+    // The whole address, so that every character can be checked
+    asksFor: (request) => ({
+      request: { body: request },
+      approval: {
+        title: 'Add an address',
+        facts: [
+          { label: 'Name', value: request.label },
+          { label: 'Address', value: request.address },
+        ],
+      },
+    }),
     enforced: me.data?.stepUpEnforced ?? true,
     submit: (request) =>
       sendWithIdempotencyKey(keys, request, async (header) => {
@@ -177,6 +209,7 @@ function AddDestination({
     onSuccess: async ({ destination }) => {
       setLabel('')
       setAddress('')
+      setDetails(EMPTY_DETAILS)
       announce(`${destination.label} was added to your addresses.`)
       // Ready for another, from the first field
       focusAfter(() =>
@@ -193,11 +226,11 @@ function AddDestination({
     <form
       ref={formRef}
       noValidate
-      className="flex flex-col gap-4 border-t border-border px-6 py-5"
+      className="flex flex-col gap-4 border-t border-border px-5 py-5 sm:px-6"
       onSubmit={(event) => {
         event.preventDefault()
         if (busy) return
-        void form.submit({ label, address }).then((added) => {
+        void form.submit({ label, address, details }).then((added) => {
           if (added !== undefined) return
           // A field to fix, a refusal, or a closed prompt
           focusAfter(
@@ -276,6 +309,17 @@ function AddDestination({
               />
             </Field>
           </div>
+          <DestinationDetailsFields
+            values={details}
+            onChange={(values) => {
+              setDetails(values)
+              if (form.status === 'idle') form.reset()
+            }}
+            errors={form.fieldErrors}
+            providers={providers}
+            recipientChoices={recipientChoices}
+            disabled={busy}
+          />
           {form.formError && (
             <p role="alert" className="text-body-sm text-danger-100">
               {form.formError}
@@ -285,7 +329,6 @@ function AddDestination({
             type="submit"
             variant="outline"
             className="self-start"
-            verified={stepUpStore.has(scope)}
             verifying={form.status === 'verifying'}
             loading={form.status === 'submitting'}
           >
@@ -303,12 +346,15 @@ function AddDestination({
  * before money can go to it, and the list says until when.
  *
  * `labelChoices` makes the name of a new address a choice from a list
- * (see AddDestination). Leave it out to let the customer type one.
+ * and `recipientChoices` the name of who receives there (see
+ * AddDestination). Leave them out to let the customer type.
  */
 export function DestinationsCard({
   labelChoices = null,
+  recipientChoices = null,
 }: {
   labelChoices?: readonly string[] | null
+  recipientChoices?: readonly string[] | null
 } = {}) {
   const destinations = useQuery(destinationsQueryOptions)
   const list = destinations.data?.destinations ?? []
@@ -325,7 +371,7 @@ export function DestinationsCard({
 
   return (
     <Card padding="none" className="overflow-hidden">
-      <CardHeader className="p-6 pb-4">
+      <CardHeader className="px-5 pt-5 pb-3 sm:px-6">
         <CardTitle
           as="h2"
           id={headingId}
@@ -354,7 +400,7 @@ export function DestinationsCard({
         minHeight="6rem"
         loadingLabel="Loading your addresses"
         loading={
-          <div className="px-6 pb-4">
+          <div className="px-5 pb-4 sm:px-6">
             <Skeleton className="h-10 w-full" />
           </div>
         }
@@ -382,7 +428,11 @@ export function DestinationsCard({
           ))}
         </ul>
       </ContentState>
-      <AddDestination labelChoices={labelChoices} />
+      <AddDestination
+        labelChoices={labelChoices}
+        recipientChoices={recipientChoices}
+        providers={destinations.data?.providers}
+      />
     </Card>
   )
 }

@@ -17,7 +17,11 @@ import {
 import { customerOfUser } from '~server/customers/customers'
 import { withTx } from '~server/db/client'
 import {
+  alerts,
+  approvalRequests,
   conversions,
+  customers,
+  kybApplications,
   kycApplications,
   orders,
   outboxEvents,
@@ -35,9 +39,12 @@ import {
   stuckTransfers,
   transferStatusSweeper,
 } from '~server/transfers/sweepers'
+import { openTestBreak } from '~test/setup/test-break'
 import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
+import { onPostgres } from '~test/setup/test-ledger'
+import { reviewedTestSend } from '~test/setup/test-transfer'
 import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
 
 import { GET as getOpsOverview } from './route'
@@ -85,6 +92,10 @@ async function overviewOf(caller: Caller): Promise<OpsOverview> {
 const hoursAgo = (hours: number) =>
   new Date(clock.getTime() - hours * 60 * 60 * 1000)
 
+const oldestTravelRule = hoursAgo(8)
+const ownRequest = hoursAgo(7)
+const oldestRequest = hoursAgo(6)
+
 /** An application in review, written straight to the table. */
 async function inReview(customerId: string, updatedAt: Date) {
   const [row] = await t.db
@@ -102,6 +113,27 @@ async function inReview(customerId: string, updatedAt: Date) {
     })
     .returning()
   return row
+}
+
+/** A request to release a hold of this customer, still waiting. */
+async function askedToRelease(
+  customer: { id: string; userId: string },
+  requestedAt: Date
+) {
+  await t.db.insert(approvalRequests).values({
+    action: 'hold.release',
+    subjectType: 'screening_hold',
+    subjectId: crypto.randomUUID(),
+    subjectVersion: 1,
+    payload: {},
+    aboutUserId: customer.userId,
+    customerId: customer.id,
+    asset: 'USD',
+    amount: 500_00n,
+    requestedBy: 'user_riley',
+    requestedAt,
+    expiresAt: new Date(+clock + 60 * 60 * 1000),
+  })
 }
 
 /**
@@ -133,7 +165,11 @@ async function deposit(
 }
 
 /** An outbox event of a record that used its last attempt. */
-async function deadEvent(aggregateType: string, aggregateId: string) {
+async function deadEvent(
+  aggregateType: string,
+  aggregateId: string,
+  createdAt: Date
+) {
   await withTx(t.db, (tx) =>
     append(tx, {
       aggregateType,
@@ -145,17 +181,30 @@ async function deadEvent(aggregateType: string, aggregateId: string) {
   )
   await t.db
     .update(outboxEvents)
-    .set({ status: 'dead', attempts: 3, lastError: 'Test' })
+    .set({ status: 'dead', attempts: 3, lastError: 'Test', createdAt })
     .where(eq(outboxEvents.aggregateId, aggregateId))
 }
 
 let staffCustomer: Caller
+let staffBusiness: Caller
 // The member of staff's own records are the oldest of each queue, so
 // leaving them out shows in the oldest age as well as in the count
 const ownReview = hoursAgo(40)
+const ownBusiness = hoursAgo(45)
+const oldestBusiness = hoursAgo(30)
 const oldestReview = hoursAgo(30)
 const ownParked = hoursAgo(60)
 const oldestParked = hoursAgo(50)
+const ownDead = hoursAgo(5)
+const oldestDead = hoursAgo(4)
+const orderTooOld = new Date(+clock - ORDER_POLLING_MAX_AGE_MS - 60_000)
+const ownOrder = new Date(+orderTooOld - 60_000)
+const conversionTooOld = new Date(
+  +clock - CONVERSION_POLLING_MAX_AGE_MS - 60_000
+)
+const ownConversion = new Date(+conversionTooOld - 60_000)
+const ownBreakAt = hoursAgo(20)
+const oldestBreakAt = hoursAgo(10)
 let ownHoldAt: string
 let oldestHoldAt: string
 
@@ -187,6 +236,37 @@ beforeAll(async () => {
     submissions: 1,
     decidedAt: hoursAgo(1),
   })
+  // Business applications: one in review, one that has been decided,
+  for (const [state, updatedAt] of [
+    ['in_review', oldestBusiness],
+    ['rejected', hoursAgo(20)],
+  ] as const) {
+    const business = await createTestCustomer(t)
+    await t.db
+      .update(customers)
+      .set({ kind: 'business', verifiedAt: null })
+      .where(eq(customers.id, business.id))
+    await t.db.insert(kybApplications).values({
+      customerId: business.id,
+      state,
+      submissions: 1,
+      updatedAt,
+    })
+  }
+  // and one of another member of staff, who has a business
+  staffBusiness = await person(['customer', 'ops_admin'])
+  const theirs = await customerOfUser(t.db, staffBusiness.userId)
+  if (!theirs) throw new Error('The customer role opens a customer')
+  await t.db
+    .update(customers)
+    .set({ kind: 'business', verifiedAt: null })
+    .where(eq(customers.id, theirs.id))
+  await t.db.insert(kybApplications).values({
+    customerId: theirs.id,
+    state: 'in_review',
+    submissions: 1,
+    updatedAt: ownBusiness,
+  })
   staffCustomer = await person(['customer', 'ops_admin'])
   // The customer role opens a customer record
   const ownCustomer = await customerOfUser(t.db, staffCustomer.userId)
@@ -211,6 +291,16 @@ beforeAll(async () => {
     })
     .where(eq(screeningHolds.id, decided.id))
 
+  // Travel Rule records in review: one about the member of staff, made
+  // first, and one about someone else
+  await reviewedTestSend(t, { customerId: ownCustomer.id, now: hoursAgo(9) })
+  await reviewedTestSend(t, { now: oldestTravelRule })
+
+  // Requests for a second person: one about the money of the member of
+  // staff, made first, and one about someone else's
+  await askedToRelease(ownCustomer, ownRequest)
+  await askedToRelease(applicants[2], oldestRequest)
+
   // Transfers: one parked deposit of the member of staff, two of
   // someone else, and one of each under way behind a dead event
   await deposit(ownCustomer.id, 'parked', ownParked)
@@ -218,23 +308,26 @@ beforeAll(async () => {
   await deposit(payer.id, 'parked', oldestParked)
   await deposit(payer.id, 'parked', hoursAgo(3))
   const behind = await deposit(payer.id, 'pending', hoursAgo(4))
-  await deadEvent(TRANSFER_AGGREGATE, behind.id)
+  await deadEvent(TRANSFER_AGGREGATE, behind.id, oldestDead)
   const ownBehind = await deposit(ownCustomer.id, 'pending', hoursAgo(5))
-  await deadEvent(TRANSFER_AGGREGATE, ownBehind.id)
+  await deadEvent(TRANSFER_AGGREGATE, ownBehind.id, ownDead)
+
+  // Breaks: one of the member of staff, opened first, and two others
+  const ownTransfer = await deposit(ownCustomer.id, 'pending', hoursAgo(6))
+  await openTestBreak(t, { transferId: ownTransfer.id, openedAt: ownBreakAt })
+  await openTestBreak(t, { openedAt: oldestBreakAt })
+  await openTestBreak(t, { openedAt: hoursAgo(1) })
 
   // One more dead event, of a record no sweeper counts
-  await deadEvent('test_record', crypto.randomUUID())
+  await deadEvent('test_record', crypto.randomUUID(), hoursAgo(1))
 
   // An order placed too long ago to be polled, one that is fine, and
   // one of the member of staff placed too long ago
   const symbol = Object.keys(INSTRUMENTS)[0] as InstrumentSymbol
-  const orderTooOld = new Date(
-    clock.getTime() - ORDER_POLLING_MAX_AGE_MS - 60_000
-  )
   for (const [customerId, createdAt] of [
     [payer.id, orderTooOld],
     [payer.id, hoursAgo(0.01)],
-    [ownCustomer.id, orderTooOld],
+    [ownCustomer.id, ownOrder],
   ] as const) {
     await t.db.insert(orders).values({
       customerId,
@@ -253,13 +346,10 @@ beforeAll(async () => {
 
   // A conversion polled for too long, one that is fine, and one of the
   // member of staff polled for too long
-  const conversionTooOld = new Date(
-    clock.getTime() - CONVERSION_POLLING_MAX_AGE_MS - 60_000
-  )
   for (const [customerId, pollingSince] of [
     [payer.id, conversionTooOld],
     [payer.id, hoursAgo(0.01)],
-    [ownCustomer.id, conversionTooOld],
+    [ownCustomer.id, ownConversion],
   ] as const) {
     await t.db.insert(conversions).values({
       customerId,
@@ -267,6 +357,7 @@ beforeAll(async () => {
       usdAmount: 50_00n,
       state: 'submitted',
       providerRef: `issuer_${crypto.randomUUID()}`,
+      createdAt: pollingSince,
       pollingSince,
       nextAttemptAt: new Date(clock.getTime() + 60 * 60 * 1000),
     })
@@ -285,15 +376,38 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
       waiting: 3,
       oldestAt: ownReview.toISOString(),
     })
+    expect(riley.businessReviews).toEqual({
+      waiting: 2,
+      oldestAt: ownBusiness.toISOString(),
+    })
     expect(riley.holds).toEqual({ open: 3, oldestAt: ownHoldAt })
+    expect(riley.approvals).toEqual({
+      waiting: 2,
+      oldestAt: ownRequest.toISOString(),
+    })
+    expect(riley.travelRuleReviews).toEqual({
+      waiting: 2,
+      oldestAt: hoursAgo(9).toISOString(),
+    })
     expect(riley.transfers).toEqual({
       parked: 3,
       oldestParkedAt: ownParked.toISOString(),
       otherStuck: 2,
     })
-    expect(riley.outbox).toEqual({ dead: 3 })
-    expect(riley.orders).toEqual({ stuck: 2 })
-    expect(riley.conversions).toEqual({ stuck: 2 })
+    expect(riley.outbox).toEqual({ dead: 3, oldestAt: ownDead.toISOString() })
+    expect(riley.orders).toEqual({
+      stuck: 2,
+      oldestAt: ownOrder.toISOString(),
+    })
+    expect(riley.conversions).toEqual({
+      stuck: 2,
+      oldestAt: ownConversion.toISOString(),
+    })
+    expect(riley.reconciliation).toEqual({
+      openBreaks: 3,
+      oldestAt: ownBreakAt.toISOString(),
+      importProblem: null,
+    })
 
     // The member of staff who applied, whose money is held, whose
     // deposit is parked, and whose order and conversion are stuck: none
@@ -304,6 +418,14 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
       oldestAt: oldestReview.toISOString(),
     })
     expect(own.holds).toEqual({ open: 2, oldestAt: oldestHoldAt })
+    expect(own.approvals).toEqual({
+      waiting: 1,
+      oldestAt: oldestRequest.toISOString(),
+    })
+    expect(own.travelRuleReviews).toEqual({
+      waiting: 1,
+      oldestAt: oldestTravelRule.toISOString(),
+    })
     // Neither their parked deposit nor the one behind a dead event, and
     // no number from which their own could be worked out
     expect(own.transfers).toEqual({
@@ -312,16 +434,35 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
       otherStuck: 1,
     })
     // Nor the dead event of their own deposit
-    expect(own.outbox).toEqual({ dead: 2 })
+    expect(own.outbox).toEqual({
+      dead: 2,
+      oldestAt: oldestDead.toISOString(),
+    })
+    expect(own.reconciliation).toEqual({
+      openBreaks: 2,
+      oldestAt: oldestBreakAt.toISOString(),
+      importProblem: null,
+    })
     // As the lists of stuck orders and conversions show them to them
-    expect(own.orders).toEqual({ stuck: 1 })
+    expect(own.orders).toEqual({
+      stuck: 1,
+      oldestAt: orderTooOld.toISOString(),
+    })
     expect(own.orders?.stuck).toBe(
       await countStuckOrders(t.db, clock, staffCustomer.userId)
     )
-    expect(own.conversions).toEqual({ stuck: 1 })
+    expect(own.conversions).toEqual({
+      stuck: 1,
+      oldestAt: conversionTooOld.toISOString(),
+    })
     expect(own.conversions?.stuck).toBe(
       await countStuckConversions(t.db, clock, staffCustomer.userId)
     )
+    // Nor their business, for the one who has one
+    expect((await overviewOf(staffBusiness)).businessReviews).toEqual({
+      waiting: 1,
+      oldestAt: oldestBusiness.toISOString(),
+    })
   })
 
   it('counts what is stuck exactly as each sweeper counts it', async () => {
@@ -341,11 +482,11 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
     expect(transfersStuck).toBe(await stuckTransfers(t.db))
     expect(transfersStuck).toBe((await run(transferStatusSweeper)).stuck)
 
-    expect(overview.orders).toEqual({ stuck: 2 })
+    expect(overview.orders?.stuck).toBe(2)
     expect(overview.orders?.stuck).toBe(await countStuckOrders(t.db, clock))
     expect(overview.orders?.stuck).toBe((await run(orderSweeper)).stuck)
 
-    expect(overview.conversions).toEqual({ stuck: 2 })
+    expect(overview.conversions?.stuck).toBe(2)
     expect(overview.conversions?.stuck).toBe(
       await countStuckConversions(t.db, clock)
     )
@@ -353,7 +494,77 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
       (await run(conversionSweeper)).stuck
     )
 
-    expect(overview.outbox).toEqual({ dead: 3 })
+    expect(overview.outbox?.dead).toBe(3)
+  })
+
+  it('names the alerts of the platform, and leaves one about a queue to its count', async () => {
+    const open = { facts: {}, remindAt: clock }
+    await t.db.insert(alerts).values([
+      {
+        ...open,
+        check: 'ledger_off',
+        subject: 'does_not_add_up',
+        openedAt: hoursAgo(1),
+      },
+      {
+        ...open,
+        check: 'schedule_late',
+        subject: 'schedule',
+        facts: { neverRan: false },
+        openedAt: hoursAgo(3),
+      },
+      // About a queue. Its one record could be the reader's own
+      {
+        ...open,
+        check: 'work_failed',
+        subject: 'events',
+        openedAt: hoursAgo(9),
+      },
+      {
+        ...open,
+        check: 'money_waiting',
+        subject: 'holds',
+        facts: { limitMs: 1 },
+        openedAt: hoursAgo(8),
+      },
+      // Over
+      {
+        ...open,
+        check: 'ledger_off',
+        subject: 'unreachable',
+        openedAt: hoursAgo(7),
+        closedAt: hoursAgo(6),
+      },
+    ])
+    try {
+      const { alerts: said } = await overviewOf(await person(['auditor']))
+      // Nor does a number have the other two in it, which would tell
+      // somebody whose own list is empty that something of theirs waits
+      expect(Object.keys(said!)).toEqual(['platform'])
+      expect(
+        said?.platform.map(({ check, severity, title, openedAt }) => [
+          check,
+          severity,
+          title,
+          openedAt,
+        ])
+      ).toEqual([
+        [
+          'schedule_late',
+          'now',
+          'The scheduled job does not run',
+          hoursAgo(3).toISOString(),
+        ],
+        [
+          'ledger_off',
+          'now',
+          'The ledger does not add up',
+          hoursAgo(1).toISOString(),
+        ],
+      ])
+    } finally {
+      await t.db.delete(alerts)
+    }
   })
 
   it('says whether the emergency stop is on', async () => {
@@ -380,23 +591,32 @@ describe('GET /api/ops/v1/overview: what each count says', () => {
 })
 
 describe('GET /api/ops/v1/overview: who sees which count', () => {
+  /** What TigerBeetle and Postgres do not agree on. Postgres alone has none. */
+  const LEDGER = onPostgres ? [] : ['ledger']
+
   /** Every count, as a role that reads every area gets them. */
   const EVERY_COUNT = [
+    'alerts',
+    'approvals',
+    'businessReviews',
     'conversions',
     'emergencyStop',
     'holds',
     'identityReviews',
+    ...LEDGER,
     'orders',
     'outbox',
+    'reconciliation',
     'transfers',
+    'travelRuleReviews',
   ]
 
-  it('covers the one route', () => {
+  it('covers the route, next to the one of the figures (money/)', () => {
     expect(
       contracts
         .filter((contract) => contract.path.startsWith('/api/ops/v1/overview'))
         .map((contract) => contract.operationId)
-    ).toEqual(['getOpsOverview'])
+    ).toEqual(['getOpsOverview', 'getOpsMoney'])
   })
 
   // What each caller gets, spelled out. A change to who reads which
@@ -434,7 +654,19 @@ describe('GET /api/ops/v1/overview: who sees which count', () => {
       ['ops:kyc:read'],
       ['emergencyStop', 'identityReviews'],
     ],
+    [
+      'business reviews',
+      ['ops:kyb:read'],
+      ['businessReviews', 'emergencyStop'],
+    ],
     ['holds', ['ops:holds:read'], ['emergencyStop', 'holds']],
+    [
+      'Travel Rule reviews',
+      ['ops:travel-rule:read'],
+      ['emergencyStop', 'travelRuleReviews'],
+    ],
+    ['alerts', ['ops:alerts:read'], ['alerts', 'emergencyStop']],
+    ['approvals', ['ops:approvals:read'], ['approvals', 'emergencyStop']],
     ['transfers', ['ops:transfers:read'], ['emergencyStop', 'transfers']],
     ['the outbox', ['ops:outbox:read'], ['emergencyStop', 'outbox']],
     [
@@ -442,12 +674,13 @@ describe('GET /api/ops/v1/overview: who sees which count', () => {
       ['ops:orders:read'],
       ['conversions', 'emergencyStop', 'orders'],
     ],
+    ['reconciliation', ['ops:recon:read'], ['emergencyStop', 'reconciliation']],
     [
       'holds and the outbox',
       ['ops:holds:read', 'ops:outbox:read'],
       ['emergencyStop', 'holds', 'outbox'],
     ],
-    // Permissions of other areas open no count
+    // Permissions of other areas open no count, but for the ledger's
     [
       'users, roles, the ledger and the audit log',
       [
@@ -456,7 +689,7 @@ describe('GET /api/ops/v1/overview: who sees which count', () => {
         'ops:ledger:read',
         'ops:audit:read',
       ],
-      ['emergencyStop'],
+      ['emergencyStop', ...LEDGER],
     ],
   ])('reads %s, and nothing more', async (_, permissions, expected) => {
     const overview = await opsOverview(t.db, {

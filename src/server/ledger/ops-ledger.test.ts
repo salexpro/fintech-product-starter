@@ -42,6 +42,22 @@ describe('healthSummary', () => {
     ).toContain(': 99 cached balances disagree')
   })
 
+  it('speaks of TigerBeetle and not of a cache when the balances are there', () => {
+    expect(healthSummary(none, 0)).toBe(
+      'The ledger balances, and every balance in TigerBeetle agrees with its entries.'
+    )
+    const ahead = { ...none, balanceMismatches: 2 }
+    expect(healthSummary(ahead, 1)).toBe(
+      'The ledger does not agree with itself: 2 balances in TigerBeetle disagree with the entries and 1 journal is not the same in TigerBeetle and Postgres. What to do about each journal is below.'
+    )
+    // Not compared yet
+    expect(healthSummary(ahead, 0)).toContain('Background work looks for')
+    // No request that was lost can do this
+    expect(healthSummary({ ...ahead, unbalancedJournals: 1 }, 1)).toContain(
+      'Something wrote to the ledger tables'
+    )
+  })
+
   it('counts every asset, which health() does not cap', () => {
     expect(healthSummary({ ...none, assetImbalances: 100 })).toContain(
       ': 100 assets do not balance'

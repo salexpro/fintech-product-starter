@@ -80,10 +80,10 @@ the dollars in `plat:reserve` equal the ACUSD in `plat:circulation`.
 ```
 POST /api/v1/conversions
   requireCapability(convert)
-  post the lock                      conversion.<direction>.locked
   insert the conversion              locked
   transition, audit row
   outbox: conversion.created
+  post the lock                      conversion.<direction>.locked
   kickBackgroundWork()
   201 with the conversion, locked
 
@@ -111,6 +111,12 @@ limit` would fail the CHECK on the reason columns and freeze the
 conversion. Anything else is stored as `ISSUER_REJECTED` at submit or
 `CHAIN_FAILED` after it, with the issuer's words in the transition's
 detail as `providerReason`.
+
+A conversion of an account that is frozen, or was since the customer asked,
+does not go to the issuer. It fails with `ACCOUNT_PAUSED` and the lock is
+undone. When an earlier try got no answer, the issuer is asked whether it has
+the request (`find`). One it has goes on to its end, and what it gives stays in
+the account ([freezing an account](account-freeze.md)).
 
 The issuer's idempotency key names the conversion and the step, never
 the event (`providerKey` in `src/server/providers/key.ts`):
@@ -176,8 +182,8 @@ by the same condition (`stuckConversions`), and each page shows the
 journals, outbox events and audit trail
 ([docs/ops.md](../ops.md#conversions)).
 
-Once the cause is fixed, an admin has a conversion past its day of
-polling polled again with **Poll again**:
+Once the cause is fixed, an admin has the issuer asked about a conversion
+past its day of polling, with **Ask the issuer again** on its page:
 `POST /api/ops/v1/conversions/{conversionId}/poll-again`, operation
 `pollConversionAgain`, with `ops:orders:resolve` and no code. It sets
 `polling_since` to now, counts the next attempt and queues its
@@ -214,7 +220,7 @@ and leaves nothing behind when it does.
 
 As Jordan Lee, with dollars from `pnpm persona:fund jordan 500`, open
 `/app/convert`. A conversion shows as in progress for about 20 seconds,
-the delay of the mock issuer, with the ACUSD pending in the balances,
+the delay of the mock issuer, with the ACUSD on its way on the home page,
 and then as done. An amount that ends in 13 cents is refused by the
 issuer, and one that ends in 66 cents fails on chain after it was
 accepted. Both give everything back.

@@ -8,6 +8,8 @@ import {
 import { provisionUser } from '~server/auth/better-auth/provision'
 import { totpCode, totpStep } from '~server/auth/better-auth/totp'
 
+import type { Db } from '~server/db/client'
+
 import type { TestDb } from './test-db'
 
 export const TEST_ORIGIN = 'http://localhost:3000'
@@ -20,6 +22,35 @@ export interface TestAuth {
   adapter: AuthAdapter
 }
 
+const hashes = new Map<string, Promise<string>>()
+const checks = new Map<string, Promise<boolean>>()
+
+/** What is known under the key, or else what the work brings. */
+function once<Value>(
+  known: Map<string, Promise<Value>>,
+  key: string,
+  work: () => Promise<Value>
+): Promise<Value> {
+  const value = known.get(key) ?? work()
+  known.set(key, value)
+  return value
+}
+
+/**
+ * Hashes each password once in a test file, and checks it once. Both are slow
+ * on purpose, nearly every test signs somebody in, and most of the users have
+ * the same password. The functions stay the real ones.
+ */
+async function rememberPasswords(auth: BetterAuth): Promise<void> {
+  const { password } = await auth.$context
+  const { hash, verify } = password
+  password.hash = (plain) => once(hashes, plain, () => hash(plain))
+  password.verify = (input) =>
+    once(checks, JSON.stringify([input.hash, input.password]), () =>
+      verify(input)
+    )
+}
+
 /** Better Auth and its adapter on a test database. */
 export function createTestAuth(
   t: TestDb,
@@ -27,18 +58,30 @@ export function createTestAuth(
     rateLimit?: boolean
     signUpEnabled?: boolean
     trustLocalOrigin?: boolean
+    /** The public address of the site. */
+    baseUrl?: string
+    /** The pool apart from the requests' own. The test's `db` by default. */
+    immediateDb?: Db
   } = {}
 ): TestAuth {
   const auth = createBetterAuth({
     db: t.db,
     secret: TEST_AUTH_SECRET,
-    baseUrl: TEST_ORIGIN,
+    baseUrl: options.baseUrl ?? TEST_ORIGIN,
     signUpEnabled: options.signUpEnabled ?? false,
     rateLimit: options.rateLimit ?? false,
     trustLocalOrigin: options.trustLocalOrigin ?? false,
     log: false,
   })
-  return { auth, adapter: createBetterAuthAdapter({ auth, db: t.db }) }
+  void rememberPasswords(auth)
+  return {
+    auth,
+    adapter: createBetterAuthAdapter({
+      auth,
+      db: t.db,
+      immediateDb: options.immediateDb,
+    }),
+  }
 }
 
 let userCount = 0
@@ -141,4 +184,14 @@ export async function signIn(
 /** Request headers that carry a session. */
 export function sessionHeaders(cookie: string): Headers {
   return new Headers({ cookie, origin: TEST_ORIGIN })
+}
+
+/** Whose session a cookie carries, and which: what a grant is tied to. */
+export async function sessionOf(
+  { adapter }: TestAuth,
+  { cookie }: { cookie: string }
+): Promise<{ userId: string; sessionId: string }> {
+  const session = await adapter.getSession(sessionHeaders(cookie))
+  if (!session) throw new Error('The cookie carries no session')
+  return { userId: session.user.id, sessionId: session.id }
 }

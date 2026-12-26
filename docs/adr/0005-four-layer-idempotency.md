@@ -37,8 +37,14 @@ content: the same request body always gets the same key.
 - The key is released once the request succeeds, or when the server
   says it is spent, so the next submit starts fresh.
 
-Covers: retries and double clicks by a well-behaved client, which is
-most duplicates.
+Covers: retries by a well-behaved client, which is most duplicates.
+
+It does not cover a double click on its own. The first request may
+succeed and release the key before the second is sent, and the second
+is then a new request. The form stops that one: `useSubmitGuard`
+(`src/lib/api/submit-guard.ts`) lets one send of a form run at a time.
+The withdrawal form has the same guard in `useStepUpForm`, and a second
+stop, since each withdrawal uses up a fresh check.
 
 ### 2. The server record
 
@@ -94,6 +100,19 @@ unique violation of one of them in an idempotent route as the key being
 spent: it answers 409 `IDEMPOTENCY_CONFLICT`, and the client drops the
 key, instead of a 500 that it would retry with the same key for ever.
 
+The id of a transfer, an order or a conversion is made from the same
+columns: the table, the customer and the key (`requestRecordId` in
+`src/server/db/record-id.ts`). So a request that comes again is about the
+same record, and its lock has the same reference in layer 4. The same key
+now meets the primary key before the index, and `defineRoute` reads that
+violation the same way. The index stays, for records from before their
+ids were made like this. A record made without a key, as a script makes
+one, has a random id.
+
+An id made from a key is not a secret, and nothing treats it as one:
+every read of a record asks whose it is. Another customer who sends the
+same key gets another id.
+
 ### 4. The ledger hash
 
 `ledger_journals.uniq_hash` and the unique `(kind, reference)`. A
@@ -105,6 +124,15 @@ Covers: everything after the request. A worker that retries, an outbox
 event handled twice, a webhook replayed by an operator, a backfill
 script run again. None of these has a client key, and all of them end in
 `post`.
+
+With the ledger in TigerBeetle the ids of its transfers are made from the
+same parts, and hold there what the hash holds in Postgres
+([ADR 0021](0021-a-register-next-to-tigerbeetle.md)).
+
+The business object has to have the same id each time. Most journals name
+a record that was committed before them. A fill is written in the commit
+of its own journals, so its id is made from the order and the broker's id
+for the fill.
 
 ## What each layer cannot do
 
@@ -121,7 +149,11 @@ No row of that table is empty, which is why there are four.
 
 - The work inside `runIdempotent` must do all its writes through the
   transaction it is given. Calls to providers do not belong there: they
-  go through the outbox (ADR 0006).
+  go through the outbox (ADR 0006). With the ledger in TigerBeetle one
+  write is outside, the lock of a request. It is the last write of the work,
+  and a commit that is lost after it leaves the lock there. The same key
+  takes it over. If nobody sends that again, background work gives the money
+  back, and the key is spent: `IDEMPOTENCY_CONFLICT`.
 - A request that waits for a concurrent one holds a database connection
   while it waits, for at most `waitMs`.
 - Only responses the work returns are stored. A thrown error leaves no

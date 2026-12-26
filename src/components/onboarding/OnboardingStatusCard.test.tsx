@@ -165,7 +165,7 @@ describe('OnboardingStatusCard', () => {
   it('leads back to the overview once verified', () => {
     render(<OnboardingStatusCard view={viewOf('approved')} />)
     expect(
-      screen.getByRole('link', { name: /Go to your overview/ })
+      screen.getByRole('link', { name: /Go to your home page/ })
     ).toHaveAttribute('href', '/app')
   })
 })

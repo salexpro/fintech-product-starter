@@ -1,25 +1,39 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 
 import {
   AmountDisplay,
-  ContentState,
   DataTable,
-  InfoList,
-  InfoRow,
-  Skeleton,
+  ShortId,
   StatusPill,
   Timeline,
-  Typography,
   type DataTableColumn,
 } from '@acme/ui'
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
-import { errorMessage, isApiError } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
+import { formatTime } from '~components/ops/format'
+import {
+  CustomerCard,
+  namedCustomer,
+} from '~components/ops/record/CustomerCard'
+import { Events } from '~components/ops/record/Events'
+import {
+  Fact,
+  Facts,
+  InWords,
+  Section,
+  times,
+} from '~components/ops/record/parts'
+import { Postings } from '~components/ops/record/Postings'
+import { reasonInWords } from '~components/ops/record/reason-words'
+import {
+  RecordHeader,
+  RecordLayout,
+  RecordPage,
+} from '~components/ops/record/RecordPage'
+import { isOrderFinal } from '~domain/orders/order'
 
 import { OrderActions } from './OrderActions'
 import { orderTitle } from './OrdersList'
@@ -31,15 +45,7 @@ import {
   TYPE_LABELS,
   type OpsOrder,
 } from './orders-query'
-import {
-  EventsList,
-  formatTime,
-  Id,
-  PostingsList,
-  Section,
-  STUCK_LABELS,
-  trimDecimal,
-} from './record-parts'
+import { STUCK_LABELS, trimDecimal } from './record-parts'
 
 type Fill = OpsOrder['fills'][number]
 
@@ -69,187 +75,178 @@ const FILL_COLUMNS: DataTableColumn<Fill>[] = [
   },
 ]
 
-const CUSTOMER_STATUS_LABELS = {
-  active: 'Active',
-  restricted: 'Restricted',
-  closed: 'Closed',
-} as const
+/** Where the order stands, in a sentence or two. */
+function Standing({ order }: { order: OpsOrder }) {
+  if (isOrderFinal(order.state)) {
+    return order.reasonCode ? (
+      <InWords
+        words={`${reasonInWords(order.reasonCode)}.`}
+        code={order.reasonCode}
+      />
+    ) : (
+      'It has ended.'
+    )
+  }
+  return (
+    <>
+      {order.cancelRequested && 'The customer asked to cancel it. '}
+      {order.stuck === 'polling_ended'
+        ? 'It is still open at the broker, and nothing asks about it any more. It waits for a person.'
+        : order.stuck === 'held_back'
+          ? 'A dead event holds it back past its end. Requeue the event: it is below.'
+          : order.state === 'created'
+            ? 'The broker has not taken it yet.'
+            : `The broker is asked about it until ${formatTime(order.pollingEndsAt)}.`}
+    </>
+  )
+}
 
-/** Where the order stands with the sweeper, in one sentence. */
-function pollingSentence(order: OpsOrder): string {
-  if (order.stuck === 'polling_ended') {
-    return 'The sweeper stopped asking the broker about this order. It waits for a person.'
-  }
-  if (order.stuck === 'held_back') {
-    return 'An event holds this order back past its end. Look at its events below.'
-  }
-  if (order.state === 'created') {
-    return 'The broker has not taken this order yet.'
-  }
-  if (order.state === 'submitted' || order.state === 'partially_filled') {
-    return `The sweeper asks the broker about it until ${formatTime(order.pollingEndsAt)}.`
-  }
-  return 'This order has ended.'
+/** The order as the customer placed it, and what has come of it. */
+function Terms({ order }: { order: OpsOrder }) {
+  const buy = order.side === 'buy'
+  return (
+    <Section title="Order">
+      <div className="grid gap-x-8 gap-y-2.5 sm:grid-cols-2">
+        <Facts className="sm:[--fact:4rem]">
+          <Fact label="Type">{TYPE_LABELS[order.type]}</Fact>
+          <Fact label="Filled">
+            {`${trimDecimal(order.filledQuantity)} of ${trimDecimal(order.quantity)} shares`}
+          </Fact>
+          <Fact label="Placed" at={order.createdAt} />
+          <Fact label="Expires" at={order.expiresAt} />
+        </Facts>
+        <Facts className="sm:[--fact:8.5rem]">
+          {order.limitPrice !== null && (
+            <Fact label="Limit price">
+              <AmountDisplay value={order.limitPrice} {...price} />
+            </Fact>
+          )}
+          {/* The limit is the worst price of a limit order */}
+          {order.limitPrice !== order.worstPrice && (
+            <Fact label="Worst price">
+              <AmountDisplay value={order.worstPrice} {...price} />
+            </Fact>
+          )}
+          <Fact label="Price when placed">
+            <AmountDisplay value={order.quotePrice} {...price} />
+          </Fact>
+          {buy && (
+            <Fact
+              label={
+                isOrderFinal(order.state)
+                  ? 'Was set aside'
+                  : 'Dollars set aside'
+              }
+            >
+              <AmountDisplay value={order.lockedAmount} {...usd} />
+            </Fact>
+          )}
+          <Fact label={buy ? 'Paid so far' : 'Received so far'}>
+            <AmountDisplay value={order.filledAmount} {...usd} />
+          </Fact>
+        </Facts>
+      </div>
+    </Section>
+  )
+}
+
+/** What the broker knows it by, and how it is asked about. */
+function Broker({ order }: { order: OpsOrder }) {
+  const asked = !order.stuck && !isOrderFinal(order.state)
+  return (
+    <Section title="Broker">
+      <Facts>
+        <Fact label="Reference">
+          {order.brokerReference ? (
+            <ShortId value={order.brokerReference} label="broker's reference" />
+          ) : (
+            'Not taken yet'
+          )}
+        </Fact>
+        <Fact label="Asked">{times(order.attempt)}</Fact>
+        {asked && <Fact label="Next time" at={order.nextAttemptAt} />}
+        {asked && <Fact label="Asked until" at={order.pollingEndsAt} />}
+        {order.stuck && (
+          <Fact label="Asking stopped" at={order.pollingEndsAt} />
+        )}
+        <Fact label="Order id">
+          <ShortId value={order.id} label="order id" />
+        </Fact>
+      </Facts>
+    </Section>
+  )
 }
 
 function OrderView({ order }: { order: OpsOrder }) {
   const headingId = useId()
-  const link =
-    'self-start rounded-control text-body-sm text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring'
+  const { customer } = order
+  // The button stays on the page after it ended the order, with the answer
+  const [wasOpen] = useState(() => !isOrderFinal(order.state))
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <Typography variant="h2" as="h1">
-            {orderTitle(order)}
-          </Typography>
-          <StatusPill
-            status={ORDER_STATE_PILLS[order.state]}
-            label={ORDER_STATE_LABELS[order.state]}
-          />
-          {order.stuck && (
-            <StatusPill status="held" label={STUCK_LABELS[order.stuck]} />
-          )}
-        </div>
-        <Typography tone="muted">{pollingSentence(order)}</Typography>
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <Section title="The order">
-          <InfoList>
-            <InfoRow label="Order" value={<Id>{order.id}</Id>} />
-            <InfoRow label="Type" value={TYPE_LABELS[order.type]} />
-            <InfoRow
-              label="Shares"
-              numeric
-              value={`${trimDecimal(order.filledQuantity)} of ${trimDecimal(order.quantity)} filled`}
+    <>
+      <RecordHeader
+        title={orderTitle(order)}
+        owner={{ id: customer.id, name: order.customerName }}
+        status={
+          <>
+            <StatusPill
+              status={ORDER_STATE_PILLS[order.state]}
+              label={ORDER_STATE_LABELS[order.state]}
             />
-            {order.limitPrice !== null && (
-              <InfoRow
-                label="Limit price"
-                numeric
-                value={<AmountDisplay value={order.limitPrice} {...price} />}
-              />
+            {order.stuck && (
+              <StatusPill status="held" label={STUCK_LABELS[order.stuck]} />
             )}
-            <InfoRow
-              label="Worst price"
-              numeric
-              value={<AmountDisplay value={order.worstPrice} {...price} />}
+          </>
+        }
+      >
+        <Standing order={order} />
+      </RecordHeader>
+      <RecordLayout
+        aside={
+          <>
+            <CustomerCard
+              customer={namedCustomer(customer, order.customerName)}
+              more={{
+                href: customerOrdersHref(customer.id),
+                label: 'All their orders',
+              }}
             />
-            <InfoRow
-              label="Quote when placed"
-              numeric
-              value={<AmountDisplay value={order.quotePrice} {...price} />}
+            <Broker order={order} />
+          </>
+        }
+        past={
+          <>
+            <Section title="Timeline">
+              <Timeline steps={order.timeline} />
+            </Section>
+            <Postings postings={order.postings} />
+            <Events events={order.events} />
+            <AuditTrail trail={order.auditTrail} />
+          </>
+        }
+      >
+        {wasOpen && (
+          <ActionsSection title="What to do" headingId={headingId}>
+            <OrderActions order={order} headingId={headingId} />
+          </ActionsSection>
+        )}
+        <Terms order={order} />
+        {order.fills.length > 0 && (
+          <Section title="Fills" flush>
+            <DataTable
+              columns={FILL_COLUMNS}
+              rows={order.fills}
+              rowKey={(fill) => fill.id}
+              caption="The fills of the order, oldest first"
+              empty={{ title: 'Nothing has filled' }}
+              // Loaded with the order, so there is no load to keep room for
+              minHeight={0}
             />
-            {order.side === 'buy' && (
-              <InfoRow
-                label="Dollars set aside"
-                numeric
-                value={<AmountDisplay value={order.lockedAmount} {...usd} />}
-              />
-            )}
-            <InfoRow
-              label={order.side === 'buy' ? 'Cost so far' : 'Paid so far'}
-              numeric
-              value={<AmountDisplay value={order.filledAmount} {...usd} />}
-            />
-            <InfoRow label="Placed" value={formatTime(order.createdAt)} />
-            {order.expiresAt && (
-              <InfoRow label="Expires" value={formatTime(order.expiresAt)} />
-            )}
-            <InfoRow
-              label="Customer asked to cancel"
-              value={order.cancelRequested ? 'Yes' : 'No'}
-            />
-            {order.reasonCode && (
-              <InfoRow label="Reason" value={<Id>{order.reasonCode}</Id>} />
-            )}
-          </InfoList>
-        </Section>
-
-        <Section title="The broker">
-          <InfoList>
-            <InfoRow
-              label="Broker reference"
-              value={
-                order.brokerReference ? (
-                  <Id>{order.brokerReference}</Id>
-                ) : (
-                  'None yet'
-                )
-              }
-            />
-            <InfoRow label="Times asked" numeric value={order.attempt} />
-            <InfoRow label="Next ask" value={formatTime(order.nextAttemptAt)} />
-            <InfoRow
-              label="Polling stops"
-              value={formatTime(order.pollingEndsAt)}
-            />
-          </InfoList>
-        </Section>
-
-        <Section title="Customer">
-          <InfoList>
-            <InfoRow
-              label="Name"
-              value={
-                <span className="[overflow-wrap:anywhere]">
-                  {order.customer.name ?? 'Unknown'}
-                </span>
-              }
-            />
-            <InfoRow
-              label="Email"
-              value={
-                <span className="[overflow-wrap:anywhere]">
-                  {order.customer.email ?? 'Unknown'}
-                </span>
-              }
-            />
-            <InfoRow
-              label="Account"
-              value={CUSTOMER_STATUS_LABELS[order.customer.status]}
-            />
-            <InfoRow label="Customer" value={<Id>{order.customer.id}</Id>} />
-          </InfoList>
-          <Link href={customerOrdersHref(order.customer.id)} className={link}>
-            Their orders
-          </Link>
-        </Section>
-      </div>
-
-      <Section title="Fills">
-        <DataTable
-          columns={FILL_COLUMNS}
-          rows={order.fills}
-          rowKey={(fill) => fill.id}
-          caption="The fills of the order, oldest first"
-          empty={{ title: 'Nothing has filled' }}
-          // Loaded with the order, so there is no load to keep room for
-          minHeight={0}
-        />
-      </Section>
-
-      <ActionsSection title="End it at the broker" headingId={headingId}>
-        <OrderActions order={order} headingId={headingId} />
-      </ActionsSection>
-
-      <Section title="Timeline">
-        <Timeline steps={order.timeline} />
-      </Section>
-
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <Section title="Postings">
-          <PostingsList postings={order.postings} />
-        </Section>
-        <Section title="Outbox events">
-          <EventsList events={order.events} />
-        </Section>
-      </div>
-
-      <AuditTrail trail={order.auditTrail} />
-    </div>
+          </Section>
+        )}
+      </RecordLayout>
+    </>
   )
 }
 
@@ -260,49 +257,13 @@ function OrderView({ order }: { order: OpsOrder }) {
  */
 export function OrderDetail({ orderId }: { orderId: string }) {
   const order = useQuery(opsOrderQueryOptions(orderId))
-  const missing = isApiError(order.error) && order.error.status === 404
-
   return (
-    <div className="flex flex-col gap-4">
-      <Link
-        href="/ops/orders"
-        className="self-start rounded-control text-body-sm text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        All orders
-      </Link>
-      {/* A load that failed with an order on screen keeps the order */}
-      {order.isError && order.data && (
-        <Typography variant="body-sm" tone="muted">
-          This order could not be loaded again. It is shown as it was when it
-          last loaded.
-        </Typography>
-      )}
-      <ContentState
-        status={
-          order.isPending
-            ? 'loading'
-            : showsLoadError(order)
-              ? 'error'
-              : 'ready'
-        }
-        minHeight="16rem"
-        loadingLabel="Loading the order"
-        loading={
-          <div className="flex flex-col gap-4">
-            <Skeleton className="h-9 w-2/3" />
-            <Skeleton className="h-40 w-full" />
-          </div>
-        }
-        error={{
-          title: missing ? 'There is no such order' : 'The order did not load',
-          description: missing
-            ? 'Check the link, or go back to the list.'
-            : errorMessage(order.error, 'Try again in a moment.'),
-          onRetry: missing ? undefined : () => void order.refetch(),
-        }}
-      >
-        {order.data && <OrderView order={order.data} />}
-      </ContentState>
-    </div>
+    <RecordPage
+      back={{ href: '/ops/orders', label: 'All orders' }}
+      noun="order"
+      query={order}
+    >
+      {(data) => <OrderView order={data} />}
+    </RecordPage>
   )
 }

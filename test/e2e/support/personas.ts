@@ -89,7 +89,8 @@ export async function signInOnPage(page: Page, key: PersonaKey) {
 function signInPage(page: Page) {
   return {
     codeField: page.getByRole('textbox', { name: 'Authenticator code' }),
-    signedIn: page.getByRole('button', { name: 'Sign out' }),
+    // At the top of a desktop and at the bottom of a phone
+    signedIn: page.getByRole('navigation', { name: 'Main' }),
     tooMany: page.getByText('Too many tries. Wait a moment.'),
   }
 }
@@ -100,7 +101,7 @@ async function sendPassword(page: Page, who: Persona) {
   await page.getByRole('textbox', { name: 'Email' }).fill(who.email)
   await page.getByRole('textbox', { name: 'Password' }).fill(PERSONA_PASSWORD)
   await untilNotLimited(page, async () => {
-    await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(codeField.or(signedIn).or(tooMany).first()).toBeVisible()
   })
 }

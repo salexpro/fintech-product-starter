@@ -54,11 +54,24 @@ export const conversions = pgTable(
     pollingSince: timestamptz('polling_since'),
     /** The issuer's reference. Null until the issuer has accepted it. */
     providerRef: text('provider_ref'),
+    /**
+     * When the app learned that it was confirmed, on the app's clock. Null
+     * for one from before this column was there. Nothing changes a confirmed
+     * one, so `updated_at` says it for those.
+     */
+    confirmedAt: timestamptz('confirmed_at'),
     /** Why it failed, as a stable code. */
     reasonCode: text('reason_code'),
     /**
+     * The freezes of the customer when this was asked for.
+     * With more by now, the account was frozen while it was on its way, and
+     * it does not go out by itself (src/server/customers/standing.ts).
+     */
+    customerFreezes: integer('customer_freezes').notNull().default(0),
+    /**
      * The Idempotency-Key of the request that made it. Unique per
-     * customer: the third of the four layers (ADR 0005).
+     * customer, and the id is made from the two (requestRecordId): the
+     * third of the four layers (ADR 0005).
      */
     idempotencyKey: text('idempotency_key'),
     version: rowVersion(),
@@ -99,6 +112,10 @@ export const conversions = pgTable(
       table.createdAt.desc(),
       table.id.desc()
     ),
+    // How many went through lately (src/server/alerts)
+    index('conversions_confirmed_idx')
+      .on(sql`coalesce(${table.confirmedAt}, ${table.updatedAt})`)
+      .where(sql`${table.state} = 'confirmed'`),
     // What the sweeper scans
     index('conversions_due_idx')
       .on(table.nextAttemptAt)

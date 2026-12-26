@@ -1,23 +1,25 @@
+import AxeBuilder from '@axe-core/playwright'
 import { base32 } from '@better-auth/utils/base32'
-import {
-  expect,
-  test,
-  type Browser,
-  type BrowserContext,
-  type Page,
-} from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 
 import { otherTourMessage } from '~domain/demo/journeys'
-import { DEMO_BUDGET_COPY, DEMO_WRITE_BUDGET } from '~domain/demo/limits'
+import {
+  DEMO_BUDGET_COPY,
+  DEMO_WEBHOOK_URL,
+  DEMO_WRITE_BUDGET,
+} from '~domain/demo/limits'
 import { SIGNED_OUT_LINE } from '~components/demo/landing'
+import { TOUR_TITLE } from '~components/demo/tour/steps'
 import { SESSION_COOKIE_NAMES } from '~lib/auth/session-cookie'
 import { totpCode, totpStep } from '~server/auth/better-auth/totp'
 import { PERSONA_PASSWORD } from '~server/demo/credentials'
 
-import { BACKGROUND, statusOf } from '../support/flows'
+import { AXE_RULES } from '../support/axe'
+import { BACKGROUND, choose, statusOf } from '../support/flows'
 import { persona } from '../support/personas'
 import { cronSecret } from '../support/settings'
+import { closeVisitors, enterCode, sayWhy, visitor } from './visitor'
 
 /**
  * Demo mode, as a visitor to the public demo meets it: the app built
@@ -25,40 +27,10 @@ import { cronSecret } from '../support/settings'
  * reset route (playwright.demo.config.ts). Nothing here signs in
  * through the form or reads the database: a visitor has neither.
  *
- * The demo counts writes and sign-ins per network address, and every
- * request here comes from this machine. Each visitor sends its own
- * made-up address in x-forwarded-for, as the platform's proxy would, so
- * that the budget one test spends is not another's. The addresses are
- * IPv6, from the range kept for documentation, which no real network
- * uses.
- *
- * An address is used once in a run. The counts outlive a test, and a
- * reset keeps them, so a retry that came back to an address an earlier
- * test used could find its sign-ins spent. A retry runs in a new worker
- * and the counter below starts again there, so the worker's index is
- * part of the address. Both go in the first 64 bits, which is what the
- * limits count an IPv6 address by.
+ * The tour has a file of its own (tour.spec.ts).
  */
 
-let lastVisitor = 0
-const opened: BrowserContext[] = []
-
-/** A browser window with an address of its own. */
-async function visitor(browser: Browser): Promise<BrowserContext> {
-  lastVisitor += 1
-  const worker = test.info().workerIndex.toString(16)
-  const context = await browser.newContext({
-    extraHTTPHeaders: {
-      'x-forwarded-for': `2001:db8:${worker}:${lastVisitor.toString(16)}::1`,
-    },
-  })
-  opened.push(context)
-  return context
-}
-
-test.afterEach(async () => {
-  for (const context of opened.splice(0)) await context.close()
-})
+test.afterEach(closeVisitors)
 
 /** Picks a person on /demo and waits until the app has taken them in. */
 async function continueAs(page: Page, firstName: string) {
@@ -84,6 +56,31 @@ async function pick(page: Page, firstName: string) {
     .getByRole('button', { name: `Continue as ${firstName}`, exact: true })
     .click()
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+}
+
+/**
+ * Sets up an authenticator app on the Security page, as a visitor who
+ * started as a new customer. Their own app reads the key: here, the test
+ * works out the codes from it as an app would, and returns how.
+ */
+async function setUpAuthenticator(page: Page) {
+  await page.goto('/app/settings/security')
+  await page
+    .getByRole('button', { name: 'Set up an authenticator app' })
+    .click()
+  const key = await page.getByLabel('Setup key', { exact: true }).textContent()
+  const secret = base32.decode((key ?? '').replace(/\s/g, '').toUpperCase())
+  await page
+    .getByRole('textbox', { name: 'Authenticator code' })
+    .fill(await totpCode(secret, totpStep(new Date())))
+  // The backup codes come with it, once
+  await expect(
+    page.getByRole('list', { name: 'Backup codes' }).getByRole('listitem')
+  ).toHaveCount(10)
+  await page.getByRole('button', { name: 'I have saved them' }).click()
+  await expect(page.getByText('On', { exact: true })).toBeVisible()
+  await expect(page.getByText('10 of 10 left.')).toBeVisible()
+  return secret
 }
 
 test.describe('the demo', () => {
@@ -115,6 +112,41 @@ test.describe('the demo', () => {
     ).toBeVisible()
   })
 
+  test("starts a page with the skip link, ahead of the banner's own link", async ({
+    browser,
+  }) => {
+    const page = await (await visitor(browser)).newPage()
+    await continueAs(page, 'Morgan')
+    // A fresh load, so the Tab key starts from the top of the page
+    await page.goto('/ops/users')
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Users' })
+    ).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+
+    // The banner is on the page in demo mode only, and the journeys run
+    // without it, so the checks run here too
+    const { violations } = await new AxeBuilder({ page })
+      .withTags(AXE_RULES)
+      .analyze()
+    expect(
+      violations.flatMap((violation) =>
+        violation.nodes.map(
+          (node) =>
+            `${violation.id}: ${violation.help} at ${node.target.join(' ')}`
+        )
+      )
+    ).toEqual([])
+
+    await page.keyboard.press('Tab')
+    const skip = page.getByRole('link', { name: 'Skip to the content' })
+    await expect(skip).toBeFocused()
+    await expect(skip).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/ops\/users#main$/)
+  })
+
   test('offers the code inside the step-up dialog, and the code passes', async ({
     browser,
   }) => {
@@ -125,9 +157,12 @@ test.describe('the demo', () => {
     await page.getByRole('textbox', { name: 'Amount' }).fill('10.00')
     await page.getByRole('combobox', { name: 'To' }).click()
     await page.getByRole('option', { name: /^Everyday checking/ }).click()
-    await page.getByRole('button', { name: 'Withdraw', exact: true }).click()
+    await page
+      .getByRole('button', { name: 'Withdraw $10.00', exact: true })
+      .click()
 
-    const dialog = page.getByRole('dialog', { name: 'Verify it is you' })
+    // The window says what the code is for
+    const dialog = page.getByRole('dialog', { name: 'Withdraw $10.00' })
     await expect(dialog.getByText('Demo authenticator')).toBeVisible()
     await dialog.getByRole('button', { name: 'Use this code' }).click()
     await expect(
@@ -153,20 +188,148 @@ test.describe('the demo', () => {
       page.getByRole('heading', { level: 1, name: 'Verify your identity' })
     ).toBeVisible()
 
-    await page.goto('/app/settings/security')
-    await page
-      .getByRole('button', { name: 'Set up an authenticator app' })
-      .click()
-    // The visitor's own app reads the key: here, the test works out the
-    // code from it as an app would
-    const key = await page
-      .getByLabel('Setup key', { exact: true })
-      .textContent()
-    const secret = base32.decode((key ?? '').replace(/\s/g, '').toUpperCase())
-    const code = await totpCode(secret, totpStep(new Date()))
-    await page.getByRole('textbox', { name: 'Authenticator code' }).fill(code)
+    await setUpAuthenticator(page)
+  })
 
-    await expect(page.getByText('On', { exact: true })).toBeVisible()
+  test('a persona cannot add a passkey', async ({ browser }) => {
+    const page = await (await visitor(browser)).newPage()
+    await continueAs(page, 'Jordan')
+    await page.goto('/app/settings/security')
+    await expect(page.getByText(/none of them has a passkey/)).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: 'Add a passkey' })
+    ).toHaveCount(0)
+
+    // Nor past the screen
+    const response = await page.request.post('/api/v1/me/passkeys/options', {
+      headers: { 'Idempotency-Key': randomUUID() },
+    })
+    expect(response.status()).toBe(403)
+    const problem = (await response.json()) as { code: string }
+    expect(problem.code).toBe('DEMO_PERSON_FIXED')
+    // And there is no sign-in with one
+    const signIn = await page.request.get(
+      '/api/auth/passkey/generate-authenticate-options'
+    )
+    expect(signIn.status()).toBe(404)
+  })
+
+  test('a new customer can add a passkey, and verify with it', async ({
+    browser,
+  }) => {
+    const context = await visitor(browser)
+    await context.credentials.install()
+    const page = await context.newPage()
+    await page.goto('/demo')
+    await page
+      .getByRole('button', { name: 'Start as a new customer', exact: true })
+      .click()
+    await expect(page).toHaveURL(/\/app\/onboarding$/)
+    const secret = await setUpAuthenticator(page)
+    await expect(
+      page.getByText(/The demo forgets this passkey tonight/)
+    ).toBeVisible()
+
+    const dialog = page.getByRole('dialog', { name: 'Verify it is you' })
+    await page.getByRole('button', { name: 'Add a passkey' }).click()
+    await dialog
+      .getByRole('textbox', { name: 'Authenticator code' })
+      .fill(await totpCode(secret, totpStep(new Date())))
+    await expect(
+      page.getByRole('main').getByText(/^Your passkey was added\. Use it/)
+    ).toBeVisible()
+
+    // Its name is a choice from a list
+    await page.getByRole('button', { name: 'Rename Passkey' }).click()
+    await page.getByRole('combobox', { name: 'Name' }).click()
+    await page.getByRole('option', { name: 'My laptop' }).click()
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('listitem')).toContainText('My laptop')
+
+    await page.getByRole('button', { name: 'Sign out other sessions' }).click()
+    await dialog.getByRole('button', { name: 'Use a passkey' }).click()
+    await expect(
+      page.getByText('There were no other sessions. This one stays signed in.')
+    ).toBeVisible()
+  })
+
+  test('takes a visitor through a business application, which only their own browser can approve as Riley', async ({
+    browser,
+  }) => {
+    const mine = await (await visitor(browser)).newPage()
+    await mine.goto('/demo')
+    await mine
+      .getByRole('button', { name: 'Start as a business', exact: true })
+      .click()
+    await expect(mine).toHaveURL(/\/app\/business$/)
+
+    await choose(mine, 'Company', 'Example Bakery Lda')
+    await mine.getByRole('button', { name: 'Next', exact: true }).click()
+    await choose(mine, 'Country you live in', 'Portugal')
+    await choose(mine, 'Why you may act for the business', 'I am a director')
+    await choose(mine, 'Your share', '100%')
+    await choose(
+      mine,
+      'Do you hold, or have you held, a senior public office?',
+      'No'
+    )
+    await mine.getByRole('button', { name: 'Next', exact: true }).click()
+    await mine.getByRole('button', { name: 'Send for checking' }).click()
+    await expect(
+      mine.getByRole('heading', {
+        name: 'A reviewer is looking at your application',
+      })
+    ).toBeVisible(BACKGROUND)
+
+    await switchTo(mine, 'Riley')
+    await mine.goto('/ops/kyb')
+    // The world's own waits next to it
+    await expect(
+      mine.getByRole('link', { name: 'Example Freight GmbH', exact: true })
+    ).toBeVisible()
+    await mine
+      .getByRole('link', { name: 'Example Bakery Lda', exact: true })
+      .click()
+    await expect(mine).toHaveURL(/\/ops\/kyb\/[\w-]+$/)
+    const review = new URL(mine.url()).pathname
+
+    const theirs = await (await visitor(browser)).newPage()
+    await continueAs(theirs, 'Riley')
+    await theirs.goto(review)
+    await expect(theirs.getByRole('button', { name: 'Approve' })).toBeDisabled()
+    await expect(theirs.getByText(otherTourMessage('Riley'))).toBeVisible()
+
+    await mine.getByRole('button', { name: 'Approve' }).click()
+    await mine
+      .getByRole('dialog', { name: 'Approve this business?' })
+      .getByRole('button', { name: 'Approve' })
+      .click()
+    await expect(statusOf(mine)).toHaveText('Approved')
+  })
+
+  test('shows what an approved business has: its record, and money it can move', async ({
+    browser,
+  }) => {
+    const page = await (await visitor(browser)).newPage()
+    await continueAs(page, 'Dana')
+    await page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'Your business' })
+      .click()
+    await expect(
+      page.getByRole('heading', { name: 'Your business is verified' })
+    ).toBeVisible()
+    await expect(page.getByText('Marta Sol')).toBeVisible()
+
+    await page.goto('/app/withdraw')
+    await page.getByRole('textbox', { name: 'Amount' }).fill('10.00')
+    await page.getByRole('combobox', { name: 'To' }).click()
+    await page.getByRole('option', { name: /^Everyday checking/ }).click()
+    await page
+      .getByRole('button', { name: 'Withdraw $10.00', exact: true })
+      .click()
+    await enterCode(page)
+    await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
   })
 
   test('has no password form: the sign-in page points to /demo, and its endpoint is not there', async ({
@@ -239,11 +402,12 @@ test.describe('the demo', () => {
     await page.getByRole('textbox', { name: 'Amount' }).fill('10.00')
     await page.getByRole('combobox', { name: 'From' }).click()
     await page.getByRole('option', { name: /^Everyday checking/ }).click()
-    await page.getByRole('button', { name: 'Deposit', exact: true }).click()
+    await page
+      .getByRole('button', { name: 'Deposit $10.00', exact: true })
+      .click()
     await expect(page.getByText(DEMO_BUDGET_COPY.session)).toBeVisible()
   })
 
-  // Last: it builds the world again for everyone
   test("keeps each visitor's tour to their browser: another visitor as Riley cannot release its hold", async ({
     browser,
   }) => {
@@ -257,10 +421,10 @@ test.describe('the demo', () => {
     await mine.getByRole('textbox', { name: 'Amount' }).fill('1.66')
     await mine.getByRole('combobox', { name: 'To' }).click()
     await mine.getByRole('option', { name: /^Everyday checking/ }).click()
-    await mine.getByRole('button', { name: 'Withdraw', exact: true }).click()
-    const sending = mine.getByRole('dialog', { name: 'Verify it is you' })
-    await sending.getByRole('button', { name: 'Use this code' }).click()
-    await sending.getByRole('button', { name: 'Verify', exact: true }).click()
+    await mine
+      .getByRole('button', { name: 'Withdraw $1.66', exact: true })
+      .click()
+    await enterCode(mine)
     await expect(mine).toHaveURL(/\/app\/transfers\/[\w-]+$/)
     const transferId = new URL(mine.url()).pathname.split('/').at(-1)
     await expect(statusOf(mine)).toHaveText('In review', BACKGROUND)
@@ -281,29 +445,241 @@ test.describe('the demo', () => {
     await expect(theirs.getByText(otherTourMessage('Riley'))).toBeVisible()
     await theirs.goto('/ops/holds')
     await theirs.getByRole('link', { name: '$640.66', exact: true }).click()
-    await expect(theirs.getByRole('button', { name: 'Release' })).toBeEnabled()
+    // Two people decide on that one
+    await expect(
+      theirs.getByRole('button', { name: 'Ask to release' })
+    ).toBeEnabled()
 
     // The browser that made it releases it
     await mine.reload()
     await mine.getByRole('button', { name: 'Release' }).click()
-    const releasing = mine.getByRole('dialog', { name: 'Verify it is you' })
-    await releasing.getByRole('button', { name: 'Use this code' }).click()
-    await releasing.getByRole('button', { name: 'Verify', exact: true }).click()
+    await sayWhy(mine)
+    await enterCode(mine)
     await expect(statusOf(mine)).toHaveText('Released', BACKGROUND)
   })
 
+  test('picks who receives at a new address from a list, and never types a name', async ({
+    browser,
+  }) => {
+    const page = await (await visitor(browser)).newPage()
+    await continueAs(page, 'Jordan')
+    await page.goto('/app/withdraw')
+    await choose(page, 'Who receives the money?', 'Another person')
+    await expect(
+      page.getByRole('combobox', { name: 'Their full name' })
+    ).toBeVisible()
+  })
+
+  test("has a Travel Rule record of the world's own, which waits for anyone", async ({
+    browser,
+  }) => {
+    const page = await (await visitor(browser)).newPage()
+    await continueAs(page, 'Riley')
+    await page.goto('/ops/travel-rule')
+    await page.getByRole('link', { name: '85.00 ACUSD' }).click()
+    await expect(page.getByText('Mara Lind').first()).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Approve' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Ask again' })).toBeDisabled()
+  })
+
+  const approveRequest = async (page: Page) => {
+    await page.getByRole('button', { name: 'Approve' }).click()
+    await page
+      .getByRole('dialog', { name: 'Approve this request?' })
+      .getByRole('button', { name: 'Approve' })
+      .click()
+    await enterCode(page)
+    await expect(statusOf(page)).toHaveText('Approved', BACKGROUND)
+  }
+
+  test('has a request that waits: Morgan asked, and Riley approves it', async ({
+    browser,
+  }) => {
+    const page = await (await visitor(browser)).newPage()
+    await continueAs(page, 'Riley')
+    await page.goto('/ops/approvals')
+    await page
+      .getByRole('link', { name: 'Mark failed: a parked withdrawal' })
+      .click()
+    await expect(page.getByText('Morgan Diaz').first()).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(
+      '120.17 ACUSD'
+    )
+    await approveRequest(page)
+    await page.getByRole('link', { name: 'Open the transfer' }).click()
+    await expect(statusOf(page)).toHaveText('Failed')
+  })
+
+  test('takes two people from 100.00 on, and the visitor plays both', async ({
+    browser,
+  }) => {
+    const page = await (await visitor(browser)).newPage()
+    // Jordan sends, Riley asks, Morgan approves
+    await continueAs(page, 'Jordan')
+    await page.goto('/app/withdraw')
+    await page.getByRole('radio', { name: /^To an address/ }).check()
+    await page.getByRole('textbox', { name: 'Amount' }).fill('100.00')
+    await page.getByRole('combobox', { name: 'To', exact: true }).click()
+    await page.getByRole('option', { name: /^Watched wallet/ }).click()
+    await page
+      .getByRole('button', { name: 'Send 100.00 ACUSD', exact: true })
+      .click()
+    await enterCode(page)
+    await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
+    await expect(statusOf(page)).toHaveText('In review', BACKGROUND)
+
+    await switchTo(page, 'Riley')
+    await page.goto('/ops/holds')
+    await page.getByRole('link', { name: '100.00 ACUSD' }).click()
+    await page.getByRole('button', { name: 'Ask to release' }).click()
+    await sayWhy(page)
+    await enterCode(page)
+    await expect(
+      page.getByText(/^Asked\. Nothing has changed/).first()
+    ).toBeVisible()
+    await expect(statusOf(page)).toHaveText('Open')
+
+    await switchTo(page, 'Morgan')
+    await page.goto('/ops/approvals')
+    await page.getByRole('link', { name: 'Release a hold' }).click()
+    await approveRequest(page)
+    await page.getByRole('link', { name: 'Open the hold' }).click()
+    await expect(statusOf(page)).toHaveText('Released')
+  })
+
+  test("shows the world's webhook endpoint, a retry, and what the sink received with its signature checked", async ({
+    browser,
+  }) => {
+    const page = await (await visitor(browser)).newPage()
+    await continueAs(page, 'Morgan')
+    await page.goto('/ops/integrations')
+
+    // In the demo the URL of a new endpoint is the sink's, and fixed
+    await expect(page.getByRole('textbox', { name: 'URL' })).toHaveValue(
+      DEMO_WEBHOOK_URL
+    )
+    await expect(page.getByRole('textbox', { name: 'URL' })).not.toBeEditable()
+
+    await page
+      .getByRole('table', { name: 'Webhook endpoints, newest first' })
+      .getByRole('link', { name: DEMO_WEBHOOK_URL })
+      .click()
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'webhook-sink.example.org' })
+    ).toBeVisible()
+
+    // Every delivery of the world got through, a returned deposit's on
+    // its second try, after the sink's 503
+    const deliveries = page.getByRole('table', {
+      name: 'Deliveries, newest first',
+    })
+    const delivered = deliveries
+      .getByRole('row')
+      .filter({ hasText: 'Delivered' })
+    await expect(delivered.first()).toBeVisible()
+    expect(await delivered.count()).toBeGreaterThanOrEqual(3)
+    await deliveries
+      .getByRole('row')
+      .filter({ hasText: '2 of 8' })
+      .first()
+      .getByRole('link', { name: 'A transfer was returned' })
+      .click()
+
+    await expect(
+      page.getByText('The endpoint answered with an error (503)')
+    ).toBeVisible()
+    await expect(page.getByText('Delivered (200)')).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: "What the demo's sink received" })
+    ).toBeVisible()
+    await expect(
+      page.getByText('Signature checked', { exact: true })
+    ).toHaveCount(2)
+    await expect(
+      page.getByText(/^The sink answered 503, as it does/)
+    ).toBeVisible()
+    await expect(page.getByText('The sink answered 200.')).toBeVisible()
+    await expect(
+      page.getByText('"type":"transfer.returned"').first()
+    ).toBeVisible()
+  })
+
+  test('opens the day that agrees with the bank, then accepts a bank fee with a code', async ({
+    browser,
+  }) => {
+    const page = await (await visitor(browser)).newPage()
+    await continueAs(page, 'Morgan')
+    /** The page as it stands has nothing axe finds (see the test above). */
+    const expectNoViolations = async () => {
+      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
+      const { violations } = await new AxeBuilder({ page })
+        .withTags(AXE_RULES)
+        .analyze()
+      expect(violations.map(({ id, help }) => `${id}: ${help}`)).toEqual([])
+    }
+
+    await page.goto('/ops/reconciliation')
+    const days = page.getByRole('table', { name: /^Days of the bank account/ })
+    // The newest first. The day before the breaks agrees, as every day of
+    // the three months before it
+    const agrees = days.getByRole('row').filter({ hasText: 'Agrees' }).first()
+    await expect(agrees).toBeVisible()
+    await expectNoViolations()
+    await agrees.getByRole('link').click()
+    await expect(
+      page.getByText('The bank and the ledger agree, to the cent.')
+    ).toBeVisible()
+    await expect(
+      page.getByRole('table', { name: /^Lines of the statement/ })
+    ).toContainText('+$600.00')
+    await expectNoViolations()
+
+    // Elena Ruiz's deposit of $310.18, of which the bank kept $1.00
+    await page.getByRole('link', { name: 'All days' }).click()
+    await page.getByRole('tab', { name: 'Breaks' }).click()
+    await page.getByRole('link', { name: 'Amounts differ' }).click()
+    await expect(
+      page.getByRole('heading', { level: 1, name: /^Amounts differ/ })
+    ).toBeVisible()
+    await expect(page.getByText('+$309.18')).toBeVisible()
+    await expect(page.getByText('+$310.18')).toBeVisible()
+    await expectNoViolations()
+
+    await page.getByRole('button', { name: 'Accept as a bank fee' }).click()
+    await page
+      .getByRole('dialog', { name: 'Accept it as a bank fee?' })
+      .getByRole('button', { name: 'Accept as a bank fee' })
+      .click()
+    const verify = page.getByRole('dialog', { name: 'Verify it is you' })
+    await expect(
+      verify.getByText('to end a reconciliation break')
+    ).toBeVisible()
+    await verify.getByRole('button', { name: 'Use this code' }).click()
+    await verify.getByRole('button', { name: 'Verify', exact: true }).click()
+    await expect(statusOf(page)).toHaveText('Resolved')
+    await expect(
+      page
+        .getByRole('region', { name: 'What to do' })
+        .getByText('Accepted as a bank fee. Nothing was booked.')
+    ).toBeVisible()
+  })
+
+  // Last: it builds the world again for everyone
   test('signs a visitor out on a reset, and /demo says the demo started fresh', async ({
     browser,
     request,
   }) => {
     const context = await visitor(browser)
     const signedIn = await context.newPage()
-    await continueAs(signedIn, 'Jordan')
-    // No page of the app stays open through the reset. An open page
-    // asks the server again by itself, as the demo authenticator panel
-    // does every 30 seconds. After the reset that request finds no
-    // session, and the auth provider clears the cookie, so the visit
-    // below would meet the proxy and not the layout.
+    await signedIn.goto('/demo')
+    await signedIn.getByRole('button', { name: 'Start the tour' }).click()
+    await expect(
+      signedIn.getByRole('complementary', { name: 'Tour of the demo' })
+    ).toBeVisible()
+    // No page of the app stays open through the reset. An open page asks
+    // the server again by itself when it is looked at. After the reset
+    // that request finds no session, and the auth provider clears the
+    // cookie, so the visit below would meet the proxy and not the layout.
     await signedIn.close()
 
     const reset = await request.post('/api/cron/demo-reset?force=true', {
@@ -325,6 +701,11 @@ test.describe('the demo', () => {
     await page.goto('/app/transfers')
     await expect(page).toHaveURL(/\/demo\?next=%2Fapp$/)
     await expect(page.getByText(SIGNED_OUT_LINE)).toBeVisible()
+    // The tour went with the payment it would have followed
+    const tour = page.getByRole('region', { name: TOUR_TITLE })
+    await expect(
+      tour.getByRole('button', { name: 'Start the tour' })
+    ).toBeVisible()
 
     // Picking Jordan again carries on there
     await page

@@ -10,7 +10,10 @@ import {
   LOCAL_AUTH_SECRET,
   LOCAL_DATABASE_URL,
   parseServerEnv,
+  NO_MAIL_WARNING,
+  NOBODY_TOLD_WARNING,
   STEP_UP_OFF_WARNING,
+  tigerBeetleSettings,
   validateEnv,
   validateEnvOrExit,
   type ServerEnv,
@@ -38,24 +41,52 @@ const defaults = {
   NODE_ENV: 'development',
   ANALYTICS_ENABLED: false,
   DATABASE_POOL_MAX: 5,
+  LEDGER_STORE: 'postgres',
   AUTH_PROVIDER: 'better-auth',
   AUTH_SIGN_UP_ENABLED: false,
   STEP_UP_ENFORCEMENT: 'on',
   KYC_PROVIDER: 'mock',
+  KYB_PROVIDER: 'mock',
   SCREENING_PROVIDER: 'mock',
   RAILS_PROVIDER: 'mock',
   CUSTODY_PROVIDER: 'mock',
   ISSUER_PROVIDER: 'mock',
   BROKER_PROVIDER: 'mock',
   MARKET_DATA_PROVIDER: 'mock',
+  STATEMENTS_PROVIDER: 'mock',
+  TRAVEL_RULE_PROVIDER: 'mock',
+  ALERTS_PROVIDER: 'mock',
+  EMAIL_PROVIDER: 'mock',
+  SCHEDULE_LATE_AFTER_MINUTES: 45,
   MOCK_SETTLE_SECONDS: 20,
   DESTINATION_COOL_OFF_HOURS: 24,
+  DEPOSIT_HOLD_DAYS: 5,
+  RECOVERY_HOLD_HOURS: 24,
+  BENEFICIAL_OWNER_THRESHOLD_BPS: 2500,
+  KYB_RETENTION_DAYS: 1827,
+  TRAVEL_RULE_EXCHANGE_FROM: 0,
+  TRAVEL_RULE_CONTROL_FROM: 1000,
+  TRAVEL_RULE_ANSWER_HOURS: 24,
+  TRAVEL_RULE_RETENTION_DAYS: 1827,
   DEMO_MODE: 'off',
 }
 
 describe('parseServerEnv', () => {
   it('applies defaults', () => {
     expect(parseServerEnv({})).toEqual(defaults)
+  })
+
+  it('takes an ownership threshold up to 25% and no higher', () => {
+    const threshold = (value: string) =>
+      parseServerEnv({ BENEFICIAL_OWNER_THRESHOLD_BPS: value })
+        .BENEFICIAL_OWNER_THRESHOLD_BPS
+    expect(threshold('1000')).toBe(1000)
+    expect(threshold('2500')).toBe(2500)
+    for (const value of ['2501', '0', '25%']) {
+      expect(() => threshold(value)).toThrow(
+        /BENEFICIAL_OWNER_THRESHOLD_BPS: must be a whole number from 1 to 2500/
+      )
+    }
   })
 
   it('reads the auth provider and refuses one it does not know', () => {
@@ -234,6 +265,20 @@ describe('parseServerEnv', () => {
       0,
       720,
       'must be a whole number of hours from 0 to 720',
+    ],
+    [
+      'DEPOSIT_HOLD_DAYS',
+      5,
+      0,
+      90,
+      'must be a whole number of days from 0 to 90',
+    ],
+    [
+      'RECOVERY_HOLD_HOURS',
+      24,
+      1,
+      720,
+      'must be a whole number of hours from 1 to 720',
     ],
   ] as const
 
@@ -423,6 +468,82 @@ describe('validateEnv', () => {
   })
 })
 
+describe('the ledger store', () => {
+  const tigerBeetle = {
+    LEDGER_STORE: 'tigerbeetle',
+    TIGERBEETLE_ADDRESSES: '10.0.0.7:3001,10.0.0.8:3001,[fd00::9]:3001',
+    TIGERBEETLE_CLUSTER_ID: '340282366920938463463374607431768211455',
+  }
+
+  it('is Postgres unless TigerBeetle is named, and nothing else', () => {
+    expect(parseServerEnv({}).LEDGER_STORE).toBe('postgres')
+    expect(parseServerEnv(tigerBeetle).LEDGER_STORE).toBe('tigerbeetle')
+    expect(() => parseServerEnv({ LEDGER_STORE: 'mysql' })).toThrow(
+      /LEDGER_STORE/
+    )
+  })
+
+  it('gives the addresses as they are and the cluster id as a number', () => {
+    expect(tigerBeetleSettings(parseServerEnv(tigerBeetle))).toEqual({
+      addresses: tigerBeetle.TIGERBEETLE_ADDRESSES,
+      clusterId: 2n ** 128n - 1n,
+    })
+  })
+
+  it('takes only addresses the client takes, and never prints them', () => {
+    for (const addresses of [
+      'tigerbeetle.internal:3001',
+      'localhost:3001',
+      '10.0.0.7',
+      '4001',
+      '10.0.0.7:0',
+      '10.0.0.7:65536',
+      '10.0.0.777:3001',
+      'fd00::9:3001',
+      '10.0.0.7:3001,',
+      '10.0.0.7:3001, 10.0.0.8:3001',
+      Array.from({ length: 7 }, () => '10.0.0.7:3001').join(','),
+    ]) {
+      const attempt = () => parseServerEnv({ TIGERBEETLE_ADDRESSES: addresses })
+      expect(thrownMessage(attempt), addresses).toMatch(
+        /TIGERBEETLE_ADDRESSES: must be 1 to 6 IP addresses with ports/
+      )
+      expect(thrownMessage(attempt)).not.toContain(addresses)
+    }
+  })
+
+  it('takes a cluster id of up to 128 bits', () => {
+    for (const id of ['-1', '0x10', '1.5', 'one', `${2n ** 128n}`]) {
+      expect(() => parseServerEnv({ TIGERBEETLE_CLUSTER_ID: id })).toThrow(
+        /TIGERBEETLE_CLUSTER_ID: must be a whole number of up to 128 bits/
+      )
+    }
+    const zero = { ...tigerBeetle, TIGERBEETLE_CLUSTER_ID: '0' }
+    expect(tigerBeetleSettings(parseServerEnv(zero)).clusterId).toBe(0n)
+  })
+
+  it('does not start on TigerBeetle without both of its settings, and names what is missing', () => {
+    expect(() => validateEnv({ LEDGER_STORE: 'tigerbeetle' })).toThrow(
+      'The TigerBeetle ledger store needs TIGERBEETLE_ADDRESSES and TIGERBEETLE_CLUSTER_ID.'
+    )
+    expect(() =>
+      validateEnv({ ...tigerBeetle, TIGERBEETLE_CLUSTER_ID: '' })
+    ).toThrow('The TigerBeetle ledger store needs TIGERBEETLE_CLUSTER_ID.')
+  })
+
+  it('starts on TigerBeetle with both of its settings, in any environment', () => {
+    for (const NODE_ENV of ['development', 'test', 'production']) {
+      expect(validateEnv({ ...tigerBeetle, NODE_ENV }).LEDGER_STORE).toBe(
+        'tigerbeetle'
+      )
+    }
+    // Its settings alone change nothing
+    expect(
+      validateEnv({ ...tigerBeetle, LEDGER_STORE: 'postgres' }).LEDGER_STORE
+    ).toBe('postgres')
+  })
+})
+
 describe('validateEnv in demo mode', () => {
   const cronSecret = 'test-only-cron-secret-0001'
   const demoDatabase = 'postgres://app:s3cret@db.internal:5432/demo'
@@ -454,12 +575,15 @@ describe('validateEnv in demo mode', () => {
       validateEnv({
         ...demo,
         KYC_PROVIDER: 'mock',
+        KYB_PROVIDER: 'mock',
         SCREENING_PROVIDER: 'mock',
         RAILS_PROVIDER: 'mock',
         CUSTODY_PROVIDER: 'mock',
         ISSUER_PROVIDER: 'mock',
         BROKER_PROVIDER: 'mock',
         MARKET_DATA_PROVIDER: 'mock',
+        TRAVEL_RULE_PROVIDER: 'mock',
+        ALERTS_PROVIDER: 'mock',
       })
     ).not.toThrow()
   })
@@ -493,6 +617,19 @@ describe('validateEnv in demo mode', () => {
         /^Refusing to start in demo mode: DATABASE_URL is not set\. Set it to the database of the demo\.$/
       )
     }
+  })
+
+  it('refuses a ledger in TigerBeetle, and says why', () => {
+    expect(() =>
+      validateEnv({
+        ...demo,
+        LEDGER_STORE: 'tigerbeetle',
+        TIGERBEETLE_ADDRESSES: '10.0.0.7:3001',
+        TIGERBEETLE_CLUSTER_ID: '7',
+      })
+    ).toThrow(
+      /^Refusing to start in demo mode: LEDGER_STORE is not postgres\. Set it to postgres: TigerBeetle has no sign-in of its own, so it needs a private network/
+    )
   })
 
   it('refuses to start without a cron secret, and says to set one', () => {
@@ -595,12 +732,15 @@ describe('demoModeProblems', () => {
   it('checks every provider setting', () => {
     for (const name of [
       'KYC_PROVIDER',
+      'KYB_PROVIDER',
       'SCREENING_PROVIDER',
       'RAILS_PROVIDER',
       'CUSTODY_PROVIDER',
       'ISSUER_PROVIDER',
       'BROKER_PROVIDER',
       'MARKET_DATA_PROVIDER',
+      'TRAVEL_RULE_PROVIDER',
+      'ALERTS_PROVIDER',
     ]) {
       expect(demoModeProblems(withAdapter({ [name]: 'real' }))).toEqual([
         `${name} is not the mock. Set it to mock.`,
@@ -653,6 +793,57 @@ describe('databaseUrl', () => {
   })
 })
 
+describe('who is told when money stops moving', () => {
+  const CHAT = 'https://chat.example.org/hooks/secret-of-the-channel'
+  const chat = { ALERTS_PROVIDER: 'webhook', ALERT_WEBHOOK_URL: CHAT }
+
+  it('takes a chat by its address, and a watcher outside', () => {
+    const watcher = { HEARTBEAT_URL: 'https://watch.example.org/ping/1' }
+    expect(validateEnv({ ...chat, ...watcher })).toMatchObject({
+      ...chat,
+      ...watcher,
+    })
+    expect(validateEnv(watcher)).toMatchObject({ ALERTS_PROVIDER: 'mock' })
+  })
+
+  it('refuses half a setup, where somebody counts on a message that never comes', () => {
+    expect(() => validateEnv({ ALERTS_PROVIDER: 'webhook' })).toThrow(
+      /ALERT_WEBHOOK_URL is not set/
+    )
+    const attempt = () => validateEnv({ ALERT_WEBHOOK_URL: CHAT })
+    expect(attempt).toThrow(/no message would leave the app/)
+    expect(thrownMessage(attempt)).not.toContain(CHAT)
+  })
+
+  it.each(['ALERT_WEBHOOK_URL', 'HEARTBEAT_URL'])(
+    'refuses a %s it could not call, and does not repeat it',
+    (name) => {
+      for (const address of [
+        CHAT.replace('https', 'http'),
+        CHAT.replace('//', '//user:secret@'),
+        `${CHAT}#here`,
+        'secret-of-the-channel',
+      ]) {
+        const attempt = () => parseServerEnv({ [name]: address })
+        expect(attempt, address).toThrow(
+          new RegExp(`${name}: must be an https:// address`)
+        )
+        expect(thrownMessage(attempt)).not.toContain('secret')
+      }
+    }
+  )
+
+  it('waits for the schedule between five minutes and a week', () => {
+    const late = (value: string) => () =>
+      parseServerEnv({ SCHEDULE_LATE_AFTER_MINUTES: value })
+        .SCHEDULE_LATE_AFTER_MINUTES
+    expect(late('5')()).toBe(5)
+    expect(late('10080')()).toBe(10_080)
+    expect(late('4')).toThrow(/SCHEDULE_LATE_AFTER_MINUTES/)
+    expect(late('10081')).toThrow(/SCHEDULE_LATE_AFTER_MINUTES/)
+  })
+})
+
 describe('validateEnvOrExit', () => {
   it('starts quietly with step-up on', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -666,6 +857,36 @@ describe('validateEnvOrExit', () => {
     validateEnvOrExit({ STEP_UP_ENFORCEMENT: 'off' })
     expect(warn).toHaveBeenCalledExactlyOnceWith(STEP_UP_OFF_WARNING)
     warn.mockRestore()
+  })
+
+  it('says out loud when nobody would be told that money has stopped', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const live = {
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgres://app:s3cret-enough@db.example.org/app',
+      AUTH_SECRET: configured,
+      NEXT_PUBLIC_SITE_URL: 'https://app.example.org',
+    }
+    validateEnvOrExit(live)
+    // No mail leaves such an app either
+    expect(warn.mock.calls).toEqual([[NOBODY_TOLD_WARNING], [NO_MAIL_WARNING]])
+
+    warn.mockClear()
+    const chat = {
+      ALERTS_PROVIDER: 'webhook',
+      ALERT_WEBHOOK_URL: 'https://chat.example.org/hooks/1',
+    }
+    validateEnvOrExit({ ...live, ...chat })
+    expect(warn.mock.calls).toEqual([[NO_MAIL_WARNING]])
+    warn.mockClear()
+    // Nor where there is no money: a build without a database, the demo
+    validateEnvOrExit({ ...live, DATABASE_URL: '' })
+    validateEnvOrExit({
+      ...live,
+      DEMO_MODE: 'on',
+      CRON_SECRET: 'a-secret-of-the-schedule',
+    })
+    expect(warn).not.toHaveBeenCalled()
   })
 
   it('prints the reason and stops on a bad setting', () => {

@@ -1,5 +1,6 @@
 import { Typography } from '@acme/ui'
-import { OpsHome } from '~components/ops/home/OpsHome'
+import { DemoQueueNote } from '~components/demo/DemoQueueNote'
+import { OpsHome, TodaySoFar } from '~components/ops/home/OpsHome'
 import { getMeta } from '~lib/metadata'
 
 export const metadata = getMeta({
@@ -10,22 +11,20 @@ export const metadata = getMeta({
 
 /**
  * The home of the console. The layout has checked that the person may
- * open it, and each count is there only for the roles that read its
- * area: the API leaves the others out.
+ * open it, and each count and each figure is there only for the roles that
+ * read its area: the API leaves the others out.
  */
 export default function OpsHomePage() {
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <Typography variant="h2" as="h1">
-          What waits for a person
+          Overview
         </Typography>
-        <Typography tone="muted">
-          The queues and the stuck work of each area your role can read, and
-          whether background work runs.
-        </Typography>
+        <TodaySoFar />
       </div>
       <OpsHome />
+      <DemoQueueNote queue="home" />
     </div>
   )
 }

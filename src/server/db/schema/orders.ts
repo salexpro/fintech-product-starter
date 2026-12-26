@@ -88,10 +88,16 @@ export const orders = pgTable(
     /** When the customer asked to cancel. The broker may still fill first. */
     cancelRequestedAt: timestamptz('cancel_requested_at'),
     /**
+     * The freezes of the customer when this was asked for.
+     * With more by now, the account was frozen while it was on its way, and
+     * it does not go out by itself (src/server/customers/standing.ts).
+     */
+    customerFreezes: integer('customer_freezes').notNull().default(0),
+    /**
      * The Idempotency-Key of the request that placed it. The unique
-     * index below is the third of the four layers (ADR 0005): a second
-     * insert under the same key fails here even if the record of the
-     * request is gone.
+     * index below, and the id made from the key (requestRecordId), are
+     * the third of the four layers (ADR 0005): a second insert under the
+     * same key fails even if the record of the request is gone.
      */
     idempotencyKey: text('idempotency_key'),
     version: rowVersion(),
@@ -160,9 +166,10 @@ export const orders = pgTable(
 )
 
 /**
- * One row per execution the broker reports. Its id is the reference of
- * the ledger journal that moves the dollars and the shares, so a fill
- * is posted once.
+ * One row per execution the broker reports. Its id is made from the
+ * order and the broker's id for it (fillRecordId). It is the reference
+ * of the ledger journal that moves the dollars and the shares, so a
+ * fill is posted once.
  */
 export const orderFills = pgTable(
   'order_fills',
@@ -182,9 +189,17 @@ export const orderFills = pgTable(
      * worth less than a cent.
      */
     amount: minorUnits('amount').notNull(),
+    /** When it filled, on the broker's clock. */
     executedAt: timestamptz('executed_at').notNull(),
+    /**
+     * When the broker pays for it, or is paid. What a sale brought in does
+     * not leave before (src/server/limits/room.ts). Null for a fill that the
+     * version before this one wrote: the usual day counts for it.
+     */
+    settlesAt: timestamptz('settles_at'),
     /** The broker's id for the fill. */
     providerFillId: text('provider_fill_id').notNull(),
+    /** When the app learned of it, on the app's clock. */
     createdAt: timestamptz('created_at').notNull().defaultNow(),
   },
   (table) => [
@@ -192,6 +207,8 @@ export const orderFills = pgTable(
       'order_fills_values_check',
       sql`${table.quantity} > 0 and ${table.price} > 0 and ${table.amount} >= 0`
     ),
+    // How many came in lately (src/server/alerts)
+    index('order_fills_created_idx').on(table.createdAt),
     // The broker reports a fill again on every poll. It is kept once.
     unique('order_fills_order_provider_fill_key').on(
       table.orderId,

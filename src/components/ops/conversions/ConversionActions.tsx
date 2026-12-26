@@ -11,7 +11,6 @@ import { api } from '~lib/api/client'
 
 import {
   CONVERSION_STATE_LABELS,
-  conversionListsKey,
   opsConversionQueryOptions,
   type OpsConversion,
 } from './conversions-query'
@@ -24,7 +23,7 @@ const NOTES = CONVERSION_POLL_NOTES.map((value) => ({
 }))
 
 /**
- * Poll again, for one conversion. It is disabled with the gate's
+ * Ask the issuer again, for one conversion. It is disabled with the gate's
  * reason when the server would refuse it, such as for a conversion the
  * sweeper still asks about, with the time it has left. It asks why,
  * from a fixed list, and no code: it moves no money.
@@ -45,7 +44,7 @@ export function ConversionActions({
     // Loaded again before this is asked, so this is the fresh copy
     const fresh = queryClient.getQueryData<OpsConversion>(detail.queryKey)
     return fresh && fresh.state !== 'submitted'
-      ? `This conversion moved on while you were looking at it, and is ${CONVERSION_STATE_LABELS[fresh.state].toLowerCase()} now. The latest version is shown now. There is nothing left to poll.`
+      ? `This conversion moved on while you were looking at it, and is ${CONVERSION_STATE_LABELS[fresh.state].toLowerCase()} now. The latest version is shown now. There is nothing left to ask.`
       : undefined
   }
 
@@ -56,23 +55,25 @@ export function ConversionActions({
       staleMessage={staleMessage}
       focusOnClose={headingId}
       permission="ops:orders:resolve"
-      readOnlyMessage="Your role can look at conversions but cannot have them polled again."
+      readOnlyMessage="Your role can look at conversions but cannot have the issuer asked again."
       actions={[
         opsAction({
           id: 'pollAgain',
-          label: 'Poll again',
+          label: 'Ask the issuer again',
+          description:
+            'The issuer is asked again on the next run of background work, and then for up to a day. Do this once the cause is fixed.',
           gate: conversion.actions.pollAgain,
           operationId: 'pollConversionAgain',
           confirm: {
-            title: 'Poll this conversion again?',
+            title: 'Ask the issuer about this conversion again?',
             description:
-              'The issuer is asked again on the next run of background work, and then for up to a day. Do this once the cause is fixed.',
-            confirmLabel: 'Poll again',
+              'It is asked on the next run of background work, and then for up to a day. No money moves by asking.',
+            confirmLabel: 'Ask again',
             note: {
               label: 'Why',
               placeholder: 'Choose a reason',
               options: NOTES,
-              missing: 'Choose why it is polled again.',
+              missing: 'Choose why it is asked again.',
             },
           },
           send: async (body, header) => {
@@ -84,14 +85,11 @@ export function ConversionActions({
             if (!data) throw new Error('No answer')
             return data
           },
-          onDone: async (next) => {
+          onDone: (next) => {
             queryClient.setQueryData(detail.queryKey, next)
-            await queryClient.invalidateQueries({
-              queryKey: conversionListsKey,
-            })
           },
           success:
-            'Polling takes it up again. The issuer is asked on the next run.',
+            'The issuer is asked about it again on the next run of background work.',
         }),
       ]}
     />

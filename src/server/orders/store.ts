@@ -1,13 +1,15 @@
 import 'server-only'
 
-import { and, asc, desc, eq, inArray, lt, or } from 'drizzle-orm'
+import { and, asc, eq, inArray, lt, or } from 'drizzle-orm'
 
+import type { InstrumentSymbol } from '~domain/money/assets'
 import {
   orderGroupOf,
   orderStatesIn,
   type OrderGroup,
 } from '~domain/orders/order'
 import type { Executor, Tx } from '~server/db/client'
+import { newestFirst } from '~server/db/newest-first'
 import { orderFills, orders } from '~server/db/schema'
 import { decodeCursor, encodeCursor } from '~server/http/cursor'
 
@@ -115,6 +117,8 @@ export interface ListOrdersInput {
   customerId: string
   /** Only the orders of one group. All of them when absent. */
   group?: OrderGroup
+  /** Only the orders of one instrument. */
+  symbol?: InstrumentSymbol
   /** Where the previous page ended. */
   after?: OrderCursor | null
   limit: number
@@ -143,6 +147,7 @@ export async function listCustomerOrders(
         input.group
           ? inArray(orders.state, orderStatesIn(input.group))
           : undefined,
+        input.symbol ? eq(orders.symbol, input.symbol) : undefined,
         after
           ? or(
               lt(orders.createdAt, after.createdAt),
@@ -154,7 +159,7 @@ export async function listCustomerOrders(
           : undefined
       )
     )
-    .orderBy(desc(orders.createdAt), desc(orders.id))
+    .orderBy(...newestFirst(orders.createdAt, orders.id))
     // One more than asked, to learn whether there is a next page
     .limit(input.limit + 1)
 

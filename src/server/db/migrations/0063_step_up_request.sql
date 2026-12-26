@@ -1,0 +1,2 @@
+ALTER TABLE "step_up_grants" ADD COLUMN "request_digest" text;--> statement-breakpoint
+ALTER TABLE "step_up_grants" ADD CONSTRAINT "step_up_grants_request_digest_check" CHECK ("step_up_grants"."request_digest" ~ '^[0-9a-f]{64}$');

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   allocateUnits,
+  atMost,
   divide,
   formatDecimal,
   MAX_SCALE,
@@ -104,6 +105,15 @@ describe('parseDecimal', () => {
     expect(codeOf(() => parseDecimal('1', -1))).toBe('INVALID_SCALE')
     expect(codeOf(() => parseDecimal('1', 1.5))).toBe('INVALID_SCALE')
     expect(codeOf(() => parseDecimal('1', MAX_SCALE + 1))).toBe('INVALID_SCALE')
+  })
+})
+
+describe('atMost', () => {
+  it('is the least of the value and the bounds, in the decimals of the asset', () => {
+    expect(atMost('7719.79', 2, [2_000_00n])).toBe('2000.00')
+    expect(atMost('100.00', 2, [2_000_00n, 942_74n])).toBe('100.00')
+    expect(atMost('7719.79', 2, [2_000_00n, 942_74n])).toBe('942.74')
+    expect(atMost('9.5', 6, [])).toBe('9.500000')
   })
 })
 

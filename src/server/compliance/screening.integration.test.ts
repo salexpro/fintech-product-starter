@@ -9,7 +9,11 @@ import {
   vi,
 } from 'vitest'
 
-import { HOLD_AGGREGATE } from '~domain/compliance/holds'
+import {
+  HOLD_AGGREGATE,
+  type HoldAction,
+  type HoldNote,
+} from '~domain/compliance/holds'
 import { SCREENING_REVIEW_LIMITS } from '~domain/compliance/rules'
 import {
   screeningEvent,
@@ -167,7 +171,7 @@ const decide = (
     return decideHold(tx, {
       hold: hold!,
       action,
-      note: action === 'reject' ? 'SUSPECTED_FRAUD' : null,
+      note: action === 'reject' ? 'SUSPECTED_FRAUD' : 'KNOWN_COUNTERPARTY',
       actorId,
       at: new Date('2026-03-02T09:30:00.000Z'),
       requestId: 'req_decision_1',
@@ -817,7 +821,7 @@ describe('decideHold', () => {
       state: 'released',
       decidedBy: 'user_riley',
       decidedAt: new Date('2026-03-02T09:30:00.000Z'),
-      note: null,
+      note: 'KNOWN_COUNTERPARTY',
       version: 2,
     })
     expect(await findHold(t.db, holdId)).toEqual(decided)
@@ -828,7 +832,7 @@ describe('decideHold', () => {
       ['open', 'released'],
     ])
     expect(moves[1]).toMatchObject({
-      reason: null,
+      reason: 'KNOWN_COUNTERPARTY',
       actorType: 'operator',
       actorId: 'user_riley',
       requestId: 'req_decision_1',
@@ -849,7 +853,7 @@ describe('decideHold', () => {
       after: {
         state: 'released',
         version: 2,
-        note: null,
+        note: 'KNOWN_COUNTERPARTY',
         subject: { type: 'transfer', id: request.subject.id },
         amount: '250.66',
       },
@@ -991,12 +995,9 @@ describe('decideHold', () => {
     })
   })
 
-  it('wants a note for a rejection and none for a release', async () => {
+  it('wants a note from the list of the decision', async () => {
     const hold = await openTestHold(t, { customerId })
-    const attempt = (
-      action: 'release' | 'reject',
-      note: 'OUTSIDE_POLICY' | null
-    ) =>
+    const attempt = (action: HoldAction, note: HoldNote | null) =>
       withTx(t.db, async (tx) =>
         decideHold(tx, {
           hold: (await lockHold(tx, hold.id))!,
@@ -1007,11 +1008,37 @@ describe('decideHold', () => {
         })
       )
 
-    await expect(attempt('reject', null)).rejects.toThrow(RangeError)
-    await expect(attempt('release', 'OUTSIDE_POLICY')).rejects.toThrow(
-      RangeError
-    )
+    const refused: [HoldAction, HoldNote | null][] = [
+      ['reject', null],
+      ['release', null],
+      ['release', 'OUTSIDE_POLICY'],
+      ['reject', 'KNOWN_COUNTERPARTY'],
+    ]
+    for (const [action, note] of refused) {
+      await expect(attempt(action, note), `${action} ${note}`).rejects.toThrow(
+        RangeError
+      )
+    }
     expect((await findHold(t.db, hold.id))?.state).toBe('open')
+  })
+
+  it('takes none for a release asked of a second person before one was needed', async () => {
+    const hold = await openTestHold(t, { customerId })
+    const approved = {
+      approvalId: 'c5a1e0d2-0000-4000-8000-000000000001',
+      requestedBy: 'user_riley',
+    }
+    const decided = await withTx(t.db, async (tx) =>
+      decideHold(tx, {
+        hold: (await lockHold(tx, hold.id))!,
+        action: 'release',
+        note: null,
+        actorId: 'user_morgan',
+        at: new Date(),
+        approved,
+      })
+    )
+    expect(decided).toMatchObject({ state: 'released', note: null })
   })
 
   it('undoes everything when the transaction around it fails', async () => {
@@ -1023,7 +1050,7 @@ describe('decideHold', () => {
         await decideHold(tx, {
           hold: (await lockHold(tx, holdId))!,
           action: 'release',
-          note: null,
+          note: 'KNOWN_COUNTERPARTY',
           actorId: 'user_riley',
           at: new Date(),
         })
@@ -1110,14 +1137,29 @@ describe('what the table itself refuses', () => {
       'screening_holds_note_check',
     ],
     [
-      'a note on a release',
+      'a note on a hold that is still open',
+      { note: 'FALSE_MATCH' },
+      'screening_holds_note_check',
+    ],
+    [
+      'a note of a rejection on a release',
       {
         state: 'released',
         decidedBy: 'user_riley',
         decidedAt: new Date(),
         note: 'OUTSIDE_POLICY',
       },
-      'screening_holds_note_check',
+      'screening_holds_note_value_check',
+    ],
+    [
+      'a note of a release on a rejection',
+      {
+        state: 'rejected',
+        decidedBy: 'user_riley',
+        decidedAt: new Date(),
+        note: 'FALSE_MATCH',
+      },
+      'screening_holds_note_value_check',
     ],
     [
       'a note that is not on the list',

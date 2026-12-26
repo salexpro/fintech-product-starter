@@ -1,0 +1,2 @@
+CREATE INDEX IF NOT EXISTS "auth_user_name_search_idx" ON "auth_user" USING gin (to_tsvector('simple', translate("name", '!"#$%&''()*+-./:<=>?@[\]^_`{|}~', '                              ')));--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "kyb_sendings_name_search_idx" ON "kyb_sendings" USING gin (to_tsvector('simple', translate("legal_name", '!"#$%&''()*+-./:<=>?@[\]^_`{|}~', '                              ')));

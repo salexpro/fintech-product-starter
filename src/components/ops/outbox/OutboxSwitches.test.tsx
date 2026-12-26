@@ -38,7 +38,7 @@ beforeEach(() => {
 })
 
 const STOPS =
-  'Every outbox drain and every sweeper, on every instance. Events are still appended, and they run in order once it is off. The daily clean-up still runs.'
+  'All background work, on every instance. Events are still added, and run in order once it is off. The daily clean-up still runs.'
 
 const stop: OutboxSwitch = {
   key: 'outbox_paused',
@@ -118,7 +118,7 @@ describe('OutboxSwitches: the emergency stop', () => {
     )
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toHaveTextContent(
-      'This stops every outbox drain and every sweeper, on every instance.'
+      'This stops all background work, on every instance.'
     )
     expect(dialog).toHaveTextContent('Customers can still sign in')
     await userEvent.click(
@@ -149,7 +149,9 @@ describe('OutboxSwitches: the emergency stop', () => {
     const dialog = await screen.findByRole('dialog')
     await userEvent.click(within(dialog).getByRole('combobox', { name: /Why/ }))
     await userEvent.click(
-      await screen.findByRole('option', { name: 'Handlers are doing harm' })
+      await screen.findByRole('option', {
+        name: 'Background work is doing harm',
+      })
     )
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Turn on the emergency stop' })
@@ -207,10 +209,12 @@ describe('OutboxSwitches: the pause of one type', () => {
     expect(within(table).getByText('Paused')).toBeVisible()
     // Seen as Run again and Pause, heard with the type of the row
     expect(
-      within(table).getByRole('button', { name: 'Run again order.created' })
+      within(table).getByRole('button', { name: 'Run again Order placed' })
     ).toBeEnabled()
     expect(
-      within(table).getByRole('button', { name: 'Pause order.poll' })
+      within(table).getByRole('button', {
+        name: 'Pause Check with the broker due',
+      })
     ).toBeEnabled()
   })
 })

@@ -73,14 +73,6 @@ export const emergencyStopQueryOptions = () =>
     ...readPolicy('listOutboxSwitches'),
   })
 
-/** The start of the keys of every outbox read, to refresh them at once. */
-export const outboxReadKeys = [
-  ['get', SUMMARY],
-  ['get', EVENTS],
-  ['get', SWITCHES],
-  emergencyStopQueryKey,
-] as const
-
 /** How each status of an event is shown, with a pill of the kit. */
 export const OUTBOX_STATUS_PILLS = {
   pending: { status: 'pending', label: 'Pending' },
@@ -96,7 +88,10 @@ export const AGGREGATE_LABELS: Record<string, string> = {
   conversion: 'Conversion',
   screening_hold: 'Hold',
   kyc_application: 'Identity review',
+  kyb_application: 'Business review',
   customer: 'Customer',
+  announcement: 'Announcement',
+  webhook_delivery: 'Webhook delivery',
 }
 
 /** A record's kind in words, or the kind as it is. */
@@ -111,7 +106,3 @@ export function waitedFor(seconds: number): string {
   if (seconds < 48 * 3600) return plural(Math.round(seconds / 3600), 'hour')
   return plural(Math.round(seconds / 86_400), 'day')
 }
-
-/** The first part of an id, enough to tell rows apart in a list. */
-export const shortId = (id: string) =>
-  id.length > 13 ? `${id.slice(0, 8)}...` : id

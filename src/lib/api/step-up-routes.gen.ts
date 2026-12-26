@@ -15,18 +15,40 @@ type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
  */
 export const stepUpRoutes = {
   '/api/v1/me/sessions/revoke-others': { post: 'security:change' },
+  '/api/v1/me/passkeys/options': { post: 'passkey:add' },
+  '/api/v1/me/passkeys/{passkeyId}/remove': { post: 'security:change' },
+  '/api/v1/me/backup-codes': { post: 'backup_codes:renew' },
   '/api/v1/withdrawals': { post: 'withdrawal:create' },
   '/api/v1/destinations': { post: 'destination:add' },
   '/api/ops/v1/users/{userId}/roles': { post: 'ops:role:assign' },
+  '/api/ops/v1/customers/{customerId}/level': { post: 'ops:limits:change' },
   '/api/ops/v1/holds/{holdId}/release': { post: 'ops:hold:release' },
+  '/api/ops/v1/travel-rule/{transferId}/approve': {
+    post: 'ops:travel-rule:approve',
+  },
   '/api/ops/v1/transfers/{transferId}/resolve': {
     post: 'ops:transfer:resolve',
   },
   '/api/ops/v1/orders/{orderId}/cancel-at-broker': {
     post: 'ops:order:resolve',
   },
+  '/api/ops/v1/customers/{customerId}/freeze': { post: 'ops:customer:freeze' },
+  '/api/ops/v1/customers/{customerId}/unfreeze': {
+    post: 'ops:customer:unfreeze',
+  },
+  '/api/ops/v1/customers/{customerId}/second-factor/remove': {
+    post: 'ops:second-factor:remove',
+  },
+  '/api/ops/v1/reconciliation/breaks/{breakId}/resolve': {
+    post: 'ops:recon:resolve',
+  },
+  '/api/ops/v1/approvals/{approvalId}/approve': { post: 'ops:approval:decide' },
   '/api/ops/v1/outbox/events/{eventId}/requeue': { post: 'ops:outbox:requeue' },
   '/api/ops/v1/switches/{key}': { put: 'ops:outbox:switch' },
+  '/api/ops/v1/api-keys': { post: 'api_key:create' },
+  '/api/ops/v1/api-keys/{keyId}/rotate': { post: 'api_key:rotate' },
+  '/api/ops/v1/webhooks': { post: 'webhook:manage' },
+  '/api/ops/v1/webhooks/{endpointId}/rotate-secret': { post: 'webhook:manage' },
 } as const satisfies Partial<
   Record<keyof paths, Partial<Record<Method, StepUpScope>>>
 >

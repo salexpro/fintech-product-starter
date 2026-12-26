@@ -13,7 +13,14 @@ import { stepUpStore } from '~lib/auth/step-up-store'
  * Ends the session and forgets everything this tab knew about it, then
  * opens `to`: sign-in, or in demo mode the demo page.
  */
-export function SignOutButton({ to = SIGN_IN_PATH }: { to?: string }) {
+export function SignOutButton({
+  to = SIGN_IN_PATH,
+  variant = 'ghost',
+}: {
+  to?: string
+  /** `ghost` in a bar, `outline` where it stands alone. */
+  variant?: 'ghost' | 'outline'
+}) {
   const queryClient = useQueryClient()
   const [leaving, setLeaving] = useState(false)
 
@@ -27,7 +34,12 @@ export function SignOutButton({ to = SIGN_IN_PATH }: { to?: string }) {
   }
 
   return (
-    <Button variant="ghost" size="sm" loading={leaving} onClick={signOut}>
+    <Button
+      variant={variant}
+      size={variant === 'ghost' ? 'sm' : 'md'}
+      loading={leaving}
+      onClick={signOut}
+    >
       <LogOut aria-hidden />
       Sign out
     </Button>

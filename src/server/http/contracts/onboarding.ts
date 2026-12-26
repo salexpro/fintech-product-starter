@@ -16,6 +16,7 @@ import {
   CUSTOMER_DECLINE_REASONS,
   DECLINE_REASON_CODES,
 } from '~domain/onboarding/application'
+import { CUSTOMER_ERROR_CODES } from '~domain/customers/customer'
 import { ONBOARDING_ERROR_CODES } from '~domain/onboarding/errors'
 import { KYC_GATE_REASONS, KYC_OPS_ACTIONS } from '~domain/onboarding/ops-gate'
 import { SANDBOX_CHECK_OUTCOME_CODES } from '~domain/onboarding/sandbox'
@@ -116,6 +117,12 @@ const onboardingSchema = z
 
 const writeProblems: RouteProblem[] = [
   customerRequiredProblem,
+  {
+    status: 409,
+    code: CUSTOMER_ERROR_CODES.is_business,
+    description:
+      'The caller is a business, which is verified by its business application.',
+  },
   {
     status: 409,
     code: ONBOARDING_ERROR_CODES.already_verified,

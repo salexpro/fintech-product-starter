@@ -65,9 +65,9 @@ describe('pnpm db:seed', () => {
         ...settings,
       })
       // The sentence comes first; the database it then reaches for is
-      // not there
+      // not there. A slow network says so by a timeout, not by its name.
       expect(output.startsWith(REFERENCE_ONLY)).toBe(true)
-      expect(output).toMatch(/db\.invalid/)
+      expect(output).toMatch(/db\.invalid|connection timeout/)
       expect(output).not.toMatch(/are in place\.|sign in with/)
       expect(status).toBe(1)
     },

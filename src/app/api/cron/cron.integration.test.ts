@@ -14,6 +14,9 @@ import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
 import type { Problem } from '~lib/api/problem'
 import { EnvError } from '~lib/env'
 import {
+  authPasskeyChallenge,
+  authSession,
+  authUser,
   idempotencyRecords,
   outboxEvents,
   rateLimitBuckets,
@@ -150,6 +153,7 @@ describe('POST /api/cron/tick', () => {
     expect(await response.json()).toEqual({
       stopped: false,
       outOfTime: false,
+      alerts: { status: 'done', opened: 0, closed: 0, sent: 0 },
       outbox: {
         claimed: 2,
         done: 2,
@@ -393,6 +397,35 @@ describe('/api/cron/daily', () => {
         expiresAt: ahead(DAY),
       },
     ])
+    // A challenge lives next to a user and a session
+    const [user] = await t.db
+      .insert(authUser)
+      .values({
+        id: crypto.randomUUID(),
+        name: 'Purge',
+        email: `${crypto.randomUUID()}@example.org`,
+      })
+      .returning()
+    const [session] = await t.db
+      .insert(authSession)
+      .values({
+        id: crypto.randomUUID(),
+        token: crypto.randomUUID(),
+        userId: user.id,
+        expiresAt: ahead(DAY),
+      })
+      .returning()
+    const challenge = {
+      challenge: 'AAAA',
+      purpose: 'enrol',
+      userId: user.id,
+      sessionId: session.id,
+      createdAt: ago(300_000),
+    } as const
+    await t.db.insert(authPasskeyChallenge).values([
+      { ...challenge, expiresAt: ago(1_000) },
+      { ...challenge, expiresAt: ahead(1_000) },
+    ])
   }
 
   const left = async () => ({
@@ -405,6 +438,11 @@ describe('/api/cron/daily', () => {
         .from(rateLimitBuckets)
         .where(sql`${rateLimitBuckets.key} like 'getMe:%'`)
     ).map((row) => row.key),
+    challenges: (
+      await t.db
+        .select({ expiresAt: authPasskeyChallenge.expiresAt })
+        .from(authPasskeyChallenge)
+    ).map((row) => row.expiresAt > clock),
     records: (
       await t.db
         .select({ principalId: idempotencyRecords.principalId })
@@ -413,7 +451,9 @@ describe('/api/cron/daily', () => {
   })
 
   beforeEach(async () => {
-    await t.db.execute(sql`TRUNCATE step_up_grants, idempotency_records`)
+    await t.db.execute(
+      sql`TRUNCATE step_up_grants, idempotency_records, auth_passkey_challenge`
+    )
   })
 
   it.each([
@@ -430,7 +470,13 @@ describe('/api/cron/daily', () => {
 
       expect(response.status).toBe(200)
       expect(await response.json()).toMatchObject({
-        purged: { stepUpGrants: 1, rateLimitBuckets: 1, idempotencyRecords: 1 },
+        purged: {
+          stepUpGrants: 1,
+          rateLimitBuckets: 1,
+          idempotencyRecords: 1,
+          passkeyChallenges: 1,
+          businessApplications: 0,
+        },
         work: {
           stopped: false,
           outbox: { done: 1 },
@@ -444,6 +490,7 @@ describe('/api/cron/daily', () => {
         grants: ['user_recent'],
         buckets: ['getMe:user:current'],
         records: ['user_current'],
+        challenges: [true],
       })
       expect(await statusOf(event.eventId)).toBe('done')
     }
@@ -454,7 +501,13 @@ describe('/api/cron/daily', () => {
     await call(dailyPost, '/api/cron/daily', 'POST')
     const again = await call(dailyPost, '/api/cron/daily', 'POST')
     expect(await again.json()).toMatchObject({
-      purged: { stepUpGrants: 0, rateLimitBuckets: 0, idempotencyRecords: 0 },
+      purged: {
+        stepUpGrants: 0,
+        rateLimitBuckets: 0,
+        idempotencyRecords: 0,
+        passkeyChallenges: 0,
+        businessApplications: 0,
+      },
     })
   })
 
@@ -493,7 +546,13 @@ describe('/api/cron/daily', () => {
     const response = await call(dailyGet, '/api/cron/daily', 'GET')
 
     expect(await response.json()).toMatchObject({
-      purged: { stepUpGrants: 1, rateLimitBuckets: 1, idempotencyRecords: 1 },
+      purged: {
+        stepUpGrants: 1,
+        rateLimitBuckets: 1,
+        idempotencyRecords: 1,
+        passkeyChallenges: 1,
+        businessApplications: 0,
+      },
       work: { stopped: true, outbox: { done: 0 }, handled: 0 },
     })
     expect(await statusOf(event.eventId)).toBe('pending')

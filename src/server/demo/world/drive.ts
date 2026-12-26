@@ -1,13 +1,15 @@
 import 'server-only'
 
-import { and, desc, eq, ne } from 'drizzle-orm'
+import { and, desc, eq, getTableColumns, is, ne, type SQL } from 'drizzle-orm'
+import { PgTimestamp, type PgColumn, type PgTable } from 'drizzle-orm/pg-core'
 
 import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
 import { writeAudit } from '~server/audit/write'
 import type { Db, Tx } from '~server/db/client'
 import { outboxEvents } from '~server/db/schema'
+import { describeError } from '~server/describe-error'
 import { withRouteRuntime } from '~server/http/runtime'
-import { describeError, drain } from '~server/outbox/drain'
+import { drain } from '~server/outbox/drain'
 import { createHandlerRegistry, outboxHandlers } from '~server/outbox/handlers'
 import { mockSettleSeconds } from '~server/providers/mock'
 import { newWorkerId, runBackgroundWork } from '~server/work'
@@ -21,7 +23,8 @@ import { newWorkerId, runBackgroundWork } from '~server/work'
  * the scheduled tick would. The handlers and the sweepers read the
  * world's clock, and the mock providers keep their records in the
  * reset's transaction (withRouteRuntime), so everything the world
- * holds is written together or not at all.
+ * holds is written together or not at all. A row whose time the
+ * database would fill in gets the world's (datedTx).
  *
  * Code that opens a transaction of its own, such as the outbox drain,
  * a sweeper or the seed of the personas, is handed the reset's
@@ -29,9 +32,16 @@ import { newWorkerId, runBackgroundWork } from '~server/work'
  * savepoint of the reset's.
  */
 
+/**
+ * How many seconds people take between two things, one after the other.
+ * Nobody acts on the beat.
+ */
+const PAUSES = [14, 9, 22, 6, 17, 11, 26, 8]
+
 /** The world's clock. It only moves forward. */
 export class WorldClock {
   #at: number
+  #pauses = 0
 
   constructor(start: Date) {
     this.#at = start.getTime()
@@ -51,6 +61,12 @@ export class WorldClock {
 
   advance(ms: number): void {
     this.moveTo(new Date(this.#at + ms))
+  }
+
+  /** Moves on by the moment somebody takes before the next thing. */
+  pause(): void {
+    this.advance(PAUSES[this.#pauses % PAUSES.length] * 1000)
+    this.#pauses += 1
   }
 }
 
@@ -122,12 +138,72 @@ export function closableTx(tx: Tx, open: () => boolean): Tx {
   })
 }
 
+/** A row on its way into a table, by the names of its columns in the code. */
+export type NewRow = Record<string, unknown>
+
+/** The time a new row gets where the database would give it its own. */
+export type TimeOf = (table: PgTable, row: NewRow) => Date | SQL
+
+/**
+ * The one time a drain compares with the database's own clock. It stays
+ * the database's, or an event of a world that is built ahead of that clock
+ * would never be due.
+ */
+const OF_THE_DATABASE: PgColumn = outboxEvents.nextAttemptAt
+
+/**
+ * `row` with a time in every column that has none and that the database
+ * would fill in with now(). No other kind of default is on a time here.
+ */
+export function withTimes(table: PgTable, row: NewRow, timeOf: TimeOf): NewRow {
+  const dated = { ...row }
+  for (const [key, column] of Object.entries(getTableColumns(table))) {
+    if (!is(column, PgTimestamp) || !column.hasDefault) continue
+    if (column === OF_THE_DATABASE) continue
+    dated[key] ??= timeOf(table, row)
+  }
+  return dated
+}
+
+/**
+ * `tx`, giving every row it inserts the time of `timeOf` where the
+ * database would give it its own. The steps of a timeline, the journals,
+ * the audit log and the outbox leave their time to the database, and
+ * there every row of the world would have the moment of the reset.
+ */
+export function datedTx(tx: Tx, timeOf: TimeOf): Tx {
+  return new Proxy(tx, {
+    get(target, property) {
+      if (property === 'insert') {
+        return (table: PgTable) => {
+          const builder = target.insert(table)
+          const values = builder.values.bind(builder) as (
+            rows: NewRow | NewRow[]
+          ) => unknown
+          const dated = (row: NewRow) => withTimes(table, row, timeOf)
+          return Object.assign(builder, {
+            values: (rows: NewRow | NewRow[]) =>
+              values(Array.isArray(rows) ? rows.map(dated) : dated(rows)),
+          })
+        }
+      }
+      if (property === 'transaction') {
+        // A savepoint is a transaction of its own to Drizzle
+        return (work: (savepoint: Tx) => Promise<unknown>) =>
+          target.transaction((savepoint) => work(datedTx(savepoint, timeOf)))
+      }
+      return Reflect.get(target, property, target) as unknown
+    },
+  })
+}
+
 /**
  * Runs `story` as part of the world in `tx`, on a clock that starts at
  * `start`. The clock, and the database the routes' code and the mocks
  * reach, are seen only by the story and what it awaits, never by
- * another request. Once the story has settled, that database refuses
- * every query (closableTx).
+ * another request. Every row it adds is dated by that clock (datedTx).
+ * Once the story has settled, that database refuses every query
+ * (closableTx).
  */
 export async function inWorld<T>(
   tx: Tx,
@@ -135,19 +211,18 @@ export async function inWorld<T>(
   story: (world: World) => Promise<T>
 ): Promise<T> {
   let open = true
-  const guarded = closableTx(tx, () => open)
+  const clock = new WorldClock(start)
+  const guarded = datedTx(
+    closableTx(tx, () => open),
+    () => clock.now
+  )
   // A transaction runs the same queries as the pool, and its own
   // `transaction` opens a savepoint, which is what nested work needs
   const db = guarded as unknown as Db
-  const world: World = {
-    tx: guarded,
-    db,
-    clock: new WorldClock(start),
-    stepMs: worldStepMs(),
-  }
+  const world: World = { tx: guarded, db, clock, stepMs: worldStepMs() }
   try {
     return await withRouteRuntime(
-      { now: () => world.clock.now, db, mockProviderDb: db },
+      { now: () => world.clock.now, db, mockProviderDb: db, immediateDb: db },
       () => story(world)
     )
   } finally {
@@ -166,6 +241,10 @@ const RUN_BUDGET_MS = 120_000
  * present moment: the outbox drained, then every sweeper, again and
  * again, as the tick would. A sweeper that fails, or an event that
  * dies, stops the build.
+ *
+ * A run drains the outbox to its end before the sweepers look. So when
+ * no sweeper has moved anything, there is nothing left, and one more run
+ * would only cost the reset another fifty round trips.
  */
 export async function runWork(world: World): Promise<void> {
   for (let run = 0; run < MAX_RUNS; run += 1) {
@@ -173,6 +252,9 @@ export async function runWork(world: World): Promise<void> {
       budgetMs: RUN_BUDGET_MS,
       workerId: newWorkerId('demo-world'),
       now: () => world.clock.now,
+      // The world is watched once it is there. Meanwhile each look would
+      // cost the reset another thirty round trips
+      isWatched: false,
     })
     if (result.failed > 0 || result.outbox.dead > 0) {
       throw new Error(
@@ -182,7 +264,7 @@ export async function runWork(world: World): Promise<void> {
     if (result.outOfTime || result.stopped) {
       throw new Error('Background work stopped while the demo world was built')
     }
-    if (result.outbox.claimed === 0 && result.handled === 0) return
+    if (result.handled === 0) return
   }
   throw new Error(
     'Background work did not settle while the demo world was built'
@@ -190,8 +272,11 @@ export async function runWork(world: World): Promise<void> {
 }
 
 /** Moves the clock on by one round, then runs background work. */
-export async function nextRound(world: World): Promise<void> {
-  world.clock.advance(world.stepMs)
+export async function nextRound(
+  world: World,
+  roundMs: number = world.stepMs
+): Promise<void> {
+  world.clock.advance(roundMs)
   await runWork(world)
 }
 

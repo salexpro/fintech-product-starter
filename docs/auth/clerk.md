@@ -54,7 +54,7 @@ record as the reference, before you rely on "spent once".
    `src/lib/auth/step-up-ui.ts`) that opens Clerk's reverification with
    `clerkReverificationFor(scope)`, asks for a fresh session token, then
    calls `POST /api/v1/step-up/verify` with
-   `{ scope, method: 'provider' }`. Register it in place of
+   `{ scope, request, method: 'provider' }`. Register it in place of
    `StepUpProvider`.
 8. **The browser client.** Write an `AuthClient`
    (`src/lib/auth/auth-client.ts`) on top of Clerk's components, and
@@ -67,6 +67,14 @@ record as the reference, before you rely on "spent once".
     `describeAuthAdapter('clerk', ...)` and give it a harness that can
     make users and sessions in a test instance. The adapter is done when
     that suite passes.
+
+## Getting back into an account
+
+Clerk has its own screens for a forgotten password and a lost phone, so the app's
+are off with it (`recovery` is null in the adapter). What the app adds is not
+theirs to do: after a recovery nothing leaves the account for a day. **The app
+has to be told of each one**, from a webhook, or money can leave a minute after it.
+[What to call](recovery.md#with-another-provider).
 
 ## What does not change
 

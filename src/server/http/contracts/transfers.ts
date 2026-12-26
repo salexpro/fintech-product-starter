@@ -2,6 +2,7 @@ import 'server-only'
 
 import { z } from 'zod'
 
+import { ROOM_ERROR_CODES } from '~domain/limits/room'
 import { DESTINATION_KINDS } from '~domain/transfers/destinations'
 import { TRANSFER_DISPLAY_STATES } from '~domain/transfers/display'
 import { TRANSFER_FAILURE_CODES } from '~domain/transfers/failure'
@@ -10,9 +11,14 @@ import {
   TRANSFER_KINDS,
   TRANSFER_RAILS,
 } from '~domain/transfers/transfer'
+import {
+  PROVIDER_ID_MAX,
+  RECIPIENTS,
+  WALLET_HOLDERS,
+} from '~domain/travel-rule/details'
 import { API_ERROR_CODES } from '~lib/api/problem'
 
-import { defineContract } from '../contract'
+import { defineContract, type RouteProblem } from '../contract'
 import {
   assetSchema,
   customerRequiredProblem,
@@ -56,28 +62,86 @@ const destinationRefSchema = z
     description: 'The address a send on chain went to.',
   })
 
-const destinationSchema = z
-  .object({
-    id: z.uuid(),
-    kind: z.enum(DESTINATION_KINDS),
-    label: z.string().meta({ description: 'What the customer calls it.' }),
-    address: z.string().meta({
-      description: '0x and 40 hexadecimal characters, in lower case.',
-    }),
-    usableAfter: z.iso.datetime().meta({
+const providerIdSchema = z.string().min(1).max(PROVIDER_ID_MAX)
+
+const providerOnFile = z.strictObject({
+  heldBy: z.literal('provider'),
+  providerId: providerIdSchema.nullable().meta({
+    description:
+      'The provider that holds the wallet, by its id in `providers` of the list. Null when it is another one.',
+  }),
+})
+const selfHosted = z.strictObject({ heldBy: z.literal('self_hosted') })
+const toSelf = { recipient: z.literal('self') }
+const toOther = {
+  recipient: z.literal('other'),
+  recipientName: z.string().max(200).meta({
+    description:
+      'The full name of the person who receives the money there. Empty and meaningless names are refused.',
+  }),
+}
+
+/** Who holds the wallet and who receives there, as a request says it. */
+const destinationDetailsSchema = z
+  .union([
+    providerOnFile.extend(toSelf),
+    providerOnFile.extend(toOther),
+    selfHosted.extend(toSelf),
+    selfHosted.extend(toOther),
+  ])
+  .meta({
+    id: 'DestinationDetails',
+    description:
+      'Who holds the wallet behind an address, and who receives money there. Every send to the address uses it.',
+  })
+
+const destinationShape = {
+  id: z.uuid(),
+  kind: z.enum(DESTINATION_KINDS),
+  label: z.string().meta({ description: 'What the customer calls it.' }),
+  address: z.string().meta({
+    description: '0x and 40 hexadecimal characters, in lower case.',
+  }),
+  usableAfter: z.iso.datetime().meta({
+    description:
+      'When the cool-off of a new address ends. No withdrawal goes to it before this.',
+  }),
+  usable: z.boolean().meta({
+    description: 'Whether a withdrawal can go to it now.',
+  }),
+  details: z
+    .object({
+      heldBy: z.enum(WALLET_HOLDERS),
+      providerId: z.string().nullable(),
+      providerName: z.string().nullable(),
+      recipient: z.enum(RECIPIENTS),
+    })
+    .nullable()
+    .meta({
       description:
-        'When the cool-off of a new address ends. No withdrawal goes to it before this.',
+        'Who holds the wallet and whether the customer receives there. Null for an address added before the app asked: remove it and add it again to send to it.',
     }),
-    usable: z.boolean().meta({
-      description: 'Whether a withdrawal can go to it now.',
+  removedAt: z.iso.datetime().nullable(),
+  version: versionSchema,
+  createdAt: z.iso.datetime(),
+}
+
+const destinationSchema = z.object(destinationShape).meta({
+  id: 'Destination',
+  description: 'An address outside the platform the customer sends ACUSD to.',
+})
+
+const listedDestinationSchema = z
+  .object({
+    ...destinationShape,
+    recipientName: z.string().nullable().meta({
+      description:
+        'The name the customer gave of another person. Null when they receive it themselves. Only this list has it, never the answer to a write.',
     }),
-    removedAt: z.iso.datetime().nullable(),
-    version: versionSchema,
-    createdAt: z.iso.datetime(),
   })
   .meta({
-    id: 'Destination',
-    description: 'An address outside the platform the customer sends ACUSD to.',
+    id: 'ListedDestination',
+    description: 'An address of the customer, as their list shows it.',
   })
 
 const transferSchema = z
@@ -100,7 +164,7 @@ const transferSchema = z
     }),
     failureCode: z.enum(TRANSFER_FAILURE_CODES).nullable().meta({
       description:
-        'Why a transfer was returned or failed, as far as the customer is told. Null for any other state. `RETURNED_LATE` is a deposit the bank took back after it had arrived, so the amount left the balance again. `ADDRESS_REMOVED` is a send stopped because the customer removed its address before it went out. `NOT_COMPLETED` says only that it did not happen.',
+        'Why a transfer was returned or failed, as far as the customer is told. Null for any other state. `RETURNED_LATE` is a deposit the bank took back after it had arrived, so the amount left the balance again. `ADDRESS_REMOVED` is a send stopped because the customer removed its address before it went out. `RECIPIENT_NOT_CONFIRMED` is a send whose recipient the provider on the other side did not know. `NOT_COMPLETED` says only that it did not happen.',
     }),
     fundingSource: fundingSourceSchema.nullable().meta({
       description: 'The linked bank account of a bank transfer.',
@@ -151,13 +215,20 @@ export const listFundingSourcesContract = defineContract({
   problems: [customerRequiredProblem],
 })
 
+const limitReachedProblem: RouteProblem = {
+  status: 409,
+  code: ROOM_ERROR_CODES.limit_reached,
+  description:
+    'The amount is over what is left of a limit for 24 hours or for 30 days. `room` says how much may move now and when more may. Nothing was written.',
+}
+
 export const createDepositContract = defineContract({
   operationId: 'createDeposit',
   method: 'POST',
   path: '/api/v1/deposits',
   summary: 'Deposit dollars from a linked bank account',
   description:
-    "Starts a bank transfer in. The answer is a transfer that is `processing`. The amount shows as pending in the balances once the bank has taken the instruction, and as available once the transfer settles. An amount below the smallest or above the largest deposit, and a funding source that is not one of the customer's, are answered 422 with the field in `errors`.",
+    "Starts a bank transfer in. The answer is a transfer that is `processing`. The amount shows as pending in the balances once the bank has taken the instruction, and as available once the transfer settles. An amount below the smallest or above the largest deposit, and a funding source that is not one of the customer's, are answered 422 with the field in `errors`. What comes in has a limit for 24 hours and one for 30 days (`GET /api/v1/me/limits`).",
   tag: 'Transfers',
   auth: 'session',
   permission: null,
@@ -172,7 +243,7 @@ export const createDepositContract = defineContract({
     }),
   },
   responses: transferCreated,
-  problems: ineligibleProblems('deposit'),
+  problems: [...ineligibleProblems('deposit'), limitReachedProblem],
 })
 
 export const createWithdrawalContract = defineContract({
@@ -181,7 +252,7 @@ export const createWithdrawalContract = defineContract({
   path: '/api/v1/withdrawals',
   summary: 'Withdraw dollars to a bank account, or ACUSD to an address',
   description:
-    "Starts a transfer out: dollars to a linked bank account with `fundingSourceId`, or ACUSD to an address on the customer's list with `destinationId`. The amount is in the asset of that choice, and is locked in the same transaction, so it cannot be spent twice. The answer is a transfer that is `processing`. Each withdrawal needs a verification of its own: the grant for `withdrawal:create` covers one. An amount outside the limits of one withdrawal, and an account or an address that is not one of the customer's, are answered 422 with the field in `errors`.",
+    "Starts a transfer out: dollars to a linked bank account with `fundingSourceId`, or ACUSD to an address on the customer's list with `destinationId`. The amount is in the asset of that choice, and is locked in the same transaction, so it cannot be spent twice. The answer is a transfer that is `processing`. Each withdrawal needs a verification of its own: the grant for `withdrawal:create` covers one. An amount outside the limits of one withdrawal, and an account or an address that is not one of the customer's, are answered 422 with the field in `errors`. What leaves has a limit for 24 hours and one for 30 days, dollars and ACUSD together, and money the bank can still take back cannot leave (`GET /api/v1/me/limits`).",
   tag: 'Transfers',
   auth: 'session',
   permission: null,
@@ -212,9 +283,34 @@ export const createWithdrawalContract = defineContract({
     },
     {
       status: 409,
+      code: TRANSFER_ERROR_CODES.destination_details_needed,
+      description:
+        'The address was added before the app asked who receives there. Remove it and add it again.',
+    },
+    {
+      status: 409,
       code: TRANSFER_ERROR_CODES.insufficient_funds,
       description:
         'The customer does not have the amount available. Nothing was locked.',
+    },
+    limitReachedProblem,
+    {
+      status: 409,
+      code: ROOM_ERROR_CODES.deposit_not_cleared,
+      description:
+        'A bank can still take back a deposit of the last days, and the customer would no longer have the money. `room` says how much may leave now and when more may. Nothing was written.',
+    },
+    {
+      status: 409,
+      code: ROOM_ERROR_CODES.sale_not_settled,
+      description:
+        'The broker has not paid yet for shares that were sold. `room` says how much may leave now and when more may. Nothing was written.',
+    },
+    {
+      status: 409,
+      code: ROOM_ERROR_CODES.recovery_hold,
+      description:
+        'Somebody got back into the account a short while ago. Nothing leaves until that hold is over, and `room` says when. Nothing was written.',
     },
   ],
 })
@@ -280,6 +376,10 @@ export const getTransferContract = defineContract({
       body: z.object({
         transfer: transferSchema,
         timeline: z.array(timelineEntrySchema),
+        waitsUntil: z.iso.datetime().nullable().meta({
+          description:
+            'Until when a withdrawal does not go out, because somebody got back into the account a short while ago. It goes out by itself after that. Null for every other transfer, and for one in review, which waits for a decision and not for a time.',
+        }),
       }),
     },
   },
@@ -312,7 +412,14 @@ export const listDestinationsContract = defineContract({
     200: {
       description: 'The addresses, and the cool-off a new one waits.',
       body: z.object({
-        destinations: z.array(destinationSchema),
+        destinations: z.array(listedDestinationSchema),
+        providers: z
+          .array(z.object({ id: z.string(), name: z.string() }))
+          .nullable()
+          .meta({
+            description:
+              'The providers that can be named for a new address. Null when the list could not be loaded right now.',
+          }),
         coolOffHours: z.int().min(0).meta({
           description: 'How long a new address waits before it can be used.',
         }),
@@ -328,7 +435,7 @@ export const addDestinationContract = defineContract({
   path: '/api/v1/destinations',
   summary: 'Add an address to send ACUSD to',
   description:
-    'Needs a fresh verification for `destination:add`. The address can be used once its cool-off has passed. A label or an address that is not one is answered 422 with the field in `errors`.',
+    'Needs a fresh verification for `destination:add`. The address can be used once its cool-off has passed. `details` says who holds the wallet and who receives there, for the Travel Rule. A label, an address or details that are not right are answered 422 with the field in `errors`.',
   tag: 'Transfers',
   auth: 'session',
   permission: null,
@@ -340,6 +447,7 @@ export const addDestinationContract = defineContract({
     body: z.object({
       label: z.string().max(200),
       address: z.string().max(200),
+      details: destinationDetailsSchema,
     }),
   },
   responses: {
@@ -354,6 +462,12 @@ export const addDestinationContract = defineContract({
       status: 409,
       code: TRANSFER_ERROR_CODES.destination_exists,
       description: 'The address is on the list already.',
+    },
+    {
+      status: 503,
+      code: API_ERROR_CODES.service_unavailable,
+      description:
+        'A provider was named, and the list of providers is not available right now.',
     },
   ],
 })

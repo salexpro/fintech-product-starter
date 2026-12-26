@@ -7,11 +7,13 @@ import { ASSETS, INSTRUMENTS } from '~domain/money/assets'
 import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
 import type { UserProvisioner } from '~server/auth/adapter'
 import { setRoles } from '~server/authz/roles'
+import { seedApprovedBusiness } from '~server/business/seed'
 import { verifyCustomer } from '~server/customers/changes'
 import { customerOfUser } from '~server/customers/customers'
 import { PERSONA_PASSWORD, personaTotpSecret } from '~server/demo/credentials'
 import { ensurePlatformAccounts } from '~server/ledger/accounts'
 import { WATCHED_COUNTERPARTIES } from '~server/providers/screening/mock'
+import { MOCK_COUNTERPARTIES } from '~server/providers/travelRule/mock'
 import { addDestination } from '~server/transfers/destinations'
 
 import { withTx, type Db, type Executor } from './client'
@@ -126,11 +128,19 @@ export async function seedPersonas(
             `${persona.name} is marked verified and has no customer record. Only a persona with the customer role can be verified.`
           )
         }
-        await verifyCustomer(tx, {
-          customerId: customer.id,
-          actor: { type: 'system' },
-          at: now,
-        })
+        if (persona.business) {
+          await seedApprovedBusiness(tx, {
+            customer,
+            applicantName: persona.name,
+            at: now,
+          })
+        } else {
+          await verifyCustomer(tx, {
+            customerId: customer.id,
+            actor: { type: 'system' },
+            at: now,
+          })
+        }
       }
     })
   }
@@ -140,18 +150,32 @@ export async function seedPersonas(
  * The addresses a persona who can move money starts with, ready to
  * send ACUSD to, with no cool-off to wait out. Both are made up: one
  * the mock screening provider clears, and one on its watch list, which
- * it holds for a person in ops.
+ * it holds for a person in ops. The first is the persona's own wallet.
+ * The second is their account at a made-up exchange, so a send to it
+ * also waits for that exchange to take the Travel Rule details.
  */
 export const PERSONA_ADDRESSES = [
   {
     label: 'Demo wallet',
     address: '0x600d000000000000000000000000000000000001',
+    details: {
+      heldBy: 'self_hosted',
+      providerId: null,
+      recipient: 'self',
+      recipientName: null,
+    },
   },
   {
     label: 'Watched wallet',
     address: WATCHED_COUNTERPARTIES.find(
       (entry) => entry.kind === 'chain_address'
     )!.reference,
+    details: {
+      heldBy: 'provider',
+      providerId: MOCK_COUNTERPARTIES[0].id,
+      recipient: 'self',
+      recipientName: null,
+    },
   },
 ] as const
 
@@ -172,7 +196,7 @@ export async function seedPersonaAddresses(
     await withTx(db, async (tx) => {
       const customer = await customerOfUser(tx, persona.id)
       if (!customer) return
-      for (const { label, address } of PERSONA_ADDRESSES) {
+      for (const { label, address, details } of PERSONA_ADDRESSES) {
         const [known] = await tx
           .select({ id: withdrawalDestinations.id })
           .from(withdrawalDestinations)
@@ -188,6 +212,7 @@ export async function seedPersonaAddresses(
           customerId: customer.id,
           label,
           address,
+          details,
           actor: { type: 'system' },
           now,
           coolOffHours: 0,

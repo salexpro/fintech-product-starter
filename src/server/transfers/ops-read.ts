@@ -1,9 +1,10 @@
 import 'server-only'
 
-import { and, asc, desc, eq, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, eq, notInArray, or, sql, type SQL } from 'drizzle-orm'
 import type { z } from 'zod'
 
 import type { Permission } from '~domain/authz/permissions'
+import { TRANSFER_STATES_UNDER_WAY } from '~domain/customers/under-way'
 import { lastErrorInWords } from '~domain/outbox/last-error'
 import { journeyCheckOf, type JourneyCaller } from '~server/demo/journeys'
 import { demoMode } from '~server/demo/mode'
@@ -31,14 +32,22 @@ import {
   TRANSFER_AGGREGATE,
   type TransferKind,
 } from '~domain/transfers/transfer'
+import { TRAVEL_RULE_STATE_LABELS } from '~domain/travel-rule/ops-gate'
+import { exitDecides } from '~domain/approvals/policy'
+import { wasFrozenSince } from '~domain/customers/freeze'
 import { API_ERROR_CODES } from '~lib/api/problem'
+import { secondPersonFor } from '~server/approvals/alone'
+import { peopleOf, recordApproval, requesterOf } from '~server/approvals/store'
 import type { AuthAdapter, AuthUser } from '~server/auth/adapter'
+import { businessNameOf } from '~server/customers/legal-name'
 import type { Executor, Tx } from '~server/db/client'
+import { newestFirst } from '~server/db/newest-first'
 import {
   customers,
   outboxEvents,
   screeningHolds,
   transfers,
+  travelRuleRecords,
   withdrawalDestinations,
 } from '~server/db/schema'
 import type {
@@ -54,8 +63,11 @@ import { postingsFor } from '~server/ops/postings'
 import { timelineOf, type StateTransition } from '~server/transitions/record'
 import { toTimeline } from '~server/transitions/timeline'
 
-import { handOverKey, whyNotPayable } from './handlers'
+import { whyNotPayable } from './clear'
+import { handOverKey } from './handlers'
 import type { Transfer } from './moves'
+import { stuckTransfer } from './sweepers'
+import { waitsUntil } from './read'
 
 /**
  * What the ops console reads of transfers, for the routes under
@@ -126,7 +138,8 @@ function reasonLabelOf(transfer: Transfer): string | null {
 }
 
 export function opsTransferSummaryOf(
-  transfer: Transfer
+  transfer: Transfer,
+  customerName: string | null
 ): OpsTransferSummaryBody {
   return {
     id: transfer.id,
@@ -137,6 +150,7 @@ export function opsTransferSummaryOf(
     reason: transfer.failureReason,
     reasonLabel: reasonLabelOf(transfer),
     customerId: transfer.customerId,
+    customerName,
     asset: transfer.asset,
     amount: amountOf(transfer),
     providerReference: transfer.providerReference,
@@ -163,6 +177,10 @@ export function decodeOpsTransferCursor(text: string, order: OpsListOrder) {
 
 export interface OpsTransferFilters {
   state?: TransferState
+  /** Only what is over, however it ended (TRANSFER_STATES_UNDER_WAY). */
+  hasEnded?: boolean
+  /** Only those that wait for a person (stuckTransfer). */
+  isStuck?: boolean
   kind?: TransferKind
   customerId?: string
   /** An exact transfer id, or a provider's reference. */
@@ -206,6 +224,10 @@ export async function listOpsTransfers(
 
   const conditions: SQL[] = [notOwnedBy(input.viewerId, transfers.customerId)]
   if (filters.state) conditions.push(eq(t.state, filters.state))
+  if (filters.hasEnded) {
+    conditions.push(notInArray(t.state, [...TRANSFER_STATES_UNDER_WAY]))
+  }
+  if (filters.isStuck) conditions.push(stuckTransfer())
   if (filters.kind) conditions.push(eq(t.kind, filters.kind))
   if (filters.customerId) conditions.push(eq(t.customerId, filters.customerId))
   if (filters.search) {
@@ -232,7 +254,7 @@ export async function listOpsTransfers(
     .from(t)
     .where(and(...conditions))
     .orderBy(
-      ...(parkedFirst ? [asc(sortAt), asc(t.id)] : [desc(sortAt), desc(t.id)])
+      ...(parkedFirst ? [asc(sortAt), asc(t.id)] : newestFirst(sortAt, t.id))
     )
     // One more than asked for, to learn whether there is a next page
     .limit(limit + 1)
@@ -302,6 +324,23 @@ async function holdOf(
     reasonLabel: holdOpsCopy(hold.reason).label,
     openedAt: hold.createdAt.toISOString(),
   }
+}
+
+/** Where the Travel Rule record of a send stands, when it has one. */
+async function travelRuleOf(
+  db: Executor,
+  transferId: string
+): Promise<OpsTransferBody['travelRule']> {
+  const [record] = await db
+    .select({ state: travelRuleRecords.state })
+    .from(travelRuleRecords)
+    .where(eq(travelRuleRecords.transferId, transferId))
+  return record
+    ? {
+        state: record.state,
+        stateLabel: TRAVEL_RULE_STATE_LABELS[record.state],
+      }
+    : null
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -374,6 +413,8 @@ function stepTitle(kind: TransferKind, state: string): string {
       return 'Created'
     case 'held':
       return 'Held for review'
+    case 'exchanging':
+      return 'Waiting for the Travel Rule record'
     case 'submitting':
       return 'Cleared for the payout'
     case 'submitted':
@@ -422,14 +463,12 @@ function opsTimeline(
         : null
     const person =
       move.actorType === 'operator' || move.actorType === 'user'
-        ? move.actorId
-          ? (names.get(move.actorId)?.name ?? move.actorId)
-          : null
+        ? peopleOf(move, (id) => names.get(id)?.name ?? null)
         : null
     const words = [
       reason && `${reason}.`,
       note && note !== reason && `${note}.`,
-      person && `By ${person}.`,
+      person,
     ].filter(Boolean)
     const waiting =
       move.toState === 'parked' &&
@@ -463,6 +502,8 @@ function providerOfEvent(
   switch (type) {
     case TRANSFER_EVENTS.created:
       return transfer.kind === 'deposit' ? moves : 'screening'
+    case TRANSFER_EVENTS.travel_rule_due:
+      return 'travelRule'
     case TRANSFER_EVENTS.cleared:
     case TRANSFER_EVENTS.status_due:
       return moves
@@ -479,6 +520,7 @@ async function eventsOf(
   const rows = await db
     .select({
       id: outboxEvents.id,
+      eventId: outboxEvents.eventId,
       type: outboxEvents.type,
       status: outboxEvents.status,
       attempts: outboxEvents.attempts,
@@ -497,6 +539,7 @@ async function eventsOf(
     .orderBy(asc(outboxEvents.id))
   return rows.map((row) => ({
     id: row.id.toString(),
+    eventId: row.eventId,
     type: row.type,
     status: row.status,
     attempts: row.attempts,
@@ -515,18 +558,24 @@ async function eventsOf(
  * For a parked withdrawal that can go back to `submitting`: whether
  * its customer can be paid right now, by the same check the payout
  * handler makes before it calls the provider. If not, a payout sent
- * back is parked again and nothing goes out.
+ * back is parked again and nothing goes out. And whether the account was
+ * frozen since they asked: then sending it back is a decision about it.
  */
 async function payoutOf(
   tx: Tx,
-  transfer: Transfer
+  transfer: Transfer,
+  customer: { freezes: number }
 ): Promise<OpsTransferBody['payout']> {
   const resumesPayout = exitOptionsOf(transfer).some(
     (exit) => exit.to === 'submitting'
   )
   if (transfer.kind !== 'withdrawal' || !resumesPayout) return null
   const because = await whyNotPayable(tx, transfer.customerId)
-  return { payable: because === null, because }
+  return {
+    payable: because === null,
+    because,
+    frozenSince: wasFrozenSince(transfer, customer),
+  }
 }
 
 /**
@@ -562,21 +611,31 @@ export async function opsTransferView(
   const names = await usersById(tx, auth, [
     customer.userId,
     ...moves.flatMap((move) =>
-      (move.actorType === 'operator' || move.actorType === 'user') &&
-      move.actorId
-        ? [move.actorId]
+      move.actorType === 'operator' || move.actorType === 'user'
+        ? [move.actorId, requesterOf(move)]
         : []
     ),
   ])
   const user = names.get(customer.userId) ?? null
+  const businessName = await businessNameOf(tx, customer)
   const park = parkOf(transfer, moves)
+  const second =
+    transfer.state === 'parked'
+      ? await secondPersonFor(tx, {
+          actorId: viewer.id,
+          record: transfer,
+          transferId: transfer.id,
+          journey: viewer.journey,
+        })
+      : null
 
   return {
-    ...opsTransferSummaryOf(transfer),
+    ...opsTransferSummaryOf(transfer, businessName ?? user?.name ?? null),
     providerKey: handOverKey(transfer),
     attempt: transfer.attempt,
     resumes: transfer.resumes,
     nextAttemptAt: transfer.nextAttemptAt?.toISOString() ?? null,
+    waitsUntil: (await waitsUntil(tx, transfer))?.toISOString() ?? null,
     completedAt: transfer.completedAt?.toISOString() ?? null,
     settledAt: transfer.settledAt?.toISOString() ?? null,
     counterparty: await counterpartyOf(tx, transfer),
@@ -585,13 +644,17 @@ export async function opsTransferView(
       userId: customer.userId,
       name: user?.name ?? null,
       email: user?.email ?? null,
+      businessName,
       status: customer.status,
       verified: customer.verifiedAt !== null,
     },
     park,
     holdId: transfer.holdId,
     hold: can('ops:holds:read') ? await holdOf(tx, transfer) : null,
-    payout: await payoutOf(tx, transfer),
+    travelRule: can('ops:travel-rule:read')
+      ? await travelRuleOf(tx, transfer.id)
+      : null,
+    payout: await payoutOf(tx, transfer, customer),
     timeline: opsTimeline(transfer, moves, names),
     // The journals of a transfer carry its id as their reference, its
     // reverts among them
@@ -606,7 +669,27 @@ export async function opsTransferView(
       auth,
     }),
     events: can('ops:outbox:read') ? await eventsOf(tx, transfer) : null,
-    exits: exitOptionsOf(transfer),
+    exits: exitOptionsOf(transfer).map((exit) => ({
+      ...exit,
+      secondPerson:
+        second !== null &&
+        second.needed &&
+        exitDecides(
+          {
+            ...transfer,
+            // It has ways out, so it was parked from a state
+            parkedFrom: transfer.parkedFrom!,
+            frozenSince: wasFrozenSince(transfer, customer),
+          },
+          exit.to
+        ),
+    })),
+    approval: await recordApproval(tx, {
+      action: 'transfer.resolve',
+      subjectId: transfer.id,
+      second,
+      auth,
+    }),
     actions: transferActionGate({
       transfer,
       providerMayHave: park?.providerMayHave ?? null,

@@ -120,15 +120,24 @@ export function createClerkAdapter(): AuthAdapter {
       // Wire: stepUpEvidenceFromClerk(sessionClaims, now)
       verify: async () => notWired('stepUp.verify')(),
     },
+    // Clerk keeps passkeys itself, and signs in with them on its own screen
+    passkeys: null,
+    // And so are the ways back in. Have it tell the app of one, or money can
+    // leave right after it (docs/auth/recovery.md)
+    recovery: null,
     sessions: {
       // Wire: clerkClient.sessions.revokeSession for each other session
       revokeOthers: async () => notWired('sessions.revokeOthers')(),
+      // Wire: the same, for every session of the user
+      revokeAll: async () => notWired('sessions.revokeAll')(),
     },
     users: {
       // Wire: clerkClient.users.getUser and getUserList
       find: async () => notWired('users.find')(),
       findMany: async () => notWired('users.findMany')(),
       list: async () => notWired('users.list')(),
+      // Wire: clerkClient.users.getUserList, by address or by name
+      search: async () => notWired('users.search')(),
     },
   }
 }

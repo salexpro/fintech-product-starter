@@ -29,13 +29,22 @@ import {
   balancesQueryOptions,
 } from '~components/balances/balances-query'
 import { useDemoCaps } from '~components/demo/demo-caps'
-import { DEMO_ORDER_HINT } from '~domain/demo/limits'
+import {
+  checkDemoOrder,
+  DEMO_MAX_ORDER_QUANTITY,
+  DEMO_ORDER_HINT,
+} from '~domain/demo/limits'
 import {
   PRICE_SCALE,
   SHARE_SCALE,
   type InstrumentSymbol,
 } from '~domain/money/assets'
-import { orderButtonState, orderButtonView } from '~domain/orders/button'
+import { atMost } from '~domain/money/decimal'
+import {
+  orderButtonState,
+  orderButtonView,
+  type OrderField,
+} from '~domain/orders/button'
 import { MARKET_BUFFER_BPS } from '~domain/orders/limits'
 import {
   ORDER_ERROR_CODES,
@@ -75,6 +84,19 @@ const BALANCE_CHANGED: ReadonlySet<string> = new Set([
   ORDER_ERROR_CODES.insufficient_shares,
 ])
 
+const isShort = (error: unknown) =>
+  isApiError(error) && BALANCE_CHANGED.has(error.code)
+
+/**
+ * What the server says is wrong with each field. A refusal for lack of
+ * dollars or shares is about how many were asked for, so it is said under
+ * that field and nowhere else.
+ */
+const fieldErrorsOf = (error: unknown): Readonly<Record<string, string>> => {
+  if (!isApiError(error)) return {}
+  return isShort(error) ? { quantity: error.message } : error.fieldErrors
+}
+
 /** The buffer of a market buy, in whole percent, for the copy. */
 const BUFFER_PERCENT = (MARKET_BUFFER_BPS / 100n).toString()
 
@@ -92,10 +114,12 @@ const dollars = (value: string) => (
 /**
  * The form that buys or sells one instrument.
  *
- * - The button's label, whether it can be pressed and why not all come
- *   from orderButtonState, worked out from what has loaded and what was
- *   typed. It sits inside ActionGate, which disables it for an account
- *   that may not trade.
+ * - The button's label, whether it can be pressed and what is wrong with
+ *   a field all come from orderButtonState, worked out from what has
+ *   loaded and what was typed. It can be pressed whatever was typed: a
+ *   press says what is wrong under the field, once, whether this form
+ *   found it or the server did. It sits inside ActionGate, which disables
+ *   it for an account that may not trade.
  * - Each request is sent under the idempotency key of its content, so
  *   pressing again after a lost answer is the same request, and an
  *   edited order is a new one.
@@ -112,9 +136,11 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
   const [values, setValues] = useState<OrderFormValues>(EMPTY)
   // Why the last paste into a field was refused, until the next change
   const [refused, setRefused] = useState<{
-    field: 'quantity' | 'limitPrice'
+    field: OrderField
     message: string
   } | null>(null)
+  // A press found something wrong. Said until the next change
+  const [pressed, setPressed] = useState(false)
   const announce = useAnnounce()
   const form = useRef<HTMLFormElement>(null)
   const focusAfter = useFocusAfter()
@@ -146,11 +172,11 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
       router.push(`/app/orders/${order.id}`)
     },
     onError: (error) => {
-      if (isApiError(error) && BALANCE_CHANGED.has(error.code)) {
+      if (isShort(error)) {
         void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
       }
       // A field the server refused takes focus, and reads its error
-      if (isApiError(error) && Object.keys(error.fieldErrors).length > 0) {
+      if (Object.keys(fieldErrorsOf(error)).length > 0) {
         focusAfter(() => firstInvalidField(form.current))
       }
     },
@@ -170,13 +196,20 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
     // Still busy after success, while the page of the order opens
     submitting: inFlight || place.isPending || place.isSuccess,
   })
+  // In the demo the hint names the demo's cap, so a refusal names the same
+  // one, before any other word on the order's size or its cost
+  const cap =
+    demoCaps && facts.quantity !== null ? checkDemoOrder(facts.quantity) : null
   const view = orderButtonView(orderButtonState(facts), {
     side: values.side,
     symbol,
+    quantity: facts.quantity,
+    needsPrice: values.type === 'limit' && !facts.limitPrice,
     ineligibleMessage: trade.message,
+    overCap: cap && !cap.ok ? cap.message : null,
   })
   const estimate = orderEstimate(values, { symbol, quotePrice })
-  const fieldErrors = isApiError(place.error) ? place.error.fieldErrors : {}
+  const fieldErrors = fieldErrorsOf(place.error)
   const formError =
     place.isError && Object.keys(fieldErrors).length === 0
       ? errorMessage(place.error)
@@ -185,23 +218,32 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
   const change = (patch: Partial<OrderFormValues>) => {
     if (place.isError) place.reset()
     setRefused(null)
+    setPressed(false)
     setValues((current) => ({ ...current, ...patch }))
   }
 
   const refusePaste =
-    (field: 'quantity' | 'limitPrice') =>
-    (reason: PasteRefusal, text: string) => {
+    (field: OrderField) => (reason: PasteRefusal, text: string) => {
       const message = pasteRefusalMessage(reason, text)
       setRefused({ field, message })
       announce(message)
     }
-  const errorOf = (field: 'quantity' | 'limitPrice') =>
-    fieldErrors[field] ??
-    (refused?.field === field ? refused.message : undefined)
+  const errorOf = (field: OrderField) => {
+    const message =
+      fieldErrors[field] ??
+      (refused?.field === field ? refused.message : undefined) ??
+      (pressed ? view.problems[field] : undefined)
+    return message && <span role="alert">{message}</span>
+  }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (view.disabled) return
+    if (Object.keys(view.problems).length > 0) {
+      setPressed(true)
+      focusAfter(() => firstInvalidField(form.current))
+      return
+    }
     const body = orderRequestOf(symbol, values)
     // A failure shows through the mutation's own error state
     void guard(() => place.mutateAsync(body)).catch(() => {})
@@ -210,6 +252,7 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
   const held = balances.data?.balances.find(
     (balance) => balance.asset.code === symbol
   )
+  const sellable = values.side === 'sell' ? held?.available : undefined
 
   // What sits under the Buy and Sell tabs
   const panel = (
@@ -244,8 +287,13 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
           currency={symbol}
           currencyKind="equity"
           maxDecimals={SHARE_SCALE}
-          available={values.side === 'sell' ? held?.available : undefined}
-          availableLabel="You hold"
+          available={sellable}
+          maxAmount={
+            demoCaps && sellable
+              ? atMost(sellable, SHARE_SCALE, [DEMO_MAX_ORDER_QUANTITY])
+              : undefined
+          }
+          availableLabel="You can sell"
         />
       </Field>
 
@@ -315,7 +363,7 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
   )
 
   return (
-    <Card>
+    <Card padding="none" className="gap-4 p-5 sm:p-6">
       <form
         ref={form}
         noValidate

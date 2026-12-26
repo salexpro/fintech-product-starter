@@ -19,9 +19,23 @@ import { mockSettleSeconds } from '~server/providers/mock'
 import { runBackgroundWork } from '~server/work/run'
 import type { TestDb } from '~test/setup/test-db'
 
+import { GET as getKybApplication } from '~app/api/ops/v1/kyb/applications/[applicationId]/route'
+import { POST as decideKybApplication } from '~app/api/ops/v1/kyb/applications/[applicationId]/decision/route'
+import { GET as listKybApplications } from '~app/api/ops/v1/kyb/applications/route'
 import { GET as getKycApplication } from '~app/api/ops/v1/kyc/applications/[applicationId]/route'
 import { POST as decideKycApplication } from '~app/api/ops/v1/kyc/applications/[applicationId]/decision/route'
 import { GET as listKycReviewQueue } from '~app/api/ops/v1/kyc/applications/route'
+import { POST as approveTravelRule } from '~app/api/ops/v1/travel-rule/[transferId]/approve/route'
+import { POST as askTravelRuleAgain } from '~app/api/ops/v1/travel-rule/[transferId]/ask-again/route'
+import { POST as rejectTravelRule } from '~app/api/ops/v1/travel-rule/[transferId]/reject/route'
+import { GET as getTravelRule } from '~app/api/ops/v1/travel-rule/[transferId]/route'
+import { GET as listTravelRule } from '~app/api/ops/v1/travel-rule/route'
+import { PUT as saveBusinessDraft } from '~app/api/v1/business/draft/route'
+import { GET as getBusiness } from '~app/api/v1/business/route'
+import { POST as submitBusiness } from '~app/api/v1/business/submit/route'
+import { POST as createDeposit } from '~app/api/v1/deposits/route'
+import { POST as verifyStepUp } from '~app/api/v1/step-up/verify/route'
+import { POST as createWithdrawal } from '~app/api/v1/withdrawals/route'
 import { PUT as saveOnboardingDraft } from '~app/api/v1/onboarding/draft/route'
 import { GET as getOnboarding } from '~app/api/v1/onboarding/route'
 import { POST as chooseSandboxOutcome } from '~app/api/v1/onboarding/sandbox/[reference]/route'
@@ -45,6 +59,20 @@ const handlers: Record<string, Handler> = {
   getKycApplication,
   decideKycApplication,
   getCapabilities,
+  getBusiness,
+  saveBusinessDraft,
+  submitBusiness,
+  listKybApplications,
+  getKybApplication,
+  decideKybApplication,
+  listTravelRule,
+  getTravelRule,
+  approveTravelRule,
+  rejectTravelRule,
+  askTravelRuleAgain,
+  createDeposit,
+  createWithdrawal,
+  verifyStepUp,
 }
 
 const ORIGIN = 'http://localhost:3000'

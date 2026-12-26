@@ -1,6 +1,6 @@
 'use client'
 
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   useEffect,
   useId,
@@ -53,8 +53,11 @@ import { ensureStepUp, stepUpScopeOfOperation } from '~lib/auth/with-step-up'
  *   as text next to it, not only in a tooltip. Two buttons closed for
  *   the same reason share one sentence, and each is described by it.
  * - **Step-up.** When the operation's route asks for a fresh code, the
- *   button is a StepUpButton and the code is asked for before anything
- *   is sent. Which routes ask comes from the generated API list.
+ *   button is a StepUpButton. Where a code covers a while it is asked for
+ *   before anything is sent. Where it is good for one request, the server
+ *   refuses the first try and does nothing, the code is asked for that
+ *   request, and it goes again (withStepUp). Which routes ask comes from
+ *   the generated API list.
  * - **Confirm.** An action can ask first, in a dialog, with a required
  *   note chosen from a fixed list. Never free text: the note is stored
  *   in tables that cannot be edited.
@@ -112,6 +115,12 @@ export interface OpsActionSpec<Note extends string = string, Result = unknown> {
    * such as the row a button of a list belongs to: Pause, order.created.
    */
   hiddenLabel?: string
+  /**
+   * What the action does to the record and the money, in a sentence or two.
+   * With it on any action of a record, each has a line of its own: the words
+   * first, and the button at the end of the line they are about.
+   */
+  description?: ReactNode
   /** The answer of the record's gate for this action, from the API. */
   gate: GateAnswer
   /**
@@ -120,6 +129,8 @@ export interface OpsActionSpec<Note extends string = string, Result = unknown> {
    */
   operationId: OperationId
   variant?: 'primary' | 'secondary' | 'outline' | 'danger'
+  /** `sm` for a button in the row of a table. */
+  size?: 'sm' | 'md'
   confirm?: OpsActionConfirm<Note>
   /** Sends the write with the headers given, and returns the answer. */
   send(body: OpsActionBody<Note>, headers: IdempotencyHeaders): Promise<Result>
@@ -129,8 +140,20 @@ export interface OpsActionSpec<Note extends string = string, Result = unknown> {
    * again.
    */
   onDone?(result: Result): void | Promise<void>
+  /**
+   * The answer holds a secret that is shown once. React Query keeps a
+   * write's answer in its mutation cache for minutes, so this write is
+   * kept for no time (gcTime 0) and reset once `onDone` has taken the
+   * answer: it is then dropped at once.
+   */
+  answerHoldsSecret?: boolean
   /** What to say once the server has answered. */
   success: string
+  /**
+   * What to say by the answer, or undefined for `success`: the server
+   * may only have filed the action for a second person.
+   */
+  saying?(result: Result): string | undefined
 }
 
 /**
@@ -215,8 +238,9 @@ function useRefusals(actions: readonly OpsActionSpec[]) {
 }
 
 /**
- * The actions of one record, side by side, with their reasons under
- * them and one notice above them.
+ * The actions of one record, side by side, or on a line each with what it
+ * does (`description`), with their reasons under them and one notice above
+ * them.
  */
 export function OpsActions({
   record,
@@ -298,18 +322,48 @@ export function OpsActions({
     </p>
   ))
 
+  const words = useId()
+  const controlOf = (action: OpsActionSpec) => (
+    <OpsActionControl
+      key={action.id}
+      action={action}
+      group={group}
+      // What it does, and why it is closed: a button may be reached alone
+      describedBy={
+        [
+          action.description && `${words}-${action.id}`,
+          refusals.describedBy[action.id],
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined
+      }
+    />
+  )
+
   const controls = (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-3">
-        {actions.map((action) => (
-          <OpsActionControl
-            key={action.id}
-            action={action}
-            group={group}
-            describedBy={refusals.describedBy[action.id]}
-          />
-        ))}
-      </div>
+    <div className="flex flex-col gap-3">
+      {actions.some(({ description }) => description) ? (
+        <ul className="flex flex-col divide-y divide-border">
+          {actions.map((action) => (
+            <li
+              key={action.id}
+              className="flex flex-col gap-3 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
+            >
+              <div
+                id={`${words}-${action.id}`}
+                className="min-w-0 text-body-sm text-fg"
+              >
+                {action.description}
+              </div>
+              <div className="shrink-0">{controlOf(action)}</div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3">
+          {actions.map(controlOf)}
+        </div>
+      )}
       {reasons}
     </div>
   )
@@ -358,6 +412,7 @@ function OpsActionControl({
   group: Group
   describedBy?: string
 }) {
+  const queryClient = useQueryClient()
   const scope = stepUpScopeOfOperation(action.operationId)
   const note = action.confirm?.note
   const [keys] = useState(() => createIdempotencyKeys<WriteBody>())
@@ -384,6 +439,7 @@ function OpsActionControl({
 
   const write = useMutation({
     ...writePolicy(action.operationId, group.record.id),
+    ...(action.answerHoldsSecret ? { gcTime: 0 } : {}),
     mutationFn: (body: WriteBody) =>
       sendWrite({
         keys,
@@ -417,22 +473,33 @@ function OpsActionControl({
   const run = async (body: WriteBody) => {
     group.notify(null)
     try {
-      // Asked before anything is sent, unless the kill switch is on
+      // A code that covers a while is asked for before anything is sent,
+      // unless the kill switch is on
       if (scope && group.stepUpEnforced) {
         setVerifying(true)
         await ensureStepUp(scope)
         setVerifying(false)
       }
       const result = await write.mutateAsync(body)
+      // An action changes more than its record: the records beside it, the
+      // lists, what the home counts. All that is kept of the console is read
+      // again when it is next shown
+      await queryClient.invalidateQueries({ refetchType: 'none' })
       if (action.onDone) await action.onDone(result)
       else await group.refetch()
-      group.notify({ tone: 'success', text: action.success })
+      if (action.answerHoldsSecret) write.reset()
+      // What was only asked for does not look like what was done
+      const said = action.saying?.(result)
+      group.notify({
+        tone: said ? 'info' : 'success',
+        text: said ?? action.success,
+      })
       group.watch(action.id)
     } catch (error) {
       setVerifying(false)
       if (isStepUpCancelled(error)) {
         if (action.confirm) {
-          setDialogError('Nothing was sent. Verify it is you to go on.')
+          setDialogError('Nothing was done. Verify it is you to go on.')
           throw error
         }
         return
@@ -495,6 +562,7 @@ function OpsActionControl({
   const button = scope ? (
     <StepUpButton
       variant={action.variant ?? 'primary'}
+      size={action.size}
       verified={stepUpStore.has(scope)}
       verifying={verifying}
       loading={write.isPending}
@@ -512,6 +580,7 @@ function OpsActionControl({
   ) : (
     <Button
       variant={action.variant ?? 'primary'}
+      size={action.size}
       loading={!action.confirm && write.isPending}
       disabled={closed || (group.inFlight && !busy && !confirming)}
       aria-describedby={describedBy}

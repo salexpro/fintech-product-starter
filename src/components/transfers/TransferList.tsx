@@ -1,10 +1,11 @@
 'use client'
 
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { ArrowLeftRight } from 'lucide-react'
-import Link from 'next/link'
+import { ArrowDownUp } from 'lucide-react'
+import { useRef } from 'react'
 
-import { AmountDisplay, Button, Card, ContentState, Skeleton } from '@acme/ui'
+import { Button, Card, ContentState, Skeleton, useFocusAfter } from '@acme/ui'
+import { MovementRow } from '~components/activity/MovementRow'
 import { api } from '~lib/api/client'
 import { errorMessage } from '~lib/api/errors'
 import {
@@ -14,7 +15,6 @@ import {
 } from '~lib/api/polling'
 import { readPolicy } from '~lib/api/query-policy'
 
-import { displayOfAsset } from './transfer-form'
 import {
   bodyOf,
   newestMovingOf,
@@ -22,15 +22,16 @@ import {
   type ApiTransfer,
   type TransferPage,
 } from './transfer-queries'
+import {
+  counterpartyOf,
+  TransferAmount,
+  TransferIcon,
+  transferWord,
+} from './transfer-row'
 import { TransferStatusPill } from './TransferStatusPill'
 import { StaleNotice } from './TransferStatusView'
 
 const PAGE_SIZE = 20
-
-const dateFormat = new Intl.DateTimeFormat('en-US', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-})
 
 /** One page of the list, after the cursor given, or the first. */
 async function fetchPage(cursor: string | null): Promise<TransferPage> {
@@ -101,6 +102,17 @@ export function TransferList() {
     list.data?.pages.flatMap((page) => page.transfers) ?? []
   )
   const stale = list.data !== undefined && (list.isError || first.isError)
+  const rows = useRef<HTMLUListElement>(null)
+  const focusAfter = useFocusAfter()
+
+  // On the last page Show more goes away: focus the first line it added
+  const showMore = () => {
+    const known = transfers.length
+    void list.fetchNextPage().then((result) => {
+      if (result.hasNextPage) return
+      focusAfter(() => rows.current?.querySelectorAll('a')[known] ?? null)
+    })
+  }
 
   return (
     <Card padding="none" className="overflow-hidden">
@@ -114,12 +126,12 @@ export function TransferList() {
                 ? 'empty'
                 : 'ready'
         }
-        minHeight="9rem"
+        minHeight="13rem"
         loadingLabel="Loading your transfers"
         loading={
-          <div className="flex flex-col gap-3 p-6">
-            {Array.from({ length: 3 }, (_, index) => (
-              <Skeleton key={index} className="h-10 w-full" />
+          <div className="flex flex-col gap-7 px-5 py-4 sm:px-6">
+            {Array.from({ length: 5 }, (_, index) => (
+              <Skeleton key={index} className="h-9 w-full" />
             ))}
           </div>
         }
@@ -132,60 +144,43 @@ export function TransferList() {
           onRetry: () => void list.refetch(),
         }}
         empty={{
-          icon: <ArrowLeftRight />,
+          icon: <ArrowDownUp />,
           title: 'No transfers yet',
           description:
             'Your deposits and withdrawals show here once you make one.',
         }}
       >
         {stale && (
-          <div className="border-b border-border px-6 py-3">
+          <div className="border-b border-border px-5 py-3 sm:px-6">
             <StaleNotice />
           </div>
         )}
-        <ul className="flex flex-col">
+        <ul ref={rows} className="flex flex-col">
           {transfers.map((transfer) => (
             <li
               key={transfer.id}
               className="border-t border-border first:border-t-0"
             >
-              <Link
+              <MovementRow
                 href={`/app/transfers/${transfer.id}`}
-                className="flex items-center justify-between gap-4 px-6 py-4 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <span className="flex flex-col gap-0.5">
-                  <span className="text-body-sm font-medium text-fg">
-                    {transfer.kind === 'deposit' ? 'Deposit' : 'Withdrawal'}
-                  </span>
-                  <time
-                    dateTime={transfer.createdAt}
-                    className="text-caption text-fg-subtle"
-                  >
-                    {dateFormat.format(new Date(transfer.createdAt))}
-                  </time>
-                </span>
-                <span className="flex flex-wrap items-center justify-end gap-3">
-                  <AmountDisplay
-                    value={transfer.amount}
-                    {...displayOfAsset(
-                      transfer.asset.code,
-                      transfer.asset.scale
-                    )}
-                    className="font-medium text-fg"
-                  />
-                  <TransferStatusPill state={transfer.state} />
-                </span>
-              </Link>
+                icon={<TransferIcon kind={transfer.kind} />}
+                title={transferWord(transfer)}
+                detail={counterpartyOf(transfer)}
+                shortDetail={counterpartyOf(transfer, { short: true })}
+                at={transfer.createdAt}
+                status={<TransferStatusPill state={transfer.state} />}
+                amount={<TransferAmount transfer={transfer} />}
+              />
             </li>
           ))}
         </ul>
         {list.hasNextPage && (
-          <div className="border-t border-border px-6 py-4">
+          <div className="border-t border-border p-3">
             <Button
-              variant="outline"
-              size="sm"
+              variant="ghost"
+              fullWidth
               loading={list.isFetchingNextPage}
-              onClick={() => void list.fetchNextPage()}
+              onClick={showMore}
             >
               Show more
             </Button>

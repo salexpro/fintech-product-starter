@@ -14,6 +14,13 @@ export interface Quote {
   validUntil: Date
 }
 
+/** What an instrument cost at a moment. A history is a list of these. */
+export interface PricePoint {
+  at: Date
+  /** The price of one whole share, at the instrument's price scale. */
+  price: bigint
+}
+
 /** The codes the API answers with when it cannot say a price. */
 export const MARKET_ERROR_CODES = {
   /** The market data provider did not answer. Try again shortly. */

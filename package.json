@@ -1,7 +1,7 @@
 {
   "name": "fintech-product-starter",
   "description": "A Next.js starter for fintech products, with money movement, compliance and security worked out from the first commit",
-  "version": "1.0.2",
+  "version": "1.3.0",
   "private": true,
   "author": "Alex <dev@salex.pro>",
   "engines": {
@@ -16,7 +16,10 @@
   "dependencies": {
     "@acme/design-tokens": "workspace:*",
     "@acme/ui": "workspace:*",
+    "@better-auth/passkey": "1.7.27",
     "@better-auth/utils": "0.5.1",
+    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/server": "^13.3.3",
     "@tanstack/react-query": "^5.108.2",
     "@vercel/analytics": "^2.0.1",
     "better-auth": "^1.7.27",
@@ -29,6 +32,7 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "server-only": "^0.0.1",
+    "tigerbeetle-node": "0.18.1",
     "uqr": "^0.1.3",
     "zod": "catalog:"
   },
@@ -59,10 +63,15 @@
     "db:studio": "drizzle-kit studio",
     "demo:seed": "tsx --conditions=react-server scripts/demo/seed.ts",
     "demo:reset": "tsx --conditions=react-server scripts/demo/reset.ts",
+    "demo:screens": "tsx scripts/demo/screens.ts",
     "persona:code": "tsx --conditions=react-server scripts/dev/persona-code.ts",
+    "mail:last": "tsx --conditions=react-server scripts/dev/mail-last.ts",
     "persona:fund": "tsx --conditions=react-server scripts/dev/persona-fund.ts",
+    "ledger:compare": "tsx --conditions=react-server scripts/ledger/compare.ts",
+    "ledger:bench": "tsx --conditions=react-server scripts/ledger/bench.ts",
     "api:generate": "tsx --conditions=react-server scripts/api/generate.ts",
     "api:check": "tsx --conditions=react-server scripts/api/generate.ts --check",
+    "api:breaking": "node scripts/api/breaking.mjs",
     "check:build": "node scripts/check-build.mjs",
     "check:prose": "node scripts/check-prose.mjs",
     "leak-scan": "node scripts/leak-scan.mjs",

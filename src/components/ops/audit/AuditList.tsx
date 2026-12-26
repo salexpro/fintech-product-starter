@@ -1,16 +1,9 @@
 'use client'
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
-import { useId } from 'react'
 import { z } from 'zod'
 
-import {
-  Badge,
-  DataTable,
-  type DataTableColumn,
-  type DataTableLinkProps,
-} from '@acme/ui'
+import { Badge, ShortId, type DataTableColumn } from '@acme/ui'
 import {
   AUDIT_ACTIONS,
   AUDIT_ENTITY_TYPES,
@@ -18,11 +11,11 @@ import {
   type AuditEntityType,
   type AuditSeverity,
 } from '~domain/audit/types'
-import { CursorPager } from '~components/data/CursorPager'
 import { FilterBar } from '~components/data/FilterBar'
-import { formatTime } from '~components/ops/holds/holds-query'
-import { errorMessage } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
+import { RecordTable } from '~components/data/RecordTable'
+import { formatListTime } from '~components/ops/format'
+import { RowLink } from '~components/ops/list-parts'
+import { Toolbar } from '~components/ops/ListPage'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import {
@@ -49,24 +42,33 @@ const ACTOR_OPTIONS = [
 
 /** The kinds of record the log names, in words. */
 export const TARGET_LABELS: Record<AuditEntityType, string> = {
+  alert: 'Alert',
+  api_key: 'API key',
   api_operation: 'API operation',
+  approval_request: 'Approval request',
   conversion: 'Conversion',
   customer: 'Customer',
+  kyb_application: 'Business review',
   kyc_application: 'Identity review',
   ledger_account: 'Ledger account',
   ledger_journal: 'Journal',
   order: 'Order',
   outbox_event: 'Outbox event',
+  passkey: 'Passkey',
+  recon_break: 'Reconciliation break',
+  recon_source: 'Bank statements',
   screening_hold: 'Hold',
   step_up_grant: 'Step-up grant',
   system_switch: 'Switch',
   transfer: 'Transfer',
   user: 'User',
+  webhook_delivery: 'Webhook delivery',
+  webhook_endpoint: 'Webhook endpoint',
   withdrawal_destination: 'Withdrawal address',
 }
 
 const SEVERITY_OPTIONS = [
-  { value: ANY, label: 'Any' },
+  { value: ANY, label: 'Any severity' },
   { value: 'low', label: 'Low and above' },
   { value: 'medium', label: 'Medium and above' },
   { value: 'high', label: 'High and above' },
@@ -104,14 +106,6 @@ export const auditFilters = defineUrlState({
     .default(''),
 })
 
-function RowLink({ href, children, ...props }: DataTableLinkProps) {
-  return (
-    <Link href={href} {...props}>
-      {children}
-    </Link>
-  )
-}
-
 const targetText = (target: AuditEntrySummary['target']) =>
   TARGET_LABELS[target.type as AuditEntityType] ?? target.type
 
@@ -119,11 +113,14 @@ const columns: DataTableColumn<AuditEntrySummary>[] = [
   {
     id: 'action',
     header: 'What',
+    grow: true,
     cell: (entry) => actionWords(entry.action),
   },
   {
     id: 'who',
     header: 'Who',
+    width: '10rem',
+    onSmall: 'line',
     cell: (entry) => {
       const who = actorText(entry.actor)
       return who.charAt(0).toUpperCase() + who.slice(1)
@@ -132,26 +129,39 @@ const columns: DataTableColumn<AuditEntrySummary>[] = [
   {
     id: 'record',
     header: 'Record',
+    width: '10rem',
+    onSmall: 'line',
+    cell: (entry) => targetText(entry.target),
+  },
+  {
+    id: 'recordId',
+    header: 'Record id',
+    width: '9.5rem',
     hideOnSmall: true,
-    cell: (entry) => (
-      <span className="[overflow-wrap:anywhere]">
-        {targetText(entry.target)} <code>{entry.target.id}</code>
-      </span>
-    ),
+    wideOnly: true,
+    cell: (entry) => <ShortId value={entry.target.id} label="record id" />,
   },
   {
     id: 'severity',
     header: 'Severity',
-    cell: (entry) => {
-      const badge = SEVERITY_BADGES[entry.severity as AuditSeverity]
-      return <Badge tone={badge.tone}>{badge.label}</Badge>
+    width: '6.5rem',
+    onSmall: 'aside',
+    cell: ({ severity }) => {
+      const badge = SEVERITY_BADGES[severity as AuditSeverity]
+      return (
+        <Badge tone={badge.tone} size="sm">
+          {badge.label}
+        </Badge>
+      )
     },
   },
   {
     id: 'at',
     header: 'When',
     numeric: true,
-    cell: (entry) => formatTime(entry.at),
+    width: '8.5rem',
+    onSmall: 'line',
+    cell: (entry) => formatListTime(entry.at),
   },
 ]
 
@@ -164,7 +174,6 @@ export function AuditList() {
   const filters = useUrlState(auditFilters)
   const { actorType, action, targetType, severity, period, targetId, actor } =
     filters.values
-  const tableId = useId()
 
   const query: Omit<AuditListQuery, 'from' | 'to'> = {
     ...(actorType !== ANY ? { actorType } : {}),
@@ -182,8 +191,19 @@ export function AuditList() {
   })
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-3 px-4 pt-4 sm:px-6">
+    <>
+      <Toolbar
+        below={
+          actor !== '' && (
+            <IdFilterNotice
+              label="Only what this person did"
+              value={actor}
+              onClear={() => filters.set({ actor: '' })}
+              clearLabel="Everyone"
+            />
+          )
+        }
+      >
         <FilterBar
           state={filters}
           label="Filter the audit log"
@@ -227,58 +247,26 @@ export function AuditList() {
             invalidMessage: 'An id has letters, digits and dashes only.',
           }}
         />
-        {actor !== '' && (
-          <IdFilterNotice
-            label="Only what this person did"
-            value={actor}
-            onClear={() => filters.set({ actor: '' })}
-            clearLabel="Everyone"
-          />
-        )}
-      </div>
-      {entries.isError && entries.data && (
-        <p className="px-4 text-body-sm text-fg-muted sm:px-6">
-          The log could not be loaded again. These are the rows loaded before.
-        </p>
-      )}
-      <DataTable
-        id={tableId}
-        columns={columns}
+      </Toolbar>
+      <RecordTable
+        what="log entries"
+        query={entries}
         rows={entries.data?.entries}
+        state={filters}
+        columns={columns}
         rowKey={(entry) => entry.id}
         rowHref={(entry) => `/ops/audit/${entry.id}`}
         linkAs={RowLink}
-        caption="Audit rows, newest first"
-        loading={entries.isPending}
-        error={
-          showsLoadError(entries)
-            ? {
-                title: 'The audit log did not load',
-                description: errorMessage(
-                  entries.error,
-                  'Try again in a moment.'
-                ),
-                onRetry: () => void entries.refetch(),
-              }
-            : null
-        }
+        caption="Entries of the audit log, the newest first"
         empty={
           filters.filtered
             ? {
-                title: 'No row matches these filters',
+                title: 'No entry matches these filters',
                 description: 'Clear the filters to see the whole log.',
               }
             : { title: 'The log is empty' }
         }
       />
-      <CursorPager
-        state={filters}
-        nextCursor={entries.data?.nextCursor}
-        loading={entries.isPending || entries.isPlaceholderData}
-        focusTarget={tableId}
-        label="Pages of the audit log"
-        className="px-4 pb-4 sm:px-6"
-      />
-    </div>
+    </>
   )
 }

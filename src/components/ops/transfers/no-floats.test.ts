@@ -25,11 +25,7 @@ const banned: [string, RegExp][] = [
 describe('the transfer components', () => {
   it('are found', () => {
     expect(sources).toEqual(
-      expect.arrayContaining([
-        'TransferDetail.tsx',
-        'TransferRecords.tsx',
-        'TransfersList.tsx',
-      ])
+      expect.arrayContaining(['TransferDetail.tsx', 'TransfersList.tsx'])
     )
   })
 

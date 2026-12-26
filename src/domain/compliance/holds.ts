@@ -79,10 +79,22 @@ export const PROVIDER_REVIEW_REASONS = [
 export type ProviderReviewReason = (typeof PROVIDER_REVIEW_REASONS)[number]
 
 /**
- * Why a person rejected a hold, from a fixed list. A note is a code and
- * never free text: it is stored in tables that cannot be edited, and a
- * sentence typed in a hurry would bring personal data with it.
+ * Why a person decided a hold as they did, from a list for each
+ * decision. Letting money go asks as much of a person as refusing it. A
+ * note is a code and never free text: it is stored in tables that cannot
+ * be edited, and a sentence typed in a hurry would bring personal data
+ * with it. No code is in both lists, so a note says which decision it is
+ * for.
  */
+export const HOLD_RELEASE_NOTES = [
+  'FALSE_MATCH',
+  'KNOWN_COUNTERPARTY',
+  'CHECKED_WITH_CUSTOMER',
+  'FITS_CUSTOMER',
+  'CHECKED_BY_HAND',
+] as const
+export type HoldReleaseNote = (typeof HOLD_RELEASE_NOTES)[number]
+
 export const HOLD_REJECT_NOTES = [
   'CONFIRMED_MATCH',
   'SUSPECTED_FRAUD',
@@ -92,7 +104,17 @@ export const HOLD_REJECT_NOTES = [
 ] as const
 export type HoldRejectNote = (typeof HOLD_REJECT_NOTES)[number]
 
+export type HoldNote = HoldReleaseNote | HoldRejectNote
+
 /** What each note means, for the list a reviewer picks from. */
+export const HOLD_RELEASE_NOTE_LABELS: Record<HoldReleaseNote, string> = {
+  FALSE_MATCH: 'False match',
+  KNOWN_COUNTERPARTY: 'Known counterparty',
+  CHECKED_WITH_CUSTOMER: 'Checked with the customer',
+  FITS_CUSTOMER: 'Fits what is known about the customer',
+  CHECKED_BY_HAND: 'Checked by hand, without the provider',
+}
+
 export const HOLD_REJECT_NOTE_LABELS: Record<HoldRejectNote, string> = {
   CONFIRMED_MATCH: 'The check was right: a confirmed match',
   SUSPECTED_FRAUD: 'Suspected fraud',
@@ -101,10 +123,23 @@ export const HOLD_REJECT_NOTE_LABELS: Record<HoldRejectNote, string> = {
   OUTSIDE_POLICY: 'Outside what the policy allows',
 }
 
-export function isHoldRejectNote(value: unknown): value is HoldRejectNote {
+/** The words of any note, for what shows a decision that was made. */
+export const HOLD_NOTE_LABELS: Record<HoldNote, string> = {
+  ...HOLD_RELEASE_NOTE_LABELS,
+  ...HOLD_REJECT_NOTE_LABELS,
+}
+
+/** The notes each decision takes. */
+export const HOLD_ACTION_NOTES = {
+  release: HOLD_RELEASE_NOTES,
+  reject: HOLD_REJECT_NOTES,
+} as const satisfies Record<HoldAction, readonly HoldNote[]>
+
+/** Whether a note is one the decision takes. */
+export function isHoldNoteFor(action: HoldAction, value: unknown): boolean {
   return (
     typeof value === 'string' &&
-    (HOLD_REJECT_NOTES as readonly string[]).includes(value)
+    (HOLD_ACTION_NOTES[action] as readonly string[]).includes(value)
   )
 }
 

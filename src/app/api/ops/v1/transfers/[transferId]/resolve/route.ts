@@ -17,10 +17,11 @@ export const POST = defineRoute(resolveTransferContract)(async ({
   session,
 }) => {
   // A write route always runs in a transaction
-  const transfer = await resolveTransferRequest(db as Tx, {
+  const { asked, body: answer } = await resolveTransferRequest(db as Tx, {
     transferId: params.transferId,
     to: body.to,
     note: body.note,
+    onlyAsk: body.onlyAsk,
     expectedVersion: body.expectedVersion,
     viewer: {
       id: session.user.id,
@@ -31,8 +32,10 @@ export const POST = defineRoute(resolveTransferContract)(async ({
     now,
     requestId,
   })
+  // Filed for a second person: nothing about the record has changed
+  if (asked) return { status: 202, body: answer }
   // A transfer sent back to a hand-over has a new event, and one sent
   // back to its checks is due now: background work takes it from here
   kickBackgroundWork()
-  return { status: 200, body: transfer }
+  return { status: 200, body: answer }
 })

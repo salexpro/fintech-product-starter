@@ -1,14 +1,18 @@
 import 'server-only'
 
-import { symmetricDecrypt } from 'better-auth/crypto'
 import { and, asc, eq, inArray, ne } from 'drizzle-orm'
 
 import type { Db, Executor } from '~server/db/client'
-import { authSession, authTwoFactor, authUser } from '~server/db/schema'
+import { nameStartsWith } from '~server/db/name-search'
+import { authSession, authUser } from '~server/db/schema'
 
 import type { AuthAdapter, AuthUser } from '../adapter'
 import type { BetterAuth } from './auth'
-import { decodeStoredSecret, matchTotp } from './totp'
+import { localOriginOf } from './local-origin'
+import { createPasskeys } from './passkeys'
+import { endHalfSessions } from './recovered-session'
+import { createRecovery } from './recovery'
+import { confirmedSecret, matchStored } from './second-factor'
 
 const userColumns = {
   id: authUser.id,
@@ -28,35 +32,36 @@ const userColumns = {
  * session token. None of that belongs in a "is this code right" check.
  * The finding is written up in docs/adr/0008. The app now refuses that
  * endpoint inside the session of an enrolled user (served-endpoints.ts).
+ * A step-up with a passkey is checked by the app too (passkeys.ts).
  */
 export function createBetterAuthAdapter({
   auth,
   db,
+  immediateDb = db,
 }: {
   auth: BetterAuth
   db: Db
+  /** For what has to outlive the caller's transaction (getImmediateDb). */
+  immediateDb?: Db
 }): AuthAdapter {
-  /** The user's confirmed authenticator secret, still encrypted. */
-  async function storedTotpSecret(userId: string): Promise<string | null> {
-    const [row] = await db
-      .select({ secret: authTwoFactor.secret })
-      .from(authTwoFactor)
-      .innerJoin(authUser, eq(authUser.id, authTwoFactor.userId))
-      .where(
-        and(
-          eq(authTwoFactor.userId, userId),
-          // An enrolment that was started but never confirmed does not
-          // count: nobody has shown they hold that secret.
-          eq(authTwoFactor.verified, true),
-          eq(authUser.twoFactorEnabled, true)
-        )
-      )
-      .limit(1)
-    return row?.secret ?? null
-  }
+  const siteUrl = new URL(auth.options.baseURL)
+  const passkeys = createPasskeys({
+    immediateDb,
+    relyingPartyId: siteUrl.hostname,
+    // The same origins Better Auth accepts at sign-in: the site's, and in
+    // development the local address the request was sent to
+    originsFor: (url) => [
+      siteUrl.origin,
+      ...(auth.options.trustedOrigins ? localOriginOf({ url }) : []),
+    ],
+    hasAuthenticator: async (executor, userId) =>
+      (await confirmedSecret(executor, userId)) !== null,
+  })
 
   return {
     provider: 'better-auth',
+    passkeys,
+    recovery: createRecovery({ auth, immediateDb }),
 
     async getSession(headers) {
       const found = await auth.api.getSession({ headers })
@@ -79,21 +84,28 @@ export function createBetterAuthAdapter({
 
     stepUp: {
       async methods(session) {
-        return (await storedTotpSecret(session.user.id)) ? ['totp'] : []
+        const [passkey, totp] = await Promise.all([
+          passkeys.has(db, session.user.id),
+          confirmedSecret(db, session.user.id),
+        ])
+        return [
+          ...(passkey ? (['passkey'] as const) : []),
+          ...(totp ? (['totp'] as const) : []),
+        ]
       },
 
-      async verify(session, proof, { now }) {
+      async verify(session, proof, context) {
+        const { now } = context
+        if (proof.method === 'passkey') {
+          return passkeys.verifyStepUp(session, proof, context)
+        }
         if (proof.method !== 'totp') {
           return { ok: false, reason: 'method_not_supported' }
         }
-        const encrypted = await storedTotpSecret(session.user.id)
+        const encrypted = await confirmedSecret(context.db, session.user.id)
         if (!encrypted) return { ok: false, reason: 'not_enrolled' }
 
-        const { secretConfig } = await auth.$context
-        const secret = decodeStoredSecret(
-          await symmetricDecrypt({ key: secretConfig, data: encrypted })
-        )
-        const step = await matchTotp(secret, proof.code, now)
+        const step = await matchStored(auth, encrypted, proof.code, now)
         if (step === null) return { ok: false, reason: 'invalid_proof' }
 
         return {
@@ -124,6 +136,15 @@ export function createBetterAuthAdapter({
           .returning({ id: authSession.id })
         return ended.length
       },
+
+      async revokeAll(executor, userId) {
+        const ended = await executor
+          .delete(authSession)
+          .where(eq(authSession.userId, userId))
+          .returning({ id: authSession.id })
+        await endHalfSessions(executor, userId)
+        return ended.length
+      },
     },
 
     users: {
@@ -152,6 +173,20 @@ export function createBetterAuthAdapter({
           .orderBy(asc(authUser.name), asc(authUser.id))
           .limit(Math.min(Math.max(limit, 1), 200))
           .offset(Math.max(offset, 0))
+      },
+
+      search(executor, query, limit) {
+        return executor
+          .select(userColumns)
+          .from(authUser)
+          .where(
+            'email' in query
+              ? // Better Auth keeps an address in lower case
+                eq(authUser.email, query.email.toLowerCase())
+              : nameStartsWith(authUser.name, query.nameWords)
+          )
+          .orderBy(asc(authUser.name), asc(authUser.id))
+          .limit(limit)
       },
     },
   }

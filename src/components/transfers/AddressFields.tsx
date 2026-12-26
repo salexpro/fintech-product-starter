@@ -14,6 +14,8 @@ import {
   useAnnounce,
 } from '@acme/ui'
 import { useDemoCaps } from '~components/demo/demo-caps'
+import { RoomNote } from '~components/limits/RoomNote'
+import { useMostNow } from '~components/limits/use-room'
 import { demoTransferHint } from '~domain/demo/limits'
 import { ASSETS } from '~domain/money/assets'
 import { describeDestination } from '~domain/transfers/destinations'
@@ -58,6 +60,7 @@ export function AddressFields({
 }: AddressFieldsProps) {
   const destinations = useQuery(destinationsQueryOptions)
   const demoCaps = useDemoCaps()
+  const mostNow = useMostNow('withdrawal', 'ACUSD', available)
   const list = destinations.data?.destinations ?? []
   const none = destinations.isSuccess && list.length === 0
   const addressError =
@@ -76,9 +79,14 @@ export function AddressFields({
       <Field
         label="Amount"
         hint={
-          demoCaps
-            ? demoTransferHint('withdrawal', 'ACUSD')
-            : limitsHint('withdrawal', 'ACUSD')
+          <>
+            {demoCaps
+              ? demoTransferHint('withdrawal', 'ACUSD')
+              : limitsHint('withdrawal', 'ACUSD')}
+            {!amountError && (
+              <RoomNote kind="withdrawal" asset="ACUSD" amount={amount} />
+            )}
+          </>
         }
         error={
           amountError ? <span role="alert">{amountError}</span> : undefined
@@ -99,6 +107,7 @@ export function AddressFields({
           currencyKind={acusd.kind}
           maxDecimals={acusd.scale}
           available={available}
+          maxAmount={mostNow}
           availableLabel={available === undefined ? undefined : 'Available'}
           disabled={disabled}
           placeholder="0.00"
@@ -138,7 +147,9 @@ export function AddressFields({
               >
                 {destination.usable
                   ? describeDestination(destination)
-                  : `${describeDestination(destination)}, from ${whenFormat.format(new Date(destination.usableAfter))}`}
+                  : destination.details === null
+                    ? `${describeDestination(destination)}, add it again to use it`
+                    : `${describeDestination(destination)}, from ${whenFormat.format(new Date(destination.usableAfter))}`}
               </SelectItem>
             ))}
           </SelectContent>

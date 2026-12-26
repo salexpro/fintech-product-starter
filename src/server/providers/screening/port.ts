@@ -46,6 +46,12 @@ export interface ScreeningProviderRequest {
   /** The other side, with its whole reference. Null when there is none. */
   counterparty: { kind: CounterpartyKind; reference: string } | null
   /**
+   * The person who receives a send, when it is not the customer. An
+   * adapter must not repeat it in an error or in `details`. The app
+   * takes it out of both in any case.
+   */
+  recipientName?: string
+  /**
    * Aborted when the app stops waiting, at
    * SCREENING_PROVIDER_DEADLINE_MS. Hand it to the vendor request.
    */

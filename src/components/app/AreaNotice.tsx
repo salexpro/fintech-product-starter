@@ -19,6 +19,16 @@ const notices = {
     description:
       'We could not reach the service behind this page. Nothing was changed. Try again in a moment.',
   },
+  /**
+   * Staff, on a page of the console their role does not open. They are
+   * in the right area, so it does not tell them whom the console is for.
+   */
+  no_permission: {
+    icon: <ShieldX />,
+    title: 'Your role does not open this page',
+    description:
+      'It belongs to another role in the console. If you need it, ask an ops admin.',
+  },
   /** Signed in, without the permission for this area. */
   forbidden: {
     icon: <ShieldX />,
@@ -30,7 +40,7 @@ const notices = {
 
 /**
  * A calm page for an area that cannot be shown: not set up, not
- * reachable, or not for this person. It replaces the area, so nothing
+ * reachable, not for this person, or not for their role. It replaces the area, so nothing
  * behind it renders, and its title is the page's heading.
  */
 export function AreaNotice({
@@ -66,11 +76,16 @@ export function AreaNotice({
         }
         description={notice.description}
         action={
-          action ?? (
+          action ??
+          (kind === 'no_permission' ? (
+            <Button asChild variant="outline">
+              <Link href="/ops">Back to the console</Link>
+            </Button>
+          ) : (
             <Button asChild variant="outline">
               <Link href="/">Go to the home page</Link>
             </Button>
-          )
+          ))
         }
       />
     </Container>

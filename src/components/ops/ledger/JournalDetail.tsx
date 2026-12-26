@@ -1,151 +1,175 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
 
 import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  ContentState,
+  AmountDisplay,
   DataTable,
-  InfoList,
-  InfoRow,
-  Skeleton,
-  Typography,
+  ShortId,
+  type DataTableAmount,
   type DataTableColumn,
-  type DataTableLinkProps,
 } from '@acme/ui'
-import { formatTime } from '~components/ops/holds/holds-query'
-import { errorMessage, isApiError } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
+import { amountDisplayOf } from '~components/ops/format'
+import { customerHref, RowLink } from '~components/ops/list-parts'
+import {
+  Fact,
+  Facts,
+  InWords,
+  MoreLink,
+  Section,
+} from '~components/ops/record/parts'
+import {
+  RecordHeader,
+  RecordLayout,
+  RecordPage,
+} from '~components/ops/record/RecordPage'
+import { journalKindWords } from '~domain/ledger/words'
 
-import { amountText, journalQueryOptions, type Journal } from './ledger-query'
+import { journalQueryOptions, type Journal } from './ledger-query'
 
 type Entry = Journal['entries'][number]
 
-const LINK =
-  'rounded-control text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring'
-
-const SIDE_LABELS = { debit: 'Debit', credit: 'Credit' } as const
+const amountOf = ({ amount, asset }: Entry): DataTableAmount => ({
+  value: amount,
+  ...amountDisplayOf(asset),
+})
 
 const accountHref = (code: string) =>
   `/ops/ledger?account=${encodeURIComponent(code)}`
-
-function RowLink({ href, children, ...props }: DataTableLinkProps) {
-  return (
-    <Link href={href} {...props}>
-      {children}
-    </Link>
-  )
-}
 
 const entryColumns: DataTableColumn<Entry>[] = [
   {
     id: 'account',
     header: 'Account',
-    cell: (entry) => (
-      <span className="flex flex-col">
-        <span>{entry.account.name}</span>
-        <code className="text-caption [overflow-wrap:anywhere] text-fg-muted">
-          {entry.account.code}
-        </code>
-      </span>
+    grow: true,
+    cell: (entry) => entry.account.name,
+  },
+  {
+    id: 'code',
+    header: 'Code',
+    width: '14rem',
+    cell: ({ account }) => (
+      <ShortId value={account.code} label="account code" />
     ),
   },
-  { id: 'side', header: 'Side', cell: (entry) => SIDE_LABELS[entry.side] },
-  { id: 'bucket', header: 'Bucket', cell: (entry) => entry.bucket.name },
   {
-    id: 'amount',
-    header: 'Amount',
-    numeric: true,
-    cell: (entry) => amountText(entry.amount, entry.asset),
+    id: 'bucket',
+    header: 'Bucket',
+    width: '9rem',
+    onSmall: 'line',
+    cell: (entry) => entry.bucket.name,
+  },
+  {
+    id: 'debit',
+    header: 'Debit',
+    width: '10rem',
+    unit: 'ACUSD',
+    amount: (entry) => (entry.side === 'debit' ? amountOf(entry) : null),
+  },
+  {
+    id: 'credit',
+    header: 'Credit',
+    width: '10rem',
+    unit: 'ACUSD',
+    amount: (entry) => (entry.side === 'credit' ? amountOf(entry) : null),
   },
 ]
 
+/**
+ * The amount of the journal, where it has one: when every entry is of the
+ * same amount. A fill with a fee, or a conversion, has more than one.
+ */
+function amountOfJournal({ entries }: Journal): Entry | null {
+  const [first] = entries
+  return first &&
+    entries.every(
+      ({ amount, asset }) => amount === first.amount && asset === first.asset
+    )
+    ? first
+    : null
+}
+
+/** The customers whose accounts it moved: one, or none. */
+const customersOf = ({ entries }: Journal): string[] => [
+  ...new Set(entries.flatMap(({ account }) => account.customerId ?? [])),
+]
+
 function JournalView({ journal }: { journal: Journal }) {
+  const one = amountOfJournal(journal)
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <Typography variant="h2" as="h1" className="break-all">
-          {journal.kind}
-        </Typography>
-        <Typography tone="muted">
-          Posted {formatTime(journal.postedAt)}. A journal is never changed: one
-          that was wrong is undone by another.
-        </Typography>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle as="h2">The journal</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <InfoList>
-            <InfoRow
-              label="Reference"
-              value={
-                <Link
-                  href={`/ops/ledger?reference=${encodeURIComponent(journal.reference)}`}
-                  className={`[overflow-wrap:anywhere] ${LINK}`}
-                >
-                  {journal.reference}
-                </Link>
-              }
-            />
-            {journal.memo && <InfoRow label="Memo" value={journal.memo} />}
-            {journal.reversesJournalId && (
-              <InfoRow
-                label="Undoes"
-                value={
-                  <Link
-                    href={`/ops/ledger/${journal.reversesJournalId}`}
-                    className={`break-all ${LINK}`}
-                  >
-                    {journal.reversesJournalId}
-                  </Link>
-                }
-              />
+    <>
+      <RecordHeader
+        title={
+          <>
+            {journalKindWords(journal.kind)}
+            {one && (
+              <>
+                , <AmountDisplay {...amountOf(one)} />
+              </>
             )}
-            <InfoRow
-              label="Undone by"
-              value={
-                journal.reversedBy ? (
-                  <Link
-                    href={`/ops/ledger/${journal.reversedBy}`}
-                    className={`break-all ${LINK}`}
-                  >
-                    {journal.reversedBy}
-                  </Link>
-                ) : (
-                  'Nothing'
-                )
-              }
-            />
-            <InfoRow
-              label="Journal id"
-              value={<code className="break-all">{journal.id}</code>}
-            />
-          </InfoList>
-        </CardContent>
-      </Card>
-
-      <Card padding="none" className="overflow-hidden">
-        <DataTable
-          columns={entryColumns}
-          rows={journal.entries}
-          rowKey={(entry) =>
-            `${entry.account.code}:${entry.asset}:${entry.bucket.code}`
-          }
-          rowHref={(entry) => accountHref(entry.account.code)}
-          linkAs={RowLink}
-          caption="Entries, debits first. Each links to the journals of its account."
-          showCaption
-          empty={{ title: 'No entries' }}
-        />
-      </Card>
-    </div>
+          </>
+        }
+      >
+        A journal is never changed. One that was wrong is undone by another.
+      </RecordHeader>
+      <RecordLayout
+        aside={
+          <Section title="Journal">
+            <Facts>
+              <Fact label="Kind">
+                <InWords
+                  words={journalKindWords(journal.kind)}
+                  code={journal.kind}
+                />
+              </Fact>
+              <Fact label="Posted" at={journal.postedAt} />
+              <Fact label="Memo">{journal.memo}</Fact>
+              <Fact label="Journal id">
+                <ShortId value={journal.id} label="journal id" />
+              </Fact>
+              <Fact label="Reference">
+                <ShortId value={journal.reference} label="reference" />
+              </Fact>
+            </Facts>
+            <MoreLink
+              href={`/ops/ledger?reference=${encodeURIComponent(journal.reference)}`}
+            >
+              Every journal of this record
+            </MoreLink>
+            {customersOf(journal).map((id) => (
+              <MoreLink key={id} href={customerHref(id)}>
+                Open the customer
+              </MoreLink>
+            ))}
+            {journal.reversesJournalId && (
+              <MoreLink href={`/ops/ledger/${journal.reversesJournalId}`}>
+                The journal it undoes
+              </MoreLink>
+            )}
+            {journal.reversedBy && (
+              <MoreLink href={`/ops/ledger/${journal.reversedBy}`}>
+                The journal that undid it
+              </MoreLink>
+            )}
+          </Section>
+        }
+      >
+        <Section title="Entries" flush>
+          <DataTable
+            columns={entryColumns}
+            rows={journal.entries}
+            rowKey={(entry) =>
+              `${entry.account.code}:${entry.asset}:${entry.bucket.code}`
+            }
+            rowHref={(entry) => accountHref(entry.account.code)}
+            linkAs={RowLink}
+            caption="Entries, debits first. Each links to the journals of its account."
+            empty={{ title: 'No entries' }}
+            minHeight={0}
+          />
+        </Section>
+      </RecordLayout>
+    </>
   )
 }
 
@@ -155,41 +179,13 @@ function JournalView({ journal }: { journal: Journal }) {
  */
 export function JournalDetail({ journalId }: { journalId: string }) {
   const journal = useQuery(journalQueryOptions(journalId))
-  const missing = isApiError(journal.error) && journal.error.status === 404
-
   return (
-    <div className="flex flex-col gap-4">
-      <Link href="/ops/ledger" className={`self-start text-body-sm ${LINK}`}>
-        The ledger
-      </Link>
-      <ContentState
-        status={
-          journal.isPending
-            ? 'loading'
-            : showsLoadError(journal)
-              ? 'error'
-              : 'ready'
-        }
-        minHeight="16rem"
-        loadingLabel="Loading the journal"
-        loading={
-          <div className="flex flex-col gap-4">
-            <Skeleton className="h-9 w-2/3" />
-            <Skeleton className="h-40 w-full" />
-          </div>
-        }
-        error={{
-          title: missing
-            ? 'There is no such journal'
-            : 'The journal did not load',
-          description: missing
-            ? 'Check the link, or go back to the ledger.'
-            : errorMessage(journal.error, 'Try again in a moment.'),
-          onRetry: missing ? undefined : () => void journal.refetch(),
-        }}
-      >
-        {journal.data && <JournalView journal={journal.data} />}
-      </ContentState>
-    </div>
+    <RecordPage
+      back={{ href: '/ops/ledger', label: 'The ledger' }}
+      noun="journal"
+      query={journal}
+    >
+      {(data) => <JournalView journal={data} />}
+    </RecordPage>
   )
 }

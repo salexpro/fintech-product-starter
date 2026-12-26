@@ -17,8 +17,10 @@ import type { Role } from '~domain/authz/roles'
 import type { GateAnswer } from '~domain/ops/gate'
 import { meQueryKey } from '~components/auth/use-me'
 import { STALE_COPY_MESSAGE } from '~lib/api/conflict'
+import type { StepUpScope } from '~domain/step-up/policy'
 import { ApiError } from '~lib/api/errors'
 import type { Me } from '~lib/api/types'
+import type { OperationId } from '~lib/api/operations.gen'
 import { stepUpStore } from '~lib/auth/step-up-store'
 import {
   registerStepUpUi,
@@ -180,6 +182,7 @@ function setup({
     </QueryClientProvider>
   )
   return {
+    client,
     retry,
     fail,
     refetch,
@@ -204,6 +207,32 @@ async function failWith(label: string | null) {
   await userEvent.click(within(dialog).getByRole('button', { name: 'Fail' }))
   return dialog
 }
+
+describe('OpsAction: what else the console keeps', () => {
+  const LIST = ['the list of transfers']
+  const isOld = (client: QueryClient) =>
+    client.getQueryState(LIST)?.isInvalidated
+
+  it('is old once an action went through, whichever record it was about', async () => {
+    const { client } = setup()
+    client.setQueryData(LIST, ['tr_1'])
+    await userEvent.click(retryButton())
+    expect(await screen.findByText('Sent to the bank again.')).toBeVisible()
+    expect(isOld(client)).toBe(true)
+  })
+
+  it('stays as it is when nothing was done', async () => {
+    const { client } = setup({
+      retry: vi.fn(async () => {
+        throw problem(500, 'INTERNAL', 'Something went wrong.')
+      }),
+    })
+    client.setQueryData(LIST, ['tr_1'])
+    await userEvent.click(retryButton())
+    expect(await screen.findByText(/went wrong/)).toBeVisible()
+    expect(isOld(client)).toBe(false)
+  })
+})
 
 describe('OpsAction: an action the gate does not allow', () => {
   it('is disabled, with the reason as text next to it', () => {
@@ -588,7 +617,7 @@ describe('OpsAction: step-up', () => {
     )
     expect(
       screen.getByRole('button', { name: 'Release' })
-    ).toHaveAccessibleDescription('Asks for your authenticator code first')
+    ).toHaveAccessibleDescription('Asks you to verify it is you first')
     expect(screen.getByRole('button', { name: 'Release' })).toHaveAttribute(
       'data-step-up',
       'required'
@@ -599,6 +628,22 @@ describe('OpsAction: step-up', () => {
   })
 })
 
+/**
+ * How the server refuses a write whose code is good for one request: it says
+ * which one, and the client keeps what was sent, so the code covers just that.
+ */
+function wantsCode(): ApiError {
+  const error = new ApiError(403, {
+    type: 'about:blank',
+    title: 'Forbidden',
+    status: 403,
+    code: 'STEP_UP_REQUIRED',
+    scope: 'ops:hold:release',
+  } as ConstructorParameters<typeof ApiError>[1])
+  error.refusedRequest = { params: { holdId: RECORD.id } }
+  return error
+}
+
 describe('OpsAction: step-up enforced', () => {
   const unregister: (() => void)[] = []
   afterEach(() => {
@@ -607,7 +652,7 @@ describe('OpsAction: step-up enforced', () => {
   })
 
   /** A prompt the test answers, standing in for the code dialog. */
-  function prompt() {
+  function prompt(scope: StepUpScope = 'ops:hold:release') {
     let answer: (outcome: StepUpOutcome) => void = () => {}
     const ui: StepUpUi = {
       prompt: vi.fn(
@@ -622,7 +667,7 @@ describe('OpsAction: step-up enforced', () => {
           answer({
             status: 'verified',
             grant: {
-              scope: 'ops:hold:release',
+              scope,
               expiresAt: new Date(Date.now() + 600_000),
               singleUse: false,
             },
@@ -632,8 +677,14 @@ describe('OpsAction: step-up enforced', () => {
     }
   }
 
-  function renderRelease(confirm = false) {
-    const send = vi.fn(async () => ({ ...RECORD, version: 4 }))
+  function renderRelease(
+    confirm = false,
+    operationId: OperationId = 'releaseHold'
+  ) {
+    // The server refuses the first try, and takes the one after the code
+    const send = vi
+      .fn(async () => ({ ...RECORD, version: 4 }))
+      .mockRejectedValueOnce(wantsCode())
     const client = new QueryClient()
     client.setQueryData(meQueryKey, me(['ops_admin'], true))
     render(
@@ -647,8 +698,8 @@ describe('OpsAction: step-up enforced', () => {
               id: 'release',
               label: 'Release',
               gate: allowed,
-              // A route behind ops:hold:release
-              operationId: 'releaseHold',
+              // A route behind ops:hold:release, unless a test says so
+              operationId,
               ...(confirm ? { confirm: { title: 'Release this hold?' } } : {}),
               send,
               success: 'Released.',
@@ -663,31 +714,59 @@ describe('OpsAction: step-up enforced', () => {
     }
   }
 
-  it('asks for a code first, and sends only once it is given', async () => {
+  it('asks for a code for the request the server refused, and sends that again', async () => {
     const { ui, verify } = prompt()
     const { send, button } = renderRelease()
 
     await userEvent.click(button())
 
-    expect(ui.prompt).toHaveBeenCalledWith({ scope: 'ops:hold:release' })
-    expect(send).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(ui.prompt).toHaveBeenCalledWith({
+        scope: 'ops:hold:release',
+        request: { params: { holdId: RECORD.id } },
+        approval: undefined,
+      })
+    )
+    expect(send).toHaveBeenCalledOnce()
+    expect(screen.queryByText('Released.')).toBeNull()
     expect(button()).toHaveAttribute('aria-busy', 'true')
 
     await verify()
 
     expect(await screen.findByText('Released.')).toBeVisible()
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks first, and sends only then, where a code covers a while', async () => {
+    const { ui, verify } = prompt('ops:outbox:switch')
+    const { send, button } = renderRelease(false, 'setOutboxSwitch')
+    send.mockReset()
+    send.mockResolvedValue({ ...RECORD, version: 4 })
+
+    await userEvent.click(button())
+    expect(ui.prompt).toHaveBeenCalledWith({
+      scope: 'ops:outbox:switch',
+      request: undefined,
+      approval: undefined,
+    })
+    expect(send).not.toHaveBeenCalled()
+
+    await verify()
+    expect(await screen.findByText('Released.')).toBeVisible()
     expect(send).toHaveBeenCalledOnce()
   })
 
-  it('sends nothing when the prompt is closed, and says nothing went wrong', async () => {
-    const { cancel } = prompt()
+  it('does nothing when the prompt is closed, and says nothing went wrong', async () => {
+    const { ui, cancel } = prompt()
     const { send, button } = renderRelease()
 
     await userEvent.click(button())
+    await waitFor(() => expect(ui.prompt).toHaveBeenCalled())
     await cancel()
 
     await waitFor(() => expect(button()).not.toHaveAttribute('aria-busy'))
-    expect(send).not.toHaveBeenCalled()
+    // Refused for want of a code, and not sent again
+    expect(send).toHaveBeenCalledOnce()
     expect(screen.queryByText('Released.')).toBeNull()
     expect(document.querySelector('.text-danger-100')).toBeNull()
     expect(button()).toBeEnabled()
@@ -696,11 +775,13 @@ describe('OpsAction: step-up enforced', () => {
   it('does not ask again within a grant this tab knows of', async () => {
     const { ui } = prompt()
     stepUpStore.remember({
-      scope: 'ops:hold:release',
+      scope: 'ops:outbox:switch',
       expiresAt: new Date(Date.now() + 600_000),
       singleUse: false,
     })
-    const { send, button } = renderRelease()
+    const { send, button } = renderRelease(false, 'setOutboxSwitch')
+    send.mockReset()
+    send.mockResolvedValue({ ...RECORD, version: 4 })
 
     await userEvent.click(button())
 
@@ -820,6 +901,9 @@ describe('OpsAction: step-up enforced', () => {
 
     const client = new QueryClient()
     client.setQueryData(meQueryKey, me(['ops_admin'], true))
+    // Refused for want of a code the first time, as the server does
+    let sent = 0
+
     function Screen() {
       const [record, setRecord] = useState(RECORD)
       return (
@@ -839,11 +923,15 @@ describe('OpsAction: step-up enforced', () => {
                 gate: record.state === 'parked' ? allowed : NOT_PARKED,
                 operationId: 'releaseHold',
                 confirm: { title: 'Release this hold?' },
-                send: async (body) => ({
-                  ...RECORD,
-                  version: body.expectedVersion + 1,
-                  state: 'settled' as const,
-                }),
+                send: async (body) => {
+                  sent += 1
+                  if (sent === 1) throw wantsCode()
+                  return {
+                    ...RECORD,
+                    version: body.expectedVersion + 1,
+                    state: 'settled' as const,
+                  }
+                },
                 onDone: (next) => setRecord(next),
                 success: 'Released.',
               }),
@@ -906,8 +994,8 @@ describe('OpsAction: step-up enforced', () => {
     }
   })
 
-  it('keeps the dialog open, with nothing sent, when the prompt is closed after a confirm', async () => {
-    const { cancel } = prompt()
+  it('keeps the dialog open, with nothing done, when the prompt is closed after a confirm', async () => {
+    const { ui, cancel } = prompt()
     const { send, button } = renderRelease(true)
 
     await userEvent.click(button())
@@ -915,13 +1003,70 @@ describe('OpsAction: step-up enforced', () => {
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Release' })
     )
+    await waitFor(() => expect(ui.prompt).toHaveBeenCalled())
     await cancel()
 
     expect(
       await within(dialog).findByText(
-        'Nothing was sent. Verify it is you to go on.'
+        'Nothing was done. Verify it is you to go on.'
       )
     ).toBeVisible()
-    expect(send).not.toHaveBeenCalled()
+    expect(send).toHaveBeenCalledOnce()
+    expect(screen.queryByText('Released.')).toBeNull()
+  })
+})
+
+describe('OpsAction: an answer that holds a secret', () => {
+  it('leaves no copy of it in the mutation cache once it is handled', async () => {
+    const client = new QueryClient()
+    client.setQueryData(meQueryKey, me(['ops_admin']))
+    const shown = vi.fn()
+    render(
+      <QueryClientProvider client={client}>
+        <OpsActions
+          record={RECORD}
+          refetch={async () => undefined}
+          permission="ops:integrations:manage"
+          actions={[
+            opsAction({
+              id: 'rotate',
+              label: 'Rotate secret',
+              gate: allowed,
+              operationId: 'rotateWebhookSecret',
+              answerHoldsSecret: true,
+              send: async () => ({ secret: 'whsec_shown_once' }),
+              onDone: (result) => shown(result.secret),
+              success: 'Rotated.',
+            }),
+            opsAction({
+              id: 'pause',
+              label: 'Pause',
+              gate: allowed,
+              operationId: 'setWebhookEndpointStatus',
+              send: async () => ({ status: 'paused' }),
+              onDone: () => {},
+              success: 'Paused.',
+            }),
+          ]}
+        />
+      </QueryClientProvider>
+    )
+    const answers = () =>
+      client
+        .getMutationCache()
+        .getAll()
+        .map((mutation) => mutation.state.data)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Rotate secret' }))
+    expect(await screen.findByText('Rotated.')).toBeVisible()
+    expect(shown).toHaveBeenCalledWith('whsec_shown_once')
+    await waitFor(() =>
+      expect(answers()).not.toContainEqual({ secret: 'whsec_shown_once' })
+    )
+
+    // An answer with no secret stays, as React Query keeps any other
+    await userEvent.click(screen.getByRole('button', { name: 'Pause' }))
+    expect(await screen.findByText('Paused.')).toBeVisible()
+    expect(answers()).toContainEqual({ status: 'paused' })
   })
 })

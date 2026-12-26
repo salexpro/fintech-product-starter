@@ -20,9 +20,15 @@ Better Auth uses it for two things:
 
 - It **signs the session cookie**. A cookie signed with another secret
   is not a session.
-- It **encrypts every authenticator secret** in `auth_two_factor`, and
-  the backup codes next to them. The app's own step-up check decrypts
-  them with the same key (`src/server/auth/better-auth/adapter.ts`).
+- It **encrypts every authenticator secret** in `auth_two_factor`. The app's
+  own step-up check decrypts them with the same key
+  (`src/server/auth/better-auth/second-factor.ts`).
+
+Backup codes do not depend on it. They are hashes with a salt of their own.
+
+The app derives one more key from it, under a label of its own: the
+key that **encrypts the signing secret of every webhook endpoint**
+(`src/server/integrations/secret-box.ts`).
 
 ### What a rotation does
 
@@ -32,12 +38,24 @@ Better Auth uses it for two things:
   replaced: a secret encrypted with the old value cannot be read with
   the new one. Each person would have to set up their authenticator
   app again, and until then they cannot pass a second factor, at
-  sign-in or for step-up.
+  sign-in or for step-up. **A backup code still signs them in**, and leads to
+  setting the app up again. Nothing leaves their account for a day after it.
+- **Webhooks stop going out** if the old secret is simply replaced.
+  Each try fails with "The signing secret could not be read" and sends
+  nothing. An admin gives each endpoint a new secret in
+  `/ops/integrations`, and hands it to the receiver. The old secret no
+  longer opens, so the rotation keeps no overlap whichever is chosen,
+  and the next webhook is signed with the new secret alone. Deliveries
+  that failed meanwhile can be sent again
+  ([the runbook](stuck-background-work.md#5-a-webhook-endpoint-that-keeps-failing)).
+  The app reads `AUTH_SECRET` itself for this key, so a rotation with
+  versions (below), which keeps `AUTH_SECRET`, leaves webhooks working.
 
-In the demo the second point does not matter for long: the nightly
-reset empties the database and writes the personas' authenticator
-secrets again, with the new value. With real people it matters a great
-deal, so a real product rotates with versions (below).
+In the demo the second and third points do not matter for long: the
+nightly reset empties the database, writes the personas' authenticator
+secrets again with the new value, and gives the world's webhook
+endpoint a new secret. With real people it matters a great deal, so a
+real product rotates with versions (below).
 
 ### Steps, for the demo
 

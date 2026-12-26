@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, lt, sql } from 'drizzle-orm'
+import { and, eq, isNotNull, sql } from 'drizzle-orm'
 import {
   afterAll,
   afterEach,
@@ -42,14 +42,13 @@ import { isIdempotencyKeyViolation } from '~server/db/errors'
 import {
   auditLog,
   customers,
-  ledgerBalances,
   ledgerJournals,
   mockProviderRecords,
   outboxEvents,
   transfers,
 } from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
-import { balanceOf, customerBalances, health, post } from '~server/ledger'
+import { balanceOf, customerBalances, health } from '~server/ledger'
 import { append } from '~server/outbox/append'
 import {
   createHandlerRegistry,
@@ -62,8 +61,17 @@ import { railsProvider } from '~server/providers/rails'
 import { setSwitch } from '~server/system/switches'
 import { timelineOf } from '~server/transitions/record'
 import { runBackgroundWork } from '~server/work/run'
-import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
+import {
+  buyTestShares,
+  createTestCustomer,
+  fundTestCustomer,
+} from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import {
+  customersBelowZero,
+  postJournals as post,
+} from '~test/setup/test-ledger'
+import { OWN_WALLET } from '~test/setup/test-transfer'
 
 import {
   createDeposit,
@@ -128,16 +136,7 @@ async function expectLedgerHealthy() {
     unbalancedJournals: [],
     balanceMismatches: [],
   })
-  const negative = await t.db
-    .select()
-    .from(ledgerBalances)
-    .where(
-      and(
-        eq(ledgerBalances.accountKind, 'customer'),
-        lt(ledgerBalances.amount, 0n)
-      )
-    )
-  expect(negative).toEqual([])
+  expect(await customersBelowZero(t)).toEqual([])
 }
 
 // After every scenario
@@ -245,11 +244,18 @@ const journalsOf = async (transferId: string) =>
       .orderBy(ledgerJournals.postedAt, ledgerJournals.kind)
   ).map((row) => row.kind)
 
+// The transfer's own events. What other systems are told about it is
+// an announcement of its own (src/server/integrations)
 const eventsOf = (transferId: string) =>
   t.db
     .select()
     .from(outboxEvents)
-    .where(eq(outboxEvents.aggregateId, transferId))
+    .where(
+      and(
+        eq(outboxEvents.aggregateType, 'transfer'),
+        eq(outboxEvents.aggregateId, transferId)
+      )
+    )
     .orderBy(outboxEvents.id)
 
 async function deposit(customerId: string, cents: bigint) {
@@ -478,9 +484,14 @@ describe('a deposit', () => {
       // Buy one share at 100.00 and sell it at 150.00, each fill
       // settled at once, as the mock broker does
       const customerId = customer.id
-      const buy = { orderId: 'ord-late-buy', customerId, amount: 100_00n }
+      const [bought, sold] = [crypto.randomUUID(), crypto.randomUUID()]
+      const buy = {
+        orderId: crypto.randomUUID(),
+        customerId,
+        amount: 100_00n,
+      }
       const sell = {
-        orderId: 'ord-late-sell',
+        orderId: crypto.randomUUID(),
         customerId,
         symbol: 'ACME' as const,
         quantity: 1_000_000n,
@@ -494,17 +505,17 @@ describe('a deposit', () => {
       })
       await withTx(t.db, async (tx) => {
         await post(tx, buyLocked(buy))
-        await post(tx, buyFilled(fillOf('fil-late-buy', 100_00n)))
+        await post(tx, buyFilled(fillOf(bought, 100_00n)))
         await post(
           tx,
-          tradeSettled({ fillId: 'fil-late-buy', side: 'buy', amount: 100_00n })
+          tradeSettled({ fillId: bought, side: 'buy', amount: 100_00n })
         )
         await post(tx, sellLocked(sell))
-        await post(tx, sellFilled(fillOf('fil-late-sell', 150_00n)))
+        await post(tx, sellFilled(fillOf(sold, 150_00n)))
         await post(
           tx,
           tradeSettled({
-            fillId: 'fil-late-sell',
+            fillId: sold,
             side: 'sell',
             amount: 150_00n,
           })
@@ -909,9 +920,12 @@ describe('a deposit', () => {
     const created = await deposit(customer.id, 60_14n)
     await driveUntil(created.id, inState('settled'))
 
-    // Most of it goes out again before the bank takes it back
-    const spending = await withdraw(customer.id, 50_00n)
-    await driveUntil(spending.id, inState('settled'))
+    // Most of it goes into shares before the bank takes it back. It cannot
+    // leave yet
+    await expect(withdraw(customer.id, 50_00n)).rejects.toMatchObject({
+      code: 'DEPOSIT_NOT_CLEARED',
+    })
+    await buyTestShares(t, customer.id, { cents: 50_00n })
     const before = await usdOf(customer.id)
     expect(before.available).toBe(10_14n)
 
@@ -1189,8 +1203,9 @@ describe('a withdrawal', () => {
         })
       )
 
-    // The second waits on the key's unique index, then fails on it:
-    // a route answers that 409 IDEMPOTENCY_CONFLICT (ADR 0005, layer 3)
+    // Both rows have the id the key gives. The second waits on it, then
+    // fails: a route answers that 409 IDEMPOTENCY_CONFLICT (ADR 0005,
+    // layer 3)
     const results = await Promise.allSettled([once(), once()])
     expect(results.map((result) => result.status).sort()).toEqual([
       'fulfilled',
@@ -1659,7 +1674,7 @@ describe('the ledger behind a customer', () => {
 
 /** Gives a customer ACUSD the way the product does: dollars in, then a mint. */
 async function fundAcusd(customerId: string, cents: bigint) {
-  const reference = `test_mint_${crypto.randomUUID()}`
+  const reference = crypto.randomUUID()
   const deposit = { transferId: reference, customerId, amount: cents }
   const mint = { conversionId: reference, customerId, usdAmount: cents }
   await withTx(t.db, async (tx) => {
@@ -1692,6 +1707,7 @@ async function anAddress(customerId: string, coolOffHours = 0) {
       customerId,
       label: `Wallet ${addressCount}`,
       address,
+      details: OWN_WALLET,
       actor: jordan,
       now: clock,
       coolOffHours,
@@ -1769,6 +1785,7 @@ describe('a withdrawal to an address', () => {
     const timeline = await transferTimeline(t.db, settled)
     expect(timeline.map((entry) => entry.title)).toEqual([
       'Withdrawal requested',
+      "Checking the recipient's details",
       'Sent to the network',
       'Confirmed',
     ])
@@ -1848,6 +1865,7 @@ describe('a withdrawal to an address', () => {
           customerId: customer.id,
           label: 'The same one',
           address: first.address.toUpperCase().replace('0X', '0x'),
+          details: OWN_WALLET,
           actor: jordan,
           now: clock,
         })
@@ -2107,6 +2125,27 @@ describe('a parked transfer', () => {
     expect(events.at(-1)).toMatchObject({ status: 'done', attempts: 1 })
   })
 
+  it('stays settled when a person keeps a late return, also once the customer has the money again', async () => {
+    const customer = await createTestCustomer(t)
+    const created = await deposit(customer.id, 60_14n)
+    await driveUntil(created.id, inState('settled'))
+    await buyTestShares(t, customer.id, { cents: 50_00n })
+    await driveUntil(created.id, inState('parked'))
+
+    const kept = await unpark(created.id, { to: 'settled' })
+    expect(kept).toMatchObject({ state: 'settled', nextAttemptAt: null })
+
+    // The bank would say again that it came back, and it could be booked now
+    await fundTestCustomer(t, customer.id, 100_00n)
+    const before = await usdOf(customer.id)
+    for (let round = 0; round < 3; round += 1) {
+      advance(60 * 60)
+      await work()
+    }
+    expect((await rowOf(created.id)).state).toBe('settled')
+    expect(await usdOf(customer.id)).toEqual(before)
+  })
+
   it('is counted as stuck, found by its state, and moved by the script of the runbook', async () => {
     const customer = await createTestCustomer(t)
     await fundTestCustomer(t, customer.id, 100_00n)
@@ -2162,7 +2201,7 @@ describe('a parked transfer', () => {
     await withTx(t.db, async (tx) => {
       const transfer = await lockTransfer(tx, created.id)
       await parkTransfer(tx, transfer!, {
-        reason: 'TEST_PARKED',
+        reason: TRANSFER_REASONS.provider_retries_exhausted,
         now: clock,
       })
     })
@@ -2253,7 +2292,7 @@ describe('a parked transfer', () => {
     await withTx(t.db, async (tx) => {
       const transfer = await lockTransfer(tx, created.id)
       await parkTransfer(tx, transfer!, {
-        reason: 'TEST_PARKED',
+        reason: TRANSFER_REASONS.provider_retries_exhausted,
         now: clock,
       })
     })

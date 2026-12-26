@@ -5,9 +5,11 @@ import { readPolicy } from '~lib/api/query-policy'
 import type { components } from '~lib/api/schema.gen'
 
 export type OpsOverview = components['schemas']['OpsOverview']
+export type OpsMoney = components['schemas']['OpsMoney']
 
-/** How often the counts are asked for again while the home is open. */
-const REFRESH_MS = 30_000
+/** How often each is asked for again while the home is open. */
+const COUNTS_REFRESH_MS = 30_000
+const MONEY_REFRESH_MS = 60_000
 
 /**
  * The query of the home's counts, with its cache key. A decision on a
@@ -19,5 +21,14 @@ export const opsOverviewQueryOptions = () =>
     'get',
     '/api/ops/v1/overview',
     {},
-    { ...readPolicy('getOpsOverview'), refetchInterval: REFRESH_MS }
+    { ...readPolicy('getOpsOverview'), refetchInterval: COUNTS_REFRESH_MS }
+  )
+
+/** The query of the home's figures of money and its chart. */
+export const opsMoneyQueryOptions = () =>
+  $api.queryOptions(
+    'get',
+    '/api/ops/v1/overview/money',
+    {},
+    { ...readPolicy('getOpsMoney'), refetchInterval: MONEY_REFRESH_MS }
   )

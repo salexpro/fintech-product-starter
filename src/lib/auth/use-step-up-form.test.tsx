@@ -13,14 +13,29 @@ const schema = z.object({
   role: z.enum(['auditor', 'ops_admin'], { error: 'Choose a role' }),
 })
 
-const verified: StepUpOutcome = {
-  status: 'verified',
-  grant: {
-    scope,
-    singleUse: false,
-    expiresAt: new Date(Date.now() + 600_000),
-  },
+type Values = z.output<typeof schema>
+
+/** A code for a role change is for this change, so the form says which. */
+const asksFor = ({ role }: Values) => ({
+  request: { params: { userId: 'u_2' }, body: { roles: [role] } },
+  approval: { title: 'Change a role', facts: [{ label: 'Role', value: role }] },
+})
+
+const grant = {
+  scope,
+  singleUse: true,
+  expiresAt: new Date(Date.now() + 300_000),
 }
+const verified: StepUpOutcome = { status: 'verified', grant }
+
+const challenge = () =>
+  new ApiError(403, {
+    type: 'about:blank',
+    title: 'Forbidden',
+    status: 403,
+    code: 'STEP_UP_REQUIRED',
+    scope,
+  })
 
 function setup(
   options: {
@@ -29,7 +44,7 @@ function setup(
   } = {}
 ) {
   const events: string[] = []
-  const prompt = vi.fn(async () => {
+  const prompt = vi.fn<StepUpUi['prompt']>(async () => {
     events.push('prompt')
     return options.outcome ?? verified
   })
@@ -41,7 +56,7 @@ function setup(
   const store = createStepUpStore()
   const ui: StepUpUi = { prompt }
   const hook = renderHook(() =>
-    useStepUpForm({ schema, scope, submit, onSuccess, ui, store })
+    useStepUpForm({ schema, scope, asksFor, submit, onSuccess, ui, store })
   )
   return { ...hook, events, prompt, submit, onSuccess, store }
 }
@@ -60,8 +75,8 @@ describe('useStepUpForm', () => {
     expect(submit).not.toHaveBeenCalled()
   })
 
-  it('then asks for step-up, then submits', async () => {
-    const { result, events, onSuccess } = setup()
+  it('then asks for a code for what the form says, then submits', async () => {
+    const { result, events, prompt, onSuccess } = setup()
 
     await act(async () => {
       expect(await result.current.submit({ role: 'auditor' })).toBe(
@@ -70,20 +85,65 @@ describe('useStepUpForm', () => {
     })
 
     expect(events).toEqual(['prompt', 'submit'])
+    expect(prompt).toHaveBeenCalledExactlyOnceWith({
+      scope,
+      ...asksFor({ role: 'auditor' }),
+    })
     expect(result.current.status).toBe('success')
     expect(result.current.fieldErrors).toEqual({})
     expect(onSuccess).toHaveBeenCalledExactlyOnceWith('saved auditor')
   })
 
-  it('does not ask again while the tab knows of a live grant', async () => {
-    const { result, events } = setup()
-    await act(async () => {
-      await result.current.submit({ role: 'auditor' })
+  it('sends the same again without a new code, and asks for one for anything else', async () => {
+    let calls = 0
+    const { result, events, prompt } = setup({
+      submit: async () => {
+        calls += 1
+        if (calls === 1) throw new TypeError('Failed to fetch')
+        return 'saved'
+      },
     })
-    await act(async () => {
-      await result.current.submit({ role: 'ops_admin' })
-    })
+    const press = (role: string) =>
+      act(async () => {
+        await result.current.submit({ role })
+      })
+
+    // The code was given, and the send did not arrive
+    await press('auditor')
+    expect(result.current.formError).not.toBeNull()
+    await press('auditor')
     expect(events).toEqual(['prompt', 'submit', 'submit'])
+    expect(result.current.status).toBe('success')
+
+    await press('ops_admin')
+    expect(events.slice(3)).toEqual(['prompt', 'submit'])
+    expect(prompt).toHaveBeenLastCalledWith({
+      scope,
+      ...asksFor({ role: 'ops_admin' }),
+    })
+  })
+
+  it('does not ask twice in a row where a code covers a short session', async () => {
+    const prompt = vi.fn<StepUpUi['prompt']>(async () => ({
+      status: 'verified',
+      grant: { ...grant, scope: 'webhook:manage', singleUse: false },
+    }))
+    const store = createStepUpStore()
+    const { result } = renderHook(() =>
+      useStepUpForm({
+        schema,
+        scope: 'webhook:manage',
+        submit: async () => 'saved',
+        ui: { prompt },
+        store,
+      })
+    )
+    for (const role of ['auditor', 'ops_admin']) {
+      await act(async () => {
+        expect(await result.current.submit({ role })).toBe('saved')
+      })
+    }
+    expect(prompt).toHaveBeenCalledOnce()
   })
 
   it('sends without asking first while the kill switch is on', async () => {
@@ -93,6 +153,7 @@ describe('useStepUpForm', () => {
       useStepUpForm({
         schema,
         scope,
+        asksFor,
         submit,
         enforced: false,
         ui: { prompt },
@@ -135,6 +196,7 @@ describe('useStepUpForm', () => {
       useStepUpForm({
         schema,
         scope,
+        asksFor,
         submit,
         ui: { prompt },
         store: createStepUpStore(),
@@ -164,9 +226,16 @@ describe('useStepUpForm', () => {
       () => new Promise<string>((resolve) => (finish = resolve))
     )
     const store = createStepUpStore()
-    store.remember(verified.status === 'verified' ? verified.grant : never())
+    store.remember(grant, asksFor({ role: 'auditor' }).request)
     const { result } = renderHook(() =>
-      useStepUpForm({ schema, scope, submit, ui: { prompt: vi.fn() }, store })
+      useStepUpForm({
+        schema,
+        scope,
+        asksFor,
+        submit,
+        ui: { prompt: vi.fn() },
+        store,
+      })
     )
 
     let first: Promise<unknown> = Promise.resolve()
@@ -238,25 +307,47 @@ describe('useStepUpForm', () => {
     const { result, events, store } = setup({
       submit: async () => {
         calls += 1
-        if (calls === 1) {
-          throw new ApiError(403, {
-            type: 'about:blank',
-            title: 'Forbidden',
-            status: 403,
-            code: 'STEP_UP_REQUIRED',
-            scope,
-          })
-        }
+        if (calls === 1) throw challenge()
         return 'saved'
       },
     })
     // The tab believes it has a grant. The server knows better.
-    store.remember(verified.status === 'verified' ? verified.grant : never())
+    store.remember(grant, asksFor({ role: 'auditor' }).request)
 
     await act(async () => {
       expect(await result.current.submit({ role: 'auditor' })).toBe('saved')
     })
     expect(events).toEqual(['submit', 'prompt', 'submit'])
+  })
+
+  it('without saying what for, sends first and asks for what was turned away', async () => {
+    const refused = asksFor({ role: 'auditor' }).request
+    const prompt = vi.fn<StepUpUi['prompt']>(async () => verified)
+    let calls = 0
+    const { result } = renderHook(() =>
+      useStepUpForm({
+        schema,
+        scope,
+        submit: async () => {
+          calls += 1
+          if (calls > 1) return 'saved'
+          const error = challenge()
+          // As the API client sets it
+          error.refusedRequest = refused
+          throw error
+        },
+        ui: { prompt },
+        store: createStepUpStore(),
+      })
+    )
+    await act(async () => {
+      expect(await result.current.submit({ role: 'auditor' })).toBe('saved')
+    })
+    expect(prompt).toHaveBeenCalledExactlyOnceWith({
+      scope,
+      request: refused,
+      approval: undefined,
+    })
   })
 
   it('clears everything on reset', async () => {
@@ -269,7 +360,3 @@ describe('useStepUpForm', () => {
     expect(result.current.status).toBe('idle')
   })
 })
-
-function never(): never {
-  throw new Error('unreachable')
-}

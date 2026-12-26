@@ -46,6 +46,30 @@ describe('StepUpDialog', () => {
     await waitFor(() => expect(code()).toHaveFocus())
   })
 
+  it('names the payment, and reads out who it goes to before how to verify', async () => {
+    render(
+      <Prompt
+        title="Send 5.00 ACUSD"
+        details={
+          <dl>
+            <dt>To</dt>
+            <dd>My wallet, 0x600d...0001</dd>
+          </dl>
+        }
+        description="Enter the code to approve this and nothing else."
+      />
+    )
+    const dialog = screen.getByRole('dialog', { name: 'Send 5.00 ACUSD' })
+    expect(dialog).toHaveAccessibleDescription(
+      'To My wallet, 0x600d...0001 Enter the code to approve this and nothing else.'
+    )
+    const payee = screen.getByText('My wallet, 0x600d...0001')
+    expect(
+      payee.compareDocumentPosition(code()) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    await waitFor(() => expect(code()).toHaveFocus())
+  })
+
   it('sends the code as soon as the last digit is in, then closes', async () => {
     const onVerify = vi.fn(async () => undefined)
     render(<Prompt onVerify={onVerify} />)
@@ -338,5 +362,79 @@ describe('StepUpDialog, with help under the code field', () => {
       />
     )
     expect(screen.queryByRole('button', { name: 'Use this code' })).toBeNull()
+  })
+})
+
+describe('StepUpDialog, with a passkey', () => {
+  it('asks for no code from someone who has only the passkey', async () => {
+    const onUsePasskey = vi.fn(async () => {
+      throw new Error('closed')
+    })
+    render(
+      <Prompt
+        onUsePasskey={onUsePasskey}
+        codeField={false}
+        codeHelp={() => 'Help'}
+      />
+    )
+    expect(screen.queryByLabelText('Authenticator code')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Verify' })).toBeNull()
+    expect(screen.queryByText('or')).toBeNull()
+    expect(screen.queryByText('Help')).toBeNull()
+    await userEvent.click(button())
+    await screen.findByRole('alert')
+    await waitFor(() => expect(button()).toHaveFocus())
+  })
+
+  const button = () => screen.getByRole('button', { name: 'Use a passkey' })
+
+  it('offers it first, with the focus on it, and closes once it is confirmed', async () => {
+    const onUsePasskey = vi.fn(async () => undefined)
+    const onVerify = vi.fn(async () => undefined)
+    render(<Prompt onUsePasskey={onUsePasskey} onVerify={onVerify} />)
+    await waitFor(() => expect(button()).toHaveFocus())
+    expect(
+      button().compareDocumentPosition(code()) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    await userEvent.keyboard('{Enter}')
+
+    expect(onUsePasskey).toHaveBeenCalledOnce()
+    await waitFor(() => expect(screen.getByText('closed')).toBeInTheDocument())
+    expect(onVerify).not.toHaveBeenCalled()
+  })
+
+  it('cannot be closed or answered with a code while the passkey is checked', async () => {
+    const check = deferred()
+    const onVerify = vi.fn(async () => undefined)
+    render(<Prompt onUsePasskey={() => check.promise} onVerify={onVerify} />)
+    await userEvent.click(button())
+    expect(button()).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    await userEvent.type(code(), '418207')
+    expect(onVerify).not.toHaveBeenCalled()
+    check.resolve()
+    await waitFor(() => expect(screen.getByText('closed')).toBeInTheDocument())
+  })
+
+  it('stays open when it fails, says why, and moves to the code', async () => {
+    render(
+      <Prompt
+        onUsePasskey={async () => {
+          throw new Error('closed')
+        }}
+        describeError={() => 'The passkey prompt was closed.'}
+      />
+    )
+    await userEvent.click(button())
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The passkey prompt was closed.'
+    )
+    await waitFor(() => expect(code()).toHaveFocus())
+    // The code is not what was wrong
+    expect(code()).not.toHaveAttribute('aria-invalid', 'true')
+    await userEvent.type(code(), '418207')
+    await waitFor(() => expect(screen.getByText('closed')).toBeInTheDocument())
   })
 })

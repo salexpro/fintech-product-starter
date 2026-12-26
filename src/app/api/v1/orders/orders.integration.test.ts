@@ -1,4 +1,4 @@
-import { and, eq, like, lt, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import {
   afterAll,
   afterEach,
@@ -35,9 +35,8 @@ import {
   auditLog,
   idempotencyRecords,
   stateTransitions,
-  ledgerAccounts,
-  ledgerBalances,
   ledgerJournals,
+  orderFills,
   orders,
   outboxEvents,
 } from '~server/db/schema'
@@ -50,7 +49,7 @@ import {
   type BrokerOrderStatus,
   type BrokerPort,
 } from '~server/providers/broker'
-import { withTx } from '~server/db/client'
+import { withTx, type Tx } from '~server/db/client'
 import {
   applyBrokerOrder,
   cancelOrderAtBroker,
@@ -59,6 +58,7 @@ import {
   submitOrder,
 } from '~server/orders/progress'
 import { lockOrder } from '~server/orders/store'
+import { countStuckOrders } from '~server/orders/sweeper'
 import { providerKey } from '~server/providers/key'
 import type { OutboxEvent, OutboxHandler } from '~server/outbox/handlers'
 import { requeueDead } from '~server/outbox/requeue'
@@ -72,6 +72,7 @@ import {
 } from '~test/setup/test-auth'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { heldBy } from '~test/setup/test-ledger'
 
 import { GET as getQuoteRoute } from '../instruments/[symbol]/quote/route'
 import { GET as listInstrumentsRoute } from '../instruments/route'
@@ -262,14 +263,8 @@ async function expectLedgerClean() {
   const report = await health(t.db)
   expect(report).toMatchObject({ ok: true })
 
-  const negative = await t.db
-    .select({ code: ledgerAccounts.code })
-    .from(ledgerBalances)
-    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerBalances.accountId))
-    .where(
-      and(like(ledgerAccounts.code, 'cust:%'), lt(ledgerBalances.amount, 0n))
-    )
-  expect(negative).toEqual([])
+  const held = await heldBy(t, 'customer')
+  expect(held.filter(({ amount }) => amount < 0n)).toEqual([])
 
   const open = await t.db
     .select({ id: orders.id, state: orders.state })
@@ -277,18 +272,9 @@ async function expectLedgerClean() {
     .where(sql`${orders.state} in ('created', 'submitted', 'partially_filled')`)
   expect(open).toEqual([])
 
-  const locked = await t.db
-    .select({ code: ledgerAccounts.code, amount: ledgerBalances.amount })
-    .from(ledgerBalances)
-    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerBalances.accountId))
-    .where(
-      and(
-        like(ledgerAccounts.code, 'cust:%'),
-        eq(ledgerBalances.bucket, 'locked'),
-        sql`${ledgerBalances.amount} <> 0`
-      )
-    )
-  expect(locked).toEqual([])
+  expect(
+    held.filter(({ bucket, amount }) => bucket === 'locked' && amount !== 0n)
+  ).toEqual([])
 
   const dead = await t.db
     .select({ id: outboxEvents.id })
@@ -322,6 +308,7 @@ function scriptedBroker(first: Script): BrokerPort & { script: Script } {
       quantity: fill.quantity,
       price: fill.price,
       executedAt: new Date(clock.getTime() - 60_000 + index),
+      settlesAt: new Date(clock.getTime() - 60_000 + index),
     })),
     reason: broker.script.reason ?? null,
   })
@@ -331,6 +318,7 @@ function scriptedBroker(first: Script): BrokerPort & { script: Script } {
       ref: `scripted:${orderId}`,
     }),
     getOrder: async (ref: string) => reportOf(ref, broker.script.status),
+    findOrder: async () => null,
     cancelOrder: async ({ ref }: { ref: string }) => reportOf(ref, 'cancelled'),
   }
   return broker
@@ -1014,6 +1002,76 @@ describe('a fill the broker reports twice in one answer', () => {
   })
 })
 
+describe('an answer of the broker taken in again', () => {
+  const answerOf = async (orderId: string, answer: BrokerOrderStatus) => {
+    const fill = { fillId: 'exec-7', quantity: SHARE, price: 10_0000n }
+    const broker = scriptedBroker({ status: answer, fills: [fill] })
+    return broker.getOrder(`scripted:${orderId}`, clock)
+  }
+  const fillsOfOrder = (db: TestDb['db'] | Tx, orderId: string) =>
+    db.select().from(orderFills).where(eq(orderFills.orderId, orderId))
+  const journalsAbout = async (references: string[]) =>
+    (
+      await t.db
+        .select({ kind: ledgerJournals.kind })
+        .from(ledgerJournals)
+        .where(inArray(ledgerJournals.reference, references))
+    )
+      .map((journal) => journal.kind)
+      .sort()
+
+  it('gives its fill the same id after a run that was lost, and posts it once', async () => {
+    const who = await trader(100_00n)
+    brokerProvider.override(scriptedBroker({ status: 'accepted', fills: [] }))
+    const order = await placed(who, {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'limit',
+      quantity: '2',
+      limitPrice: '10.00',
+    })
+    await work()
+
+    // The first run takes the answer in, and is lost before its commit
+    const partly = await answerOf(order.id, 'partially_filled')
+    let lost: string[] = []
+    await expect(
+      withTx(t.db, async (tx) => {
+        await applyBrokerOrder(tx, (await lockOrder(tx, order.id))!, partly)
+        lost = (await fillsOfOrder(tx, order.id)).map((fill) => fill.id)
+        throw new Error('the worker stopped')
+      })
+    ).rejects.toThrow('the worker stopped')
+    expect(lost).toHaveLength(1)
+    expect(await fillsOfOrder(t.db, order.id)).toEqual([])
+
+    // The next one, the same answer once more, and then the end
+    const answers = [
+      partly,
+      partly,
+      await answerOf(order.id, 'cancelled'),
+    ] as const
+    for (const answer of answers) {
+      await withTx(t.db, async (tx) =>
+        applyBrokerOrder(tx, (await lockOrder(tx, order.id))!, answer)
+      )
+    }
+
+    const fills = await fillsOfOrder(t.db, order.id)
+    expect(fills.map((fill) => fill.id)).toEqual(lost)
+    expect(await journalsAbout([order.id, ...lost])).toEqual([
+      'trade.buy.filled',
+      'trade.buy.locked',
+      'trade.buy.released',
+      'trade.settled',
+    ])
+    expect(await balancesOf(who)).toEqual({
+      USD: { available: 90_00n, pending: 0n, locked: 0n },
+      ACME: { available: SHARE, pending: 0n, locked: 0n },
+    })
+  })
+})
+
 describe('a report from the broker that breaks the rules', () => {
   it('refuses a rejection that carries a fill, and posts nothing', async () => {
     // The drain logs each failed attempt, and this one fails on purpose
@@ -1244,10 +1302,15 @@ describe('the end of polling', () => {
     await work()
     await advance(5)
     const poll = (await eventsOf(order.id)).at(-1)!
+    // One that waits for its turn ends the order by itself, however late
+    const pastItsEnd = new Date(clock.getTime() + 20 * 60_000)
+    expect(poll).toMatchObject({ type: 'order.poll', status: 'pending' })
+    expect(await countStuckOrders(t.db, pastItsEnd)).toBe(0)
     await t.db
       .update(outboxEvents)
       .set({ status: 'dead' })
       .where(eq(outboxEvents.eventId, poll.eventId))
+    expect(await countStuckOrders(t.db, pastItsEnd)).toBe(1)
 
     clock = new Date(clock.getTime() + 10 * 60_000)
     expect(sweptOf(await work())).toMatchObject({ stuck: 0 })
@@ -1567,7 +1630,32 @@ describe('idempotency', () => {
     await advance(DELAY_SECONDS + 5)
   })
 
-  it('answers a key whose record was purged as spent, from the unique index on the order', async () => {
+  it('answers a key that a record with another id holds as spent, from the index on the key', async () => {
+    const who = await trader(1_000_00n)
+    const body: OrderBody = {
+      symbol: 'NOVA',
+      side: 'buy',
+      type: 'market',
+      quantity: '1',
+    }
+    expect((await place(who, body, crypto.randomUUID())).status).toBe(201)
+    // A record from before ids were made from the key
+    const key = crypto.randomUUID()
+    const mine = eq(orders.customerId, who.customer.id)
+    await t.db.update(orders).set({ idempotencyKey: key }).where(mine)
+
+    const again = await place(who, body, key)
+    expect(again.status).toBe(409)
+    expect((await problemOf(again)).code).toBe('IDEMPOTENCY_CONFLICT')
+    expect(
+      await t.db.select({ id: orders.id }).from(orders).where(mine)
+    ).toHaveLength(1)
+
+    await work()
+    await advance(DELAY_SECONDS + 5)
+  })
+
+  it('answers a key whose record was purged as spent, from the id of the order', async () => {
     const who = await trader(1_000_00n)
     const key = crypto.randomUUID()
     const body: OrderBody = {
@@ -1589,6 +1677,54 @@ describe('idempotency', () => {
         .from(orders)
         .where(eq(orders.customerId, who.customer.id))
     ).toHaveLength(1)
+
+    await work()
+    await advance(DELAY_SECONDS + 5)
+  })
+
+  it('answers a purged key as spent, though the first order has locked the dollars', async () => {
+    const who = await trader(10_01n)
+    const key = crypto.randomUUID()
+    const body: OrderBody = {
+      symbol: 'ACME',
+      side: 'buy',
+      type: 'limit',
+      quantity: '1',
+      limitPrice: '10.01',
+    }
+    brokerProvider.override(scriptedBroker({ status: 'cancelled', fills: [] }))
+    expect((await place(who, body, key)).status).toBe(201)
+    expect((await balancesOf(who)).USD.available).toBe(0n)
+    await t.db.delete(idempotencyRecords).where(eq(idempotencyRecords.key, key))
+
+    // Not "you do not have the dollars": the order went through
+    const again = await place(who, body, key)
+    expect(again.status).toBe(409)
+    expect((await problemOf(again)).code).toBe('IDEMPOTENCY_CONFLICT')
+    // A new key is a new order, and that one is refused for the dollars
+    const other = await place(who, body)
+    expect(other.status).toBe(409)
+    expect((await problemOf(other)).code).toBe('ORDER_INSUFFICIENT_FUNDS')
+
+    await work()
+    await advance(5)
+  })
+
+  it('takes the same key from another customer as another order', async () => {
+    const key = crypto.randomUUID()
+    const body: OrderBody = {
+      symbol: 'NOVA',
+      side: 'buy',
+      type: 'market',
+      quantity: '1',
+    }
+    const ids = new Set<string>()
+    for (const who of [await trader(1_000_00n), await trader(1_000_00n)]) {
+      const response = await place(who, body, key)
+      expect(response.status).toBe(201)
+      ids.add(((await response.json()) as { order: ApiOrder }).order.id)
+    }
+    expect(ids.size).toBe(2)
 
     await work()
     await advance(DELAY_SECONDS + 5)

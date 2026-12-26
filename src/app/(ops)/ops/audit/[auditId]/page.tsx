@@ -21,7 +21,7 @@ export default async function AuditEntryPage({
   const access = await getPageAccess()
   if (access.status !== 'ready') return null
   if (!access.permissions.includes('ops:audit:read')) {
-    return <AreaNotice kind="forbidden" />
+    return <AreaNotice kind="no_permission" />
   }
   return <AuditEntryDetail auditId={auditId} />
 }

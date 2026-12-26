@@ -34,8 +34,13 @@ import {
   type ConversionDirection,
 } from '~domain/conversions/conversion'
 import { useDemoCaps } from '~components/demo/demo-caps'
-import { DEMO_CONVERSION_HINT } from '~domain/demo/limits'
+import {
+  checkDemoConversion,
+  DEMO_CONVERSION_HINT,
+  DEMO_MAX_CONVERSION,
+} from '~domain/demo/limits'
 import { ASSETS } from '~domain/money/assets'
+import { atMost } from '~domain/money/decimal'
 import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
@@ -58,11 +63,26 @@ import type { ApiConversion } from './types'
 
 type ConversionBody = ReturnType<typeof conversionRequestOf>
 
+/** Whether the server refused for lack of money. */
+const isShort = (error: unknown) =>
+  isApiError(error) && error.code === CONVERSION_ERROR_CODES.insufficient_funds
+
+/**
+ * What the server says is wrong with the amount, or null. A refusal for
+ * lack of money is about the amount too, so it is said there and nowhere
+ * else.
+ */
+function amountErrorOf(error: unknown): string | null {
+  if (!isApiError(error)) return null
+  return error.fieldErrors.amount ?? (isShort(error) ? error.message : null)
+}
+
 /**
  * The form that converts between dollars and ACUSD, one to one.
  *
- * Its button takes its label, its state and its reason from
- * conversionButtonState, inside the gate for converting. Each request
+ * Its button takes its label and its state from conversionButtonState. It
+ * can be pressed whatever was typed: a press says what is wrong under the
+ * amount, once, whether this form found it or the server did. Each request
  * goes out under the key of its content. Nothing is shown as done here:
  * the conversion the server made is handed to `onCreated`, and its own
  * card shows it as in progress until the chain confirms it.
@@ -85,6 +105,8 @@ export function ConvertForm({
   const reasonId = useId()
   // Why the last paste was refused, until the next change
   const [refused, setRefused] = useState<string | null>(null)
+  // A press found something wrong. Said until the next change
+  const [pressed, setPressed] = useState(false)
   const announce = useAnnounce()
   const demoCaps = useDemoCaps()
   const form = useRef<HTMLFormElement>(null)
@@ -116,21 +138,22 @@ export function ConvertForm({
     },
     onError: (error) => {
       // The balance changed since the form loaded it: load it again, so
-      // the button follows the ledger instead of offering the same request
-      if (
-        isApiError(error) &&
-        error.code === CONVERSION_ERROR_CODES.insufficient_funds
-      ) {
+      // the next press is checked against what the ledger has now
+      if (isShort(error)) {
         void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
       }
       // A field the server refused takes focus, and reads its error
-      if (isApiError(error) && Object.keys(error.fieldErrors).length > 0) {
+      if (amountErrorOf(error)) {
         focusAfter(() => firstInvalidField(form.current))
       }
     },
   })
 
   const rows = balances.data?.balances ?? null
+  const cents = readCents(values.amount)
+  // In the demo the hint names the demo's cap, so a refusal names the same
+  // one, never the product's larger limit beside it
+  const cap = demoCaps && cents !== null ? checkDemoConversion(cents) : null
   const view = conversionButtonView(
     conversionButtonState(
       conversionFacts(values, {
@@ -141,30 +164,42 @@ export function ConvertForm({
         submitting: inFlight || create.isPending,
       })
     ),
-    { direction: values.direction, ineligibleMessage: convert.message }
+    {
+      direction: values.direction,
+      cents,
+      ineligibleMessage: convert.message,
+      overCap: cap && !cap.ok ? cap.message : null,
+    }
   )
-  const fieldErrors = isApiError(create.error) ? create.error.fieldErrors : {}
+  const amountError =
+    amountErrorOf(create.error) ?? refused ?? (pressed ? view.problem : null)
   const formError =
-    create.isError && Object.keys(fieldErrors).length === 0
+    create.isError && !amountErrorOf(create.error)
       ? errorMessage(create.error)
       : null
-  const cents = readCents(values.amount)
   const mint = values.direction === 'mint'
 
   const change = (patch: Partial<ConvertFormValues>) => {
     if (create.isError) create.reset()
     setRefused(null)
+    setPressed(false)
     setValues((current) => ({ ...current, ...patch }))
   }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (view.disabled) return
+    if (view.problem) {
+      setPressed(true)
+      focusAfter(() => firstInvalidField(form.current))
+      return
+    }
     const body = conversionRequestOf(values)
     // A failure shows through the mutation's own error state
     void guard(() => create.mutateAsync(body)).catch(() => {})
   }
 
+  const available = availableText(values.direction, rows)
   // What sits under the two direction tabs
   const panel = (
     <>
@@ -173,7 +208,7 @@ export function ConvertForm({
         hint={`One dollar is one ACUSD. Whole cents only.${
           demoCaps ? ` ${DEMO_CONVERSION_HINT}` : ''
         }`}
-        error={fieldErrors.amount ?? refused ?? undefined}
+        error={amountError && <span role="alert">{amountError}</span>}
       >
         <AmountInput
           value={values.amount}
@@ -187,7 +222,13 @@ export function ConvertForm({
           currencySymbol={mint ? '$' : undefined}
           currencyKind={mint ? 'fiat' : 'stablecoin'}
           maxDecimals={ASSETS.USD.scale}
-          available={availableText(values.direction, rows)}
+          available={available}
+          maxAmount={
+            demoCaps && available
+              ? atMost(available, ASSETS.USD.scale, [DEMO_MAX_CONVERSION])
+              : undefined
+          }
+          placeholder="0.00"
         />
       </Field>
 
@@ -233,7 +274,12 @@ export function ConvertForm({
             <p
               id={reasonId}
               aria-live="polite"
-              className="text-center text-body-sm text-fg-muted"
+              // A short wait is not worth a line that comes and goes
+              className={
+                view.state === 'loading' || view.state === 'checking'
+                  ? 'sr-only'
+                  : 'text-body-sm text-fg-muted'
+              }
             >
               {view.reason}
             </p>
@@ -258,7 +304,7 @@ export function ConvertForm({
   )
 
   return (
-    <Card>
+    <Card padding="none" className="gap-4 p-5 sm:p-6">
       <form
         ref={form}
         noValidate

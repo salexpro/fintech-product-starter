@@ -2,6 +2,7 @@ import 'server-only'
 
 import { z } from 'zod'
 
+import { APPROVAL_ERROR_CODES } from '~domain/approvals/request'
 import {
   AUDIT_ACTOR_TYPES,
   AUDIT_SEVERITIES,
@@ -18,6 +19,7 @@ import {
 import { ROLES } from '~domain/authz/roles'
 import { ACCOUNT_KINDS, DIRECTIONS } from '~domain/ledger/accounts'
 import { BUCKETS } from '~domain/ledger/buckets'
+import { ROOM_STOPS } from '~domain/limits/room'
 import {
   AUDIT_SUMMARY_FIELDS,
   type AuditSummaryField,
@@ -125,6 +127,33 @@ export const userSchema = z
   })
   .meta({ id: 'User' })
 
+export const roomSchema = z
+  .object({
+    now: decimalAmountSchema.meta({
+      description: 'The most that may move now, in the asset it is about.',
+    }),
+    stop: z.enum(ROOM_STOPS).meta({
+      description:
+        'What keeps it from being more. `BALANCE`: the customer has no more. `RECOVERY_HOLD`: somebody got back into the account a short while ago, and nothing leaves until it is over. `LIMIT_24_HOURS` and `LIMIT_30_DAYS`: the limits over time. `DEPOSIT_NOT_CLEARED`: the bank can still take the rest back. `SALE_NOT_SETTLED`: the broker has not paid for the rest yet.',
+    }),
+    next: z
+      .object({
+        at: z.iso.datetime(),
+        more: decimalAmountSchema.meta({
+          description: 'How much more than `now` may move from then on.',
+        }),
+      })
+      .nullable()
+      .meta({
+        description:
+          'When more may move if nothing else happens. Null when time alone brings no more.',
+      }),
+  })
+  .meta({
+    id: 'Room',
+    description: 'How much may move now, and when more may.',
+  })
+
 /** Every error the API answers with. See src/lib/api/problem.ts. */
 export const problemSchema = z
   .object({
@@ -154,6 +183,14 @@ export const problemSchema = z
       description: 'The scope to verify for, with STEP_UP_REQUIRED.',
     }),
     retryAfterSeconds: z.int().optional(),
+    room: roomSchema.optional().meta({
+      description:
+        'With LIMIT_REACHED, DEPOSIT_NOT_CLEARED, SALE_NOT_SETTLED and RECOVERY_HOLD.',
+    }),
+    ledger: z.literal('unreachable').optional().meta({
+      description:
+        'From the health check, when the database of the ledger does not answer.',
+    }),
   })
   .meta({
     id: 'Problem',
@@ -200,12 +237,32 @@ export function ineligibleProblems(action: Action): RouteProblem[] {
 }
 
 /**
+ * What a list of the ops console calls the customer of a record. Only on
+ * a list whose permission also opens the page of the record, which names
+ * the customer (customerNames in src/server/ops/people.ts).
+ */
+export const customerNameSchema = z.string().nullable().meta({
+  description:
+    'The approved legal name of a business, or the name a person signs in with. Null when there is none.',
+})
+
+/**
  * In a response: how often the record has changed. A record that
  * people act on carries one.
  */
 export const versionSchema = z.int().min(1).meta({
   description:
     'Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record.',
+})
+
+/**
+ * What the page told the person before they pressed. What one person let
+ * through for a customer is added up over a day, so an action that needed
+ * two people a moment ago may need one when it arrives.
+ */
+export const onlyAskSchema = z.boolean().optional().meta({
+  description:
+    'Files a request for a second person, also when one person would be enough by now. Send it when the page said that this only asks.',
 })
 
 /**
@@ -226,6 +283,18 @@ export const staleRecordProblem: RouteProblem = {
   code: API_ERROR_CODES.stale_record,
   description:
     'The record changed since it was loaded. Nothing was changed. Load it again and decide again.',
+}
+
+/**
+ * For the `problems` of an ops contract whose route moves money about a
+ * record. It happens only with the ledger in TigerBeetle. A route that does
+ * not list it answers 500 and logs it (define-route.ts).
+ */
+export const ledgerAheadProblem: RouteProblem = {
+  status: 409,
+  code: API_ERROR_CODES.ledger_ahead,
+  description:
+    'An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.',
 }
 
 /**
@@ -251,6 +320,39 @@ export const timelineEntrySchema = z
     }),
   })
   .meta({ id: 'TimelineEntry' })
+
+/** On the page of a record whose action can need a second person. */
+export const recordApprovalSchema = z
+  .object({
+    needed: z.boolean().meta({
+      description:
+        'Whether the action that releases money, ends a parked transfer or raises a limit needs a second person now. The write then answers 202 and files a request.',
+    }),
+    because: z.string().nullable().meta({
+      description:
+        'Why it does although the amount alone would take one person: what the caller let through for this customer in the last 24 hours is added to it. Null otherwise.',
+    }),
+    pending: z
+      .object({
+        id: z.uuid(),
+        requestedBy: z.object({ id: z.string(), name: z.string().nullable() }),
+        expiresAt: z.iso.datetime(),
+      })
+      .nullable()
+      .meta({ description: 'The request that waits for this record, if any.' }),
+  })
+  .meta({
+    id: 'RecordApproval',
+    description: "Where a second person's approval of a record stands.",
+  })
+
+/** For a write that files a request where a second person is needed. */
+export const approvalPendingProblem: RouteProblem = {
+  status: 409,
+  code: APPROVAL_ERROR_CODES.pending,
+  description:
+    'A second person is needed, and a request for this record waits already.',
+}
 
 /** "A", "A or B", "A, B or C": a short list in words. */
 function orList(items: readonly string[]): string {
@@ -350,6 +452,13 @@ export const auditTrailEntrySchema = z
       .meta({
         description:
           'A few plain fields, before and after. Provider answers, errors and anything nested are never here.',
+      }),
+    people: z
+      .array(z.object({ id: z.string(), name: z.string().nullable() }))
+      .optional()
+      .meta({
+        description:
+          'Who the user ids in `changes` are, such as who asked for it. Left out when there are none.',
       }),
   })
   .meta({ id: 'AuditTrailEntry' })

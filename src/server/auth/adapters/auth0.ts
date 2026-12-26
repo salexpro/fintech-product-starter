@@ -97,16 +97,26 @@ export function createAuth0Adapter(): AuthAdapter {
       // Wire: stepUpEvidenceFromAuth0(claims of the fresh token)
       verify: async () => notWired('stepUp.verify')(),
     },
+    // Auth0 keeps passkeys itself, and signs in with them on its own screen
+    passkeys: null,
+    // And so are the ways back in. Have it tell the app of one, or money can
+    // leave right after it (docs/auth/recovery.md)
+    recovery: null,
     sessions: {
       // Wire: the Management API. List the user's sessions and delete
       // every one but this.
       revokeOthers: async () => notWired('sessions.revokeOthers')(),
+      // Wire: the Management API. Delete every session of the user, and
+      // have the app refuse a session cookie from before.
+      revokeAll: async () => notWired('sessions.revokeAll')(),
     },
     users: {
       // Wire: the Management API, GET /api/v2/users
       find: async () => notWired('users.find')(),
       findMany: async () => notWired('users.findMany')(),
       list: async () => notWired('users.list')(),
+      // Wire: the Management API, GET /api/v2/users with a query
+      search: async () => notWired('users.search')(),
     },
   }
 }

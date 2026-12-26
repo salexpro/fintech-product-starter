@@ -150,29 +150,53 @@ async function requeueWith(note: string) {
 }
 
 describe('OutboxEventDetail: the event', () => {
-  it('shows the record with a link to its page, the attempts, the error and the ids', () => {
+  it('says what it is in words with the type small, and shows its record, the attempts, the error and the ids', () => {
     renderDetail(dead)
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'order.created'
+      /^Order placed order\.created$/
     )
     expect(screen.getByText('Dead')).toBeVisible()
-    expect(screen.getByRole('link', { name: ORDER_ID })).toHaveAttribute(
-      'href',
-      `/ops/orders/${ORDER_ID}`
-    )
+    expect(
+      screen.getByRole('link', { name: 'Open the order' })
+    ).toHaveAttribute('href', `/ops/orders/${ORDER_ID}`)
     expect(screen.getByText('33 of 33')).toBeVisible()
     expect(
       screen.getByText(
         'error: connection refused [ECONNREFUSED]; via Error: Broker'
       )
     ).toBeVisible()
-    expect(screen.getByText('orderId')).toBeVisible()
+    // The key of the payload in words: orderId
+    expect(
+      screen.getByRole('region', { name: 'Ids in the payload' })
+    ).toHaveTextContent(/^Ids in the payloadOrder id/)
   })
 
   it('says how often it was requeued before, so a requeue that did not help shows', () => {
     renderDetail({ ...dead, requeues: 2, version: 2 * 136 + 136 })
-    expect(screen.getByText('Requeued before')).toBeVisible()
-    expect(screen.getByText('2 times')).toBeVisible()
+    expect(screen.getByRole('region', { name: 'Event' })).toHaveTextContent(
+      /Requeued2 times/
+    )
+  })
+
+  it.each([
+    ['pending', true, /^It runs again by itself/],
+    // The two that an alert about late work sends somebody to
+    ['pending', false, /^Nothing in this version handles it/],
+    ['processing', true, /started an hour ago, the worker stands still/],
+    ['done', true, /^It was handled/],
+  ] as const)(
+    'says what becomes of one that is %s, with a handler: %s, and offers no requeue',
+    (status, handled, words) => {
+      renderDetail({ ...dead, status, handled })
+      expect(screen.getByText(words)).toBeVisible()
+      expect(screen.queryByRole('region', { name: 'What to do' })).toBeNull()
+      expect(screen.queryByRole('button', { name: /^Requeue/ })).toBeNull()
+    }
+  )
+
+  it('has no place for an error on an event that was handled without one', () => {
+    renderDetail({ ...dead, status: 'done', lastError: null })
+    expect(screen.queryByRole('region', { name: 'Last error' })).toBeNull()
   })
 
   it('names a record that has no page without a link', () => {
@@ -180,7 +204,7 @@ describe('OutboxEventDetail: the event', () => {
       ...dead,
       aggregate: { type: 'customer', id: 'c-1', opsPath: null },
     })
-    expect(screen.queryByRole('link', { name: 'c-1' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Open the customer' })).toBeNull()
     expect(screen.getByText('c-1')).toBeVisible()
   })
 })
@@ -194,17 +218,6 @@ describe('OutboxEventDetail: before a requeue', () => {
       )
     ).toBeVisible()
     expect(requeueButton()).toBeEnabled()
-  })
-
-  it('closes the button on an event that is not dead, and says why', () => {
-    renderDetail(requeued)
-    expect(requeueButton()).toBeDisabled()
-    expect(requeueButton()).toHaveAccessibleDescription(
-      expect.stringContaining(
-        'Only a dead event can be requeued. This one is waiting for its next attempt.'
-      )
-    )
-    expect(screen.queryByText(/A requeue without a fix/)).toBeNull()
   })
 
   it.each(['ops_reviewer', 'auditor'] as const)(
@@ -252,11 +265,11 @@ describe('OutboxEventDetail: a requeue', () => {
     // The kill switch is on, so no code is asked for
     renderDetail(dead, me(['ops_admin'], false))
 
-    await requeueWith('A fix for its handler was released')
+    await requeueWith('A fix was released')
 
     expect(
       await screen.findByText(
-        'Requeued. It runs on the next drain, and the events behind it follow.'
+        'Requeued. It runs with the next round of background work, and the events behind it follow.'
       )
     ).toBeVisible()
     const [post] = fetchMock.mock.calls[0] as [Request]
@@ -268,22 +281,30 @@ describe('OutboxEventDetail: a requeue', () => {
       expectedVersion: 136,
       note: 'FIX_RELEASED',
     })
+    // The button stays, closed with the reason, and the answer beside it
     await waitFor(() => expect(requeueButton()).toBeDisabled())
+    expect(requeueButton()).toHaveAccessibleDescription(
+      expect.stringContaining(
+        'Only a dead event can be requeued. This one is waiting for its next attempt.'
+      )
+    )
+    expect(screen.queryByText(/A requeue without a fix/)).toBeNull()
     expect(screen.getByText('Pending')).toBeVisible()
     await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'Requeue' })).toHaveFocus()
+      expect(screen.getByRole('heading', { name: 'What to do' })).toHaveFocus()
     )
   })
 
-  it('puts the actions right after the facts, and the records after them', () => {
+  it('puts what to do first, then what matters for it, and the past at the end', () => {
     renderDetail(dead)
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     ).toEqual([
-      'The event',
+      'What to do',
       'Last error',
       'Ids in the payload',
-      'Requeue',
+      'Record',
+      'Event',
       'Audit trail',
     ])
   })
@@ -353,7 +374,7 @@ describe('OutboxEventDetail: the audit trail', () => {
       within(trail).getByRole('link', { name: 'Outbox event marked dead' })
     ).toHaveAttribute('href', '/ops/audit/41')
     expect(within(trail).getByText('Status')).toBeVisible()
-    expect(within(trail).getByText('dead')).toBeVisible()
+    expect(within(trail).getByText('Dead')).toBeVisible()
   })
 
   it('says so to a role that does not', () => {

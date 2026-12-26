@@ -3,15 +3,15 @@ import 'server-only'
 import { and, eq, lte, sql } from 'drizzle-orm'
 
 import {
+  coversOneRequest,
   grantExpiry,
   isEvidenceFresh,
-  STEP_UP_POLICY,
-  type StepUpScope,
+  isSingleUse,
 } from '~domain/step-up/policy'
 import type { Executor, Tx } from '~server/db/client'
 import { stepUpGrants } from '~server/db/schema'
 
-import type { StepUpEvidence } from './adapter'
+import type { StepUpEvidence, StepUpTarget } from './adapter'
 
 export type StepUpGrant = typeof stepUpGrants.$inferSelect
 
@@ -39,8 +39,21 @@ function isReplay(error: unknown): boolean {
 }
 
 /**
+ * Stops code that forgot to say which request a grant is for, or said it
+ * where it means nothing. Nothing is let through or stored on a guess.
+ */
+function assertTarget({ scope, requestDigest }: StepUpTarget) {
+  if (coversOneRequest(scope) !== (requestDigest !== null)) {
+    throw new RangeError(
+      `A grant for ${scope} ${requestDigest === null ? 'has to name' : 'cannot name'} one request`
+    )
+  }
+}
+
+/**
  * Writes a grant for one scope, from evidence the auth adapter returned.
- * The grant is tied to the user and to the session that verified.
+ * The grant is tied to the user, to the session that verified and, where
+ * the scope covers one request, to that request.
  *
  * The window counts from the verification, so evidence that is already
  * too old gives nothing. One proof gives one grant: the unique index on
@@ -48,15 +61,15 @@ function isReplay(error: unknown): boolean {
  */
 export async function issueGrant(
   db: Executor,
-  input: {
+  input: StepUpTarget & {
     userId: string
     sessionId: string
-    scope: StepUpScope
     evidence: StepUpEvidence
     now: Date
   }
 ): Promise<IssueGrantResult> {
   const { scope, evidence, now } = input
+  assertTarget(input)
   if (!isEvidenceFresh(scope, evidence.verifiedAt, now)) {
     return { issued: false, reason: 'stale' }
   }
@@ -70,10 +83,11 @@ export async function issueGrant(
           userId: input.userId,
           sessionId: input.sessionId,
           scope,
+          requestDigest: input.requestDigest,
           method: evidence.method,
           verifiedAt: evidence.verifiedAt,
           expiresAt: grantExpiry(scope, evidence.verifiedAt),
-          singleUse: STEP_UP_POLICY[scope].singleUse,
+          singleUse: isSingleUse(scope),
           evidenceRef: evidence.reference ?? null,
           createdAt: now,
         })
@@ -87,8 +101,12 @@ export async function issueGrant(
 }
 
 /**
- * Finds a grant that lets this session through for `scope`, and spends
- * it when the scope is single use. Returns null when there is none.
+ * Finds a grant that lets this session through, and spends it when the
+ * scope is single use. Returns null when there is none.
+ *
+ * Where the scope covers one request, only a grant with the digest of this
+ * very request is found. One for another amount or another payee is not
+ * looked at, not spent, and still good for the request it was given for.
  *
  * Spending happens in the caller's transaction. The row is locked, so
  * of two requests that race for one single-use grant the second waits.
@@ -98,18 +116,22 @@ export async function issueGrant(
  */
 export async function redeemGrant(
   tx: Tx,
-  input: { userId: string; sessionId: string; scope: StepUpScope; now: Date }
+  input: StepUpTarget & { userId: string; sessionId: string; now: Date }
 ): Promise<StepUpGrant | null> {
-  const { userId, sessionId, scope, now } = input
+  const { userId, sessionId, scope, requestDigest, now } = input
+  assertTarget(input)
   const usable = and(
     eq(stepUpGrants.userId, userId),
     eq(stepUpGrants.sessionId, sessionId),
     eq(stepUpGrants.scope, scope),
+    requestDigest === null
+      ? undefined
+      : eq(stepUpGrants.requestDigest, requestDigest),
     sql`${stepUpGrants.expiresAt} > ${now}`,
     sql`${stepUpGrants.consumedAt} is null`
   )
 
-  if (!STEP_UP_POLICY[scope].singleUse) {
+  if (!isSingleUse(scope)) {
     const [grant] = await tx
       .select()
       .from(stepUpGrants)

@@ -1,39 +1,40 @@
 'use client'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import Link from 'next/link'
-import { useId, type ReactNode } from 'react'
+import { useId, useState } from 'react'
 
+import { ShortId, StatusPill } from '@acme/ui'
+import { ActionsSection } from '~components/ops/ActionsSection'
+import { AuditTrail } from '~components/ops/AuditTrail'
+import { opsAction, OpsActions } from '~components/ops/OpsAction'
 import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  ContentState,
-  InfoList,
-  InfoRow,
-  Skeleton,
-  StatusPill,
-  Typography,
-} from '@acme/ui'
+  Fact,
+  Facts,
+  InWords,
+  MoreLink,
+  MUTED,
+  Section,
+  times,
+} from '~components/ops/record/parts'
+import { plainWords } from '~components/ops/record/reason-words'
+import {
+  RecordHeader,
+  RecordLayout,
+  RecordPage,
+} from '~components/ops/record/RecordPage'
 import {
   OUTBOX_REQUEUE_NOTE_LABELS,
   OUTBOX_REQUEUE_NOTES,
 } from '~domain/outbox/ops-gate'
-import { ActionsSection } from '~components/ops/ActionsSection'
-import { AuditTrail } from '~components/ops/AuditTrail'
-import { formatTime } from '~components/ops/holds/holds-query'
-import { opsAction, OpsActions } from '~components/ops/OpsAction'
-import { TEXT_LINK } from '~components/ops/text-link'
+import { eventTypeWords } from '~domain/outbox/words'
 import { api } from '~lib/api/client'
-import { errorMessage, isApiError } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
+import type { StepUpApproval } from '~lib/auth/step-up-ui'
+import { approving } from '~lib/auth/with-step-up'
 
 import {
   aggregateLabel,
   OUTBOX_STATUS_PILLS,
   outboxEventQueryOptions,
-  outboxReadKeys,
   type OutboxEvent,
 } from './outbox-query'
 
@@ -44,19 +45,18 @@ const REQUEUE_NOTES = OUTBOX_REQUEUE_NOTES.map((value) => ({
   label: OUTBOX_REQUEUE_NOTE_LABELS[value],
 }))
 
-const LINK =
-  'rounded-control text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring'
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h2">{title}</CardTitle>
-      </CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
-  )
-}
+/** What the code for a requeue is for, to check above it. */
+const requeueApproval = (
+  event: OutboxEvent,
+  note: keyof typeof OUTBOX_REQUEUE_NOTE_LABELS
+): StepUpApproval => ({
+  title: 'Requeue this event',
+  facts: [
+    { label: 'Event', value: eventTypeWords(event.type) },
+    { label: 'Record', value: aggregateLabel(event.aggregate.type) },
+    { label: 'What changed', value: OUTBOX_REQUEUE_NOTE_LABELS[note] },
+  ],
+})
 
 /** "62 to 125 minutes", the time a fresh set of attempts takes to fail. */
 const windowText = ({
@@ -82,13 +82,8 @@ function RequeueAction({
 
   const refetch = () =>
     queryClient.refetchQueries({ queryKey: detail.queryKey })
-  const afterRequeue = async (requeued: OutboxEvent) => {
+  const afterRequeue = (requeued: OutboxEvent) => {
     queryClient.setQueryData(detail.queryKey, requeued)
-    await Promise.all(
-      outboxReadKeys.map((queryKey) =>
-        queryClient.invalidateQueries({ queryKey })
-      )
-    )
   }
   const staleMessage = () => {
     // Loaded again before this is asked, so this is the fresh copy
@@ -133,17 +128,20 @@ function RequeueAction({
               },
             },
             send: async (body, header) => {
-              const { data } = await api.POST(REQUEUE, {
-                params: { path: { eventId: event.eventId }, header },
-                body,
-              })
+              const { data } = await approving(
+                requeueApproval(event, body.note),
+                api.POST(REQUEUE, {
+                  params: { path: { eventId: event.eventId }, header },
+                  body,
+                })
+              )
               // A failure is thrown by the client, so an answer is here
               if (!data) throw new Error('No answer')
               return data
             },
             onDone: afterRequeue,
             success:
-              'Requeued. It runs on the next drain, and the events behind it follow.',
+              'Requeued. It runs with the next round of background work, and the events behind it follow.',
           }),
         ]}
       />
@@ -151,134 +149,124 @@ function RequeueAction({
   )
 }
 
+/** What becomes of an event, and whether somebody has to do something. */
+function standingOf({ status, handled }: OutboxEvent): string {
+  switch (status) {
+    case 'dead':
+      return 'It used every attempt. It holds back the later events of its record until somebody requeues it.'
+    case 'done':
+      return 'It was handled.'
+    case 'processing':
+      return 'A worker has it. It is done in seconds, or runs again by itself. If its run started an hour ago, the worker stands still.'
+    case 'pending':
+      return handled
+        ? 'It runs again by itself. Nothing needs doing.'
+        : 'Nothing in this version handles it. It waits until a release does again.'
+  }
+}
+
+/** `transferId` as "Transfer id": the payload names its ids in code. */
+const keyInWords = (key: string) =>
+  plainWords(key.replace(/([a-z])([A-Z])/g, '$1 $2'))
+
 function EventView({ event }: { event: OutboxEvent }) {
-  const pill = OUTBOX_STATUS_PILLS[event.status]
   const headingId = useId()
   const { aggregate } = event
+  // The button stays on the page after a requeue, with the answer
+  const dead = event.status === 'dead'
+  const [wasDead, setWasDead] = useState(dead)
+  if (dead && !wasDead) setWasDead(true)
+  const record = aggregateLabel(aggregate.type)
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <Typography variant="h2" as="h1" className="break-all">
-            {event.type}
-          </Typography>
-          <StatusPill status={pill.status} label={pill.label} />
-        </div>
-        <Typography tone="muted">
-          {event.status === 'dead'
-            ? 'This event used every attempt. It holds back the later events of its record until someone requeues it.'
-            : event.status === 'done'
-              ? 'This event was handled.'
-              : 'This event runs again by itself. Nothing needs doing.'}
-        </Typography>
-      </div>
-
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <Section title="The event">
-          <InfoList>
-            <InfoRow
-              label="Record"
-              value={
-                <span className="[overflow-wrap:anywhere]">
-                  {aggregateLabel(aggregate.type)}{' '}
-                  {aggregate.opsPath ? (
-                    <Link href={aggregate.opsPath} className={TEXT_LINK}>
-                      {aggregate.id}
-                    </Link>
-                  ) : (
-                    <code>{aggregate.id}</code>
-                  )}
-                </span>
-              }
-            />
-            <InfoRow
-              label="Attempts"
-              numeric
-              value={`${event.attempts} of ${event.maxAttempts}`}
-            />
-            {event.status === 'pending' && (
-              <InfoRow
-                label="Next attempt"
-                value={formatTime(event.nextAttemptAt)}
-              />
+    <>
+      <RecordHeader
+        title={<InWords words={eventTypeWords(event.type)} code={event.type} />}
+        status={<StatusPill {...OUTBOX_STATUS_PILLS[event.status]} />}
+      >
+        {standingOf(event)}
+      </RecordHeader>
+      <RecordLayout
+        aside={
+          <>
+            <Section title="Record">
+              <Facts>
+                <Fact label="Kind">{record}</Fact>
+                <Fact label="Id">
+                  <ShortId value={aggregate.id} label="record id" />
+                </Fact>
+              </Facts>
+              {aggregate.opsPath && (
+                <MoreLink href={aggregate.opsPath}>
+                  Open the {record.toLowerCase()}
+                </MoreLink>
+              )}
+            </Section>
+            <Section title="Event">
+              <Facts>
+                <Fact label="Attempts">
+                  {`${String(event.attempts)} of ${String(event.maxAttempts)}`}
+                </Fact>
+                {event.status === 'pending' && (
+                  <Fact label="Next attempt" at={event.nextAttemptAt} />
+                )}
+                {event.requeues > 0 && (
+                  <Fact label="Requeued">{times(event.requeues)}</Fact>
+                )}
+                <Fact label="Added" at={event.createdAt} />
+                <Fact label="Run started" at={event.startedAt} />
+                <Fact label="Done" at={event.processedAt} />
+                {!event.handled && (
+                  <Fact label="Handler">Not in this version</Fact>
+                )}
+                <Fact label="Event id">
+                  <ShortId value={event.eventId} label="event id" />
+                </Fact>
+              </Facts>
+            </Section>
+          </>
+        }
+        past={<AuditTrail trail={event.auditTrail} />}
+      >
+        {wasDead && (
+          <ActionsSection title="What to do" headingId={headingId}>
+            <RequeueAction event={event} headingId={headingId} />
+          </ActionsSection>
+        )}
+        {/* One that was handled at the first try has nothing to say here */}
+        {(event.lastError || event.status !== 'done') && (
+          <Section title="Last error">
+            {event.lastError ? (
+              <>
+                <p className="text-body-sm [overflow-wrap:anywhere] whitespace-pre-wrap text-fg">
+                  {event.lastError}
+                </p>
+                <p className="text-caption text-fg-muted">
+                  What a provider said is never shown here. The log has the
+                  whole error.
+                </p>
+              </>
+            ) : (
+              <p className={MUTED}>No failure recorded.</p>
             )}
-            {event.requeues > 0 && (
-              <InfoRow
-                label="Requeued before"
-                numeric
-                value={
-                  event.requeues === 1 ? 'Once' : `${event.requeues} times`
-                }
-              />
-            )}
-            <InfoRow label="Appended" value={formatTime(event.createdAt)} />
-            {event.startedAt && (
-              <InfoRow
-                label="Run started"
-                value={formatTime(event.startedAt)}
-              />
-            )}
-            {event.processedAt && (
-              <InfoRow label="Done" value={formatTime(event.processedAt)} />
-            )}
-            <InfoRow
-              label="Handler"
-              value={
-                event.handled
-                  ? 'Registered'
-                  : 'None in this version, so no drain takes it'
-              }
-            />
-            <InfoRow
-              label="Event id"
-              value={<code className="break-all">{event.eventId}</code>}
-            />
-          </InfoList>
-        </Section>
-
-        <Section title="Last error">
-          {event.lastError ? (
-            <>
-              <code className="block rounded-control bg-surface-muted p-3 text-body-sm [overflow-wrap:anywhere] whitespace-pre-wrap">
-                {event.lastError}
-              </code>
-              <p className="text-caption text-fg-muted">
-                The cause first, with its code. A failed call to a provider says
-                which code it had, never what the provider said. The log has the
-                whole error.
-              </p>
-            </>
-          ) : (
-            <p className="text-body-sm text-fg-muted">No failure recorded.</p>
-          )}
-        </Section>
-
-        <Section title="Ids in the payload">
-          {event.payloadIds.length > 0 ? (
-            <InfoList>
+          </Section>
+        )}
+        {event.payloadIds.length > 0 && (
+          <Section title="Ids in the payload">
+            <Facts>
               {event.payloadIds.map(({ key, value }) => (
-                <InfoRow
-                  key={key}
-                  label={key}
-                  value={<code className="break-all">{value}</code>}
-                />
+                <Fact key={key} label={keyInWords(key)}>
+                  <ShortId
+                    value={value}
+                    label={keyInWords(key).toLowerCase()}
+                  />
+                </Fact>
               ))}
-            </InfoList>
-          ) : (
-            <p className="text-body-sm text-fg-muted">
-              The payload has no ids. Only ids are shown.
-            </p>
-          )}
-        </Section>
-      </div>
-
-      <ActionsSection title="Requeue" headingId={headingId}>
-        <RequeueAction event={event} headingId={headingId} />
-      </ActionsSection>
-
-      <AuditTrail trail={event.auditTrail} />
-    </div>
+            </Facts>
+          </Section>
+        )}
+      </RecordLayout>
+    </>
   )
 }
 
@@ -289,45 +277,13 @@ function EventView({ event }: { event: OutboxEvent }) {
  */
 export function OutboxEventDetail({ eventId }: { eventId: string }) {
   const event = useQuery(outboxEventQueryOptions(eventId))
-  const missing = isApiError(event.error) && event.error.status === 404
-
   return (
-    <div className="flex flex-col gap-4">
-      <Link href="/ops/outbox" className={`self-start text-body-sm ${LINK}`}>
-        The outbox
-      </Link>
-      {event.isError && event.data && (
-        <Typography variant="body-sm" tone="muted">
-          This event could not be loaded again. It is shown as it was when it
-          last loaded.
-        </Typography>
-      )}
-      <ContentState
-        status={
-          event.isPending
-            ? 'loading'
-            : showsLoadError(event)
-              ? 'error'
-              : 'ready'
-        }
-        minHeight="16rem"
-        loadingLabel="Loading the event"
-        loading={
-          <div className="flex flex-col gap-4">
-            <Skeleton className="h-9 w-2/3" />
-            <Skeleton className="h-40 w-full" />
-          </div>
-        }
-        error={{
-          title: missing ? 'There is no such event' : 'The event did not load',
-          description: missing
-            ? 'Check the link, or go back to the outbox.'
-            : errorMessage(event.error, 'Try again in a moment.'),
-          onRetry: missing ? undefined : () => void event.refetch(),
-        }}
-      >
-        {event.data && <EventView event={event.data} />}
-      </ContentState>
-    </div>
+    <RecordPage
+      back={{ href: '/ops/outbox', label: 'The outbox' }}
+      noun="event"
+      query={event}
+    >
+      {(data) => <EventView event={data} />}
+    </RecordPage>
   )
 }

@@ -23,6 +23,16 @@ export const ROLE_LABELS: Record<Role, string> = {
   auditor: 'Auditor',
 }
 
+/** What a role is for, for whoever gives it. ROLE_PERMISSIONS decides. */
+export const ROLE_DESCRIPTIONS: Record<Role, string> = {
+  customer: 'Has an account in the app, and moves their own money.',
+  ops_reviewer:
+    'Works the queues: reviews, holds, Travel Rule records and requests for a second person.',
+  ops_admin:
+    'Does that, ends what is stuck, and changes roles, switches and integrations.',
+  auditor: 'Reads the console and the audit log, and changes nothing.',
+}
+
 export function isRole(value: unknown): value is Role {
   return (
     typeof value === 'string' && (ROLES as readonly string[]).includes(value)

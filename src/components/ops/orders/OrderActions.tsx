@@ -6,16 +6,19 @@ import { useState } from 'react'
 import {
   ORDER_CANCEL_NOTE_LABELS,
   ORDER_CANCEL_NOTES,
+  type OrderCancelNote,
 } from '~domain/orders/ops-gate'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
 import { api } from '~lib/api/client'
+import type { StepUpApproval } from '~lib/auth/step-up-ui'
+import { approving } from '~lib/auth/with-step-up'
 
 import {
   opsOrderQueryOptions,
   ORDER_STATE_LABELS,
-  orderListsKey,
   type OpsOrder,
 } from './orders-query'
+import { orderTitle } from './OrdersList'
 
 const CANCEL_AT_BROKER = '/api/ops/v1/orders/{orderId}/cancel-at-broker'
 
@@ -23,6 +26,21 @@ const NOTES = ORDER_CANCEL_NOTES.map((value) => ({
   value,
   label: ORDER_CANCEL_NOTE_LABELS[value],
 }))
+
+/** What the code is for, for a person to check above it: this order alone. */
+const cancelApproval = (
+  order: OpsOrder,
+  note: OrderCancelNote
+): StepUpApproval => ({
+  title: `Cancel at the broker: ${orderTitle(order)}`,
+  facts: [
+    {
+      label: 'Customer',
+      value: order.customerName ?? order.customer.email ?? 'Unknown',
+    },
+    { label: 'Why', value: ORDER_CANCEL_NOTE_LABELS[note] },
+  ],
+})
 
 const ENDED = ['filled', 'cancelled', 'rejected', 'expired'] as const
 
@@ -76,13 +94,15 @@ export function OrderActions({
           opsAction({
             id: 'cancelAtBroker',
             label: 'Cancel at the broker',
+            description:
+              'The broker is asked to stop it. What has filled stands, and what is left of the money or the shares set aside goes back to the customer.',
             gate: order.actions.cancelAtBroker,
             operationId: 'cancelOrderAtBroker',
             variant: 'danger',
             confirm: {
               title: 'Cancel this order at the broker?',
               description:
-                'The broker is asked to stop it. A fill that came first stands, and what is left of the lock goes back to the customer.',
+                'A fill that came first stands. What is left of the money or the shares set aside goes back to the customer.',
               confirmLabel: 'Cancel at the broker',
               tone: 'danger',
               note: {
@@ -93,18 +113,20 @@ export function OrderActions({
               },
             },
             send: async (body, header) => {
-              const { data } = await api.POST(CANCEL_AT_BROKER, {
-                params: { path: { orderId: order.id }, header },
-                body,
-              })
+              const { data } = await approving(
+                cancelApproval(order, body.note),
+                api.POST(CANCEL_AT_BROKER, {
+                  params: { path: { orderId: order.id }, header },
+                  body,
+                })
+              )
               // A failure is thrown by the client, so an answer is here
               if (!data) throw new Error('No answer')
               return data
             },
-            onDone: async (next) => {
+            onDone: (next) => {
               setAnsweredOpen(!isEnded(next.state))
               queryClient.setQueryData(detail.queryKey, next)
-              await queryClient.invalidateQueries({ queryKey: orderListsKey })
             },
             success:
               'The broker answered. The order below shows where it stands.',

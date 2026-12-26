@@ -35,6 +35,14 @@ const SENSITIVE_PARTS = [
   'nationalid',
   'dateofbirth',
   'totp',
+  // Who is behind a business, and where it is
+  'legalname',
+  'fullname',
+  'registeredaddress',
+  // Who sends and who receives, in a Travel Rule message
+  'originatorname',
+  'recipientname',
+  'primaryidentifier',
 ]
 
 // Short words that would match too much as a part: "pin" is in

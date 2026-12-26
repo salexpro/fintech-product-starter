@@ -97,7 +97,8 @@ Each of these has a guide already. Follow it rather than a copy here.
 - **An ops screen.** [Adding a screen](docs/ops.md#adding-a-screen), with
   a gate for each action ([gates and actions](docs/ops.md#gates-and-actions)).
 - **A migration.** `pnpm db:generate` writes one from the schema.
-  Triggers and functions go in a migration of their own, made with
+  Triggers and functions are written by hand, at the end of the migration
+  that makes their table or in one of their own, made with
   `pnpm exec drizzle-kit generate --custom --name=<what>`. Never edit a
   migration that has run, and follow expand and contract
   ([ADR 0002](docs/adr/0002-drizzle-and-postgres.md)).
@@ -126,7 +127,8 @@ Why the change, in plain words. Lines under 100 characters.
 
 ## Before a pull request
 
-Run what CI runs:
+Run what CI runs. [What each check stops](#what-each-check-stops) is
+further down.
 
 ```bash
 pnpm lint
@@ -136,16 +138,75 @@ pnpm typecheck
 pnpm test
 pnpm test:integration   # needs Docker
 pnpm api:generate && pnpm api:check
+pnpm api:breaking       # needs Docker and a fresh origin/main
 pnpm db:generate        # must write nothing
 pnpm build && pnpm check:build
 pnpm test:e2e
 pnpm test:e2e:demo      # when the change touches the demo
 ```
 
+`pnpm test:integration` keeps the ledger in Postgres, and skips the tests
+that need a TigerBeetle. CI also runs them with the ledger there, all but
+those of the demo, which refuses that store. A container for it takes
+2.2 GB of Docker's memory, and one test starts a second one, of 1.6 GB:
+
+```bash
+LEDGER_STORE=tigerbeetle pnpm test:integration
+```
+
+A test that crashes the app at random names its seed when it fails.
+`CRASH_SEEDS=17`, or more of them with commas, makes those runs again. To
+use a TigerBeetle that is already running, with cluster id 0, set
+`TEST_TIGERBEETLE_ADDRESSES` to its address, such as `127.0.0.1:3001`. One
+with `--development` alone is too small for all of the tests.
+
+What those tests hold is in
+[the ledger in TigerBeetle](docs/ledger-tigerbeetle.md#where-it-can-be-cut-off).
+A change to how a post works, in either store, can also change its speed.
+`pnpm ledger:bench` compares the two, on servers it starts itself. Keep its
+numbers out of the docs, and put them in the pull request with the machine
+it printed.
+
+The end-to-end tests use the TigerBeetle of `docker-compose.yml`, or the one
+`E2E_TIGERBEETLE_ADDRESSES` names:
+
+```bash
+docker compose --profile tigerbeetle up -d
+E2E_LEDGER_STORE=tigerbeetle pnpm test:e2e
+```
+
+CI also runs CodeQL, which has no script here. The breaking-change
+check compares the API with `origin/main`. In a fork, name the ref of
+this repo instead: `pnpm api:breaking --base upstream/main`. To break a
+client on purpose, [declare it](docs/api.md#breaking-a-client-on-purpose).
+
 Add `pnpm build-storybook` when you touch `packages/ui`. `pnpm check`
 runs lint, types, API drift and both test suites in one go. Commit the
 files `pnpm api:generate` and `pnpm db:generate` write together with the
 change that caused them.
+
+### What each check stops
+
+| Check                 | Command                               | What it stops                                                                              |
+| --------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Lint and format       | `pnpm lint`, `pnpm format:check`      | Code that breaks the layer rules, the rules of hooks or the formatting                     |
+| Prose                 | `pnpm check:prose`                    | A dash, a hype word or a broken link in the docs                                           |
+| Types                 | `pnpm typecheck`                      | A type error in the app or the packages                                                    |
+| Unit and components   | `pnpm test`                           | A broken rule in the domain, a component state, a route without its contract               |
+| Integration           | `pnpm test:integration`               | A race, a double effect or a broken constraint, against a real Postgres 17                 |
+| Migrations            | `pnpm db:generate`                    | A schema change without its migration                                                      |
+| API drift             | `pnpm api:check`                      | An OpenAPI document, client types or step-up list that no longer match the code            |
+| API breaking changes  | `pnpm api:breaking`                   | A change to the OpenAPI document that breaks a client, unless it is declared               |
+| Build checks          | `pnpm build`, `pnpm check:build`      | A static page without its content, or a demo secret in what the browser loads              |
+| End to end            | `pnpm test:e2e`, `pnpm test:e2e:demo` | A journey that fails in a browser, against the production build, with demo mode off and on |
+| Leak and secret scans | `pnpm leak-scan`, and gitleaks in CI  | A term from a private denylist, an unapproved binary or a secret in the history            |
+| CodeQL                | In CI only                            | Reports security problems it finds in the code and the workflow files                      |
+
+CI runs every row on each pull request, and the leak scan also runs before
+every push. CodeQL also runs weekly. Its findings show in a check that
+GitHub adds to the pull request.
+
+### The docs change with it
 
 A pull request that changes what the product does says so in its docs:
 the flow's page, [the API](docs/api.md), [the ops console](docs/ops.md)

@@ -24,7 +24,7 @@ const banned: [string, RegExp][] = [
 
 describe('the balances components', () => {
   it('are found', () => {
-    expect(sources).toContain('BalancesCard.tsx')
+    expect(sources).toContain('TotalCard.tsx')
   })
 
   it.each(sources)('%s never turns an amount into a number', (name) => {

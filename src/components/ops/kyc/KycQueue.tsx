@@ -1,33 +1,25 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
-import { useId } from 'react'
 import { z } from 'zod'
 
-import {
-  Button,
-  Card,
-  DataTable,
-  StatusPill,
-  type DataTableColumn,
-  type DataTableLinkProps,
-} from '@acme/ui'
+import { Button, StatusPill, type DataTableColumn } from '@acme/ui'
 import {
   RESIDENCE_COUNTRY_LABELS,
   type ResidenceCountry,
 } from '~domain/onboarding/answers'
-import { CursorPager } from '~components/data/CursorPager'
 import { FilterBar } from '~components/data/FilterBar'
-import { formatTime } from '~components/ops/holds/holds-query'
-import { errorMessage } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
+import { RecordTable } from '~components/data/RecordTable'
+import { formatListTime } from '~components/ops/format'
+import { RowLink, Waited } from '~components/ops/list-parts'
+import { Toolbar } from '~components/ops/ListPage'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import {
   applicantName,
   KYC_STATE_PILLS,
   kycListQueryOptions,
+  reasonWords,
   type KycApplication,
   type KycListFilter,
 } from './kyc-query'
@@ -61,48 +53,60 @@ export const kycFilters = defineUrlState({
   id: applicationIdField,
 })
 
-/** A row link that moves on the client, as the app's other links do. */
-function RowLink({ href, children, ...props }: DataTableLinkProps) {
-  return (
-    <Link href={href} {...props}>
-      {children}
-    </Link>
-  )
-}
-
 const countryOf = (application: KycApplication) => {
   const country = application.answers.residenceCountry
-  return country
-    ? RESIDENCE_COUNTRY_LABELS[country as ResidenceCountry]
-    : 'Not answered'
+  return country && RESIDENCE_COUNTRY_LABELS[country as ResidenceCountry]
 }
 
 const columnsFor = (queue: boolean): DataTableColumn<KycApplication>[] => [
   {
     id: 'applicant',
     header: 'Applicant',
-    cell: (application) => (
-      <span className="[overflow-wrap:anywhere]">
-        {applicantName(application)}
-      </span>
-    ),
-  },
-  { id: 'country', header: 'Lives in', cell: countryOf, hideOnSmall: true },
-  {
-    id: 'at',
-    header: queue ? 'Waiting since' : 'Applied',
-    numeric: true,
-    cell: (application) =>
-      formatTime(queue ? application.updatedAt : application.createdAt),
+    width: '14rem',
+    cell: applicantName,
   },
   {
-    id: 'state',
-    header: 'State',
-    cell: (application) => {
-      const pill = KYC_STATE_PILLS[application.state]
-      return <StatusPill status={pill.status} label={pill.label} />
-    },
+    id: 'country',
+    header: 'Lives in',
+    grow: true,
+    onSmall: 'line',
+    cell: countryOf,
   },
+  ...(queue
+    ? ([
+        {
+          id: 'waiting',
+          header: 'Waiting',
+          numeric: true,
+          width: '7rem',
+          cell: ({ updatedAt }) => <Waited since={updatedAt} />,
+        },
+      ] satisfies DataTableColumn<KycApplication>[])
+    : ([
+        {
+          id: 'state',
+          header: 'State',
+          width: '9rem',
+          onSmall: 'aside',
+          cell: ({ state }) => <StatusPill {...KYC_STATE_PILLS[state]} />,
+        },
+        {
+          id: 'outcome',
+          header: 'Outcome',
+          width: '16rem',
+          hideOnSmall: true,
+          cell: ({ outcomeReason }) =>
+            outcomeReason && reasonWords(outcomeReason),
+        },
+        {
+          id: 'applied',
+          header: 'Applied',
+          numeric: true,
+          width: '8.5rem',
+          onSmall: 'line',
+          cell: ({ createdAt }) => formatListTime(createdAt),
+        },
+      ] satisfies DataTableColumn<KycApplication>[])),
 ]
 
 /**
@@ -119,9 +123,7 @@ export function KycQueue() {
   const applications = useQuery(
     kycListQueryOptions({ state, id: id || null, cursor: filters.cursor })
   )
-  const rows = applications.data?.applications ?? []
   const queue = state === 'in_review'
-  const tableId = useId()
 
   const empty = id
     ? {
@@ -157,62 +159,36 @@ export function KycQueue() {
         }
 
   return (
-    <div className="flex flex-col gap-4">
-      <FilterBar
-        state={filters}
-        label="Filter identity reviews"
-        selects={[{ key: 'state', label: 'State', options: STATES }]}
-        search={{
-          key: 'id',
-          label: 'Application id',
-          hint: 'The full id of one application.',
-          invalidMessage: 'That is not an application id. Paste all of it.',
-        }}
-      />
-      <Card padding="none" className="overflow-hidden">
-        {/* A load that failed with applications on screen keeps them */}
-        {applications.isError && applications.data && (
-          <p className="px-4 pt-4 text-body-sm text-fg-muted">
-            The applications could not be loaded again. These are the ones
-            loaded before.
-          </p>
-        )}
-        <DataTable
-          id={tableId}
-          columns={columnsFor(queue)}
-          rows={rows}
-          rowKey={(application) => application.id}
-          rowHref={(application) => `/ops/kyc/${application.id}`}
-          linkAs={RowLink}
-          caption={
-            queue
-              ? 'Applications waiting for a reviewer, the one that has waited longest first'
-              : 'Applications, the newest first'
-          }
-          loading={applications.isPending}
-          error={
-            showsLoadError(applications)
-              ? {
-                  title: 'The applications did not load',
-                  description: errorMessage(
-                    applications.error,
-                    'Try again in a moment.'
-                  ),
-                  onRetry: () => void applications.refetch(),
-                }
-              : null
-          }
-          empty={empty}
-        />
-        <CursorPager
+    <>
+      <Toolbar>
+        <FilterBar
           state={filters}
-          nextCursor={applications.data?.nextCursor}
-          loading={applications.isPending || applications.isPlaceholderData}
-          focusTarget={tableId}
-          label="Pages of applications"
-          className="border-t border-border p-4"
+          label="Filter identity reviews"
+          selects={[{ key: 'state', label: 'State', options: STATES }]}
+          search={{
+            key: 'id',
+            label: 'Application id',
+            hint: 'The full id of one application.',
+            invalidMessage: 'That is not an application id. Paste all of it.',
+          }}
         />
-      </Card>
-    </div>
+      </Toolbar>
+      <RecordTable
+        what="applications"
+        query={applications}
+        rows={applications.data?.applications}
+        state={filters}
+        columns={columnsFor(queue)}
+        rowKey={(application) => application.id}
+        rowHref={(application) => `/ops/kyc/${application.id}`}
+        linkAs={RowLink}
+        caption={
+          queue
+            ? 'Applications waiting for a reviewer, the one that has waited longest first'
+            : 'Applications, the newest first'
+        }
+        empty={empty}
+      />
+    </>
   )
 }

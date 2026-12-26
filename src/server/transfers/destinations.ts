@@ -9,13 +9,22 @@ import {
   usableAfter,
   type DestinationUse,
 } from '~domain/transfers/destinations'
+import { travelRuleDueEvent } from '~domain/transfers/events'
 import { TRANSFER_ERROR_CODES } from '~domain/transfers/transfer'
+import {
+  checkAddressDetails,
+  type AddressDetails,
+  type Recipient,
+  type WalletHolder,
+} from '~domain/travel-rule/details'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { writeAudit } from '~server/audit/write'
 import type { Executor, Tx } from '~server/db/client'
-import { withdrawalDestinations } from '~server/db/schema'
+import { transfers, withdrawalDestinations } from '~server/db/schema'
 import { serverEnv } from '~server/env'
 import { ApiProblem } from '~server/http/problem'
+import { append } from '~server/outbox/append'
+import { counterpartiesOrNull } from '~server/travel-rule/vendor'
 
 import type { MoveActor } from './moves'
 
@@ -64,6 +73,8 @@ export interface AddDestinationInput {
   customerId: string
   label: string
   address: string
+  /** Who holds the wallet, and who receives there. */
+  details: AddressDetails
   actor: MoveActor
   requestId?: string
   /** The reading of the caller's clock. The cool-off counts from it. */
@@ -76,8 +87,12 @@ export interface AddDestinationInput {
  * Adds an address to a customer's list. It can be sent to once the
  * cool-off has passed.
  *
- * @throws ApiProblem 422 for a label or an address that is not one, and
- * 409 DESTINATION_EXISTS for an address already on the list
+ * What the customer says of its holder is kept with it, for the Travel
+ * Rule record of every send to it (src/server/travel-rule).
+ *
+ * @throws ApiProblem 422 for a label, an address or details that are
+ * not right, 409 DESTINATION_EXISTS for an address already on the list,
+ * and 503 when a provider was named and the list of them did not load
  */
 export async function addDestination(
   tx: Tx,
@@ -88,6 +103,25 @@ export async function addDestination(
   const address = checkAddress(input.address)
   if (!address.ok) throw invalid('address', address.message)
 
+  // The vendor is asked only about a provider the customer named
+  const listed =
+    input.details.providerId === null ? [] : await counterpartiesOrNull()
+  if (listed === null) {
+    throw new ApiProblem({
+      status: 503,
+      code: API_ERROR_CODES.service_unavailable,
+      detail:
+        'The list of providers is not available right now. Try again shortly.',
+      retryAfterSeconds: 30,
+    })
+  }
+  const checked = checkAddressDetails(
+    input.details,
+    listed.map(({ id }) => id)
+  )
+  if (!checked.ok) throw invalid(`details.${checked.field}`, checked.message)
+  const { details } = checked
+
   const hours = input.coolOffHours ?? coolOffHours()
   const [added] = await tx
     .insert(withdrawalDestinations)
@@ -96,6 +130,12 @@ export async function addDestination(
       kind: 'chain_address',
       label: label.label,
       address: address.address,
+      heldBy: details.heldBy,
+      providerId: details.providerId,
+      providerName:
+        listed.find(({ id }) => id === details.providerId)?.name ?? null,
+      recipient: details.recipient,
+      recipientName: details.recipientName,
       usableAfter: usableAfter(input.now, hours),
       createdAt: input.now,
       updatedAt: input.now,
@@ -121,6 +161,10 @@ export async function addDestination(
     after: {
       label: added.label,
       address: added.address,
+      // Not the name of the recipient: the log cannot be edited
+      heldBy: added.heldBy,
+      providerId: added.providerId,
+      recipient: added.recipient,
       usableAfter: added.usableAfter,
     },
   })
@@ -130,6 +174,13 @@ export async function addDestination(
 /**
  * Takes an address off a customer's list. Removing one that is gone
  * already changes nothing and returns it as it is.
+ *
+ * A send to it that waits for its Travel Rule record can wait for days,
+ * so each gets an event to look at once, and is stopped. The caller
+ * starts the background work. Any other send asks when it moves next,
+ * and last in the handler of its payout. There it is stopped only if
+ * the custodian cannot have it from an earlier try. If it may, the send
+ * is parked for a person. One the custodian took goes on.
  *
  * @throws ApiProblem 404 for an address that is not the customer's
  */
@@ -177,6 +228,19 @@ export async function removeDestination(
     before: { removedAt: null },
     after: { removedAt: input.now },
   })
+  const waiting = await tx
+    .select({ id: transfers.id })
+    .from(transfers)
+    .where(
+      and(
+        eq(transfers.customerId, row.customerId),
+        eq(transfers.destinationId, row.id),
+        eq(transfers.state, 'exchanging')
+      )
+    )
+  for (const { id } of waiting) {
+    await append(tx, travelRuleDueEvent(id, 'address_removed'))
+  }
   return removed
 }
 
@@ -185,7 +249,9 @@ export async function removeDestination(
  * removal until the transaction ends.
  *
  * @throws ApiProblem 422 for an address that is not on the customer's
- * list, and 409 DESTINATION_COOLING_OFF for one still in its cool-off
+ * list, 409 DESTINATION_DETAILS_NEEDED for one from before the app asked
+ * who holds it, and 409 DESTINATION_COOLING_OFF for one still in its
+ * cool-off
  */
 export async function usableDestination(
   tx: Tx,
@@ -207,6 +273,14 @@ export async function usableDestination(
   if (use === 'unknown' || use === 'removed' || !row) {
     throw invalid('destinationId', 'Choose one of your addresses.')
   }
+  if (row.heldBy === null) {
+    throw new ApiProblem({
+      status: 409,
+      code: TRANSFER_ERROR_CODES.destination_details_needed,
+      detail:
+        'This address does not say who receives money there. Remove it and add it again.',
+    })
+  }
   if (use === 'cooling_off') {
     throw new ApiProblem({
       status: 409,
@@ -218,29 +292,49 @@ export async function usableDestination(
 }
 
 /**
- * Whether the customer has taken an address off their list. The row is
- * locked FOR SHARE, so a removal that comes at the same moment waits
- * until this transaction ends: a send either sees the removal or is
- * handed over before it.
+ * Whether the customer has taken an address off their list. One that was
+ * removed never comes back, so a yes is final. A no is true at this moment,
+ * and until the transaction ends for whoever holds the address
+ * (holdDestination).
  *
  * Removing an address is the customer's one lever after spotting an
  * address they did not add, so a send that has not gone out yet asks
- * this before it is handed to the custodian.
+ * this at every step.
  */
 export async function isDestinationRemoved(
-  tx: Tx,
+  db: Executor,
   destinationId: string
 ): Promise<boolean> {
-  const [row] = await tx
+  const [row] = await db
     .select({ removedAt: withdrawalDestinations.removedAt })
     .from(withdrawalDestinations)
     .where(eq(withdrawalDestinations.id, destinationId))
-    .for('share')
   if (!row) {
     // The foreign key does not let this happen
     throw new Error(`There is no destination ${destinationId}`)
   }
   return row.removedAt !== null
+}
+
+/**
+ * Keeps an address as it is until the transaction ends. A removal that comes
+ * at the same moment waits, so what is handed over either sees the removal
+ * or is over before it.
+ *
+ * Whoever also needs the customer's row has it by now
+ * (docs/ledger.md#the-order-of-locks). In the other order, a send that waits
+ * for its turn behind a call that hangs would keep the customer from
+ * removing the address.
+ */
+export async function holdDestination(
+  tx: Tx,
+  destinationId: string
+): Promise<void> {
+  await tx
+    .select({ id: withdrawalDestinations.id })
+    .from(withdrawalDestinations)
+    .where(eq(withdrawalDestinations.id, destinationId))
+    .for('share')
 }
 
 /** A destination as its customer sees it. */
@@ -251,11 +345,23 @@ export interface DestinationView {
   address: string
   usableAfter: string
   usable: boolean
+  /** What the customer said of its holder. Null in an old row. */
+  details: {
+    heldBy: WalletHolder
+    providerId: string | null
+    providerName: string | null
+    recipient: Recipient
+  } | null
   removedAt: string | null
   version: number
   createdAt: string
 }
 
+/**
+ * An address for its customer, without the name of a recipient. A write
+ * answers with this: its answer is kept for a replay, and a name must
+ * not be kept there.
+ */
 export function destinationView(
   destination: Destination,
   now: Date
@@ -266,9 +372,26 @@ export function destinationView(
     label: destination.label,
     address: destination.address,
     usableAfter: destination.usableAfter.toISOString(),
-    usable: destinationUseAt(destination, now) === 'usable',
+    usable:
+      destination.heldBy !== null &&
+      destinationUseAt(destination, now) === 'usable',
+    details:
+      destination.heldBy !== null && destination.recipient !== null
+        ? {
+            heldBy: destination.heldBy,
+            providerId: destination.providerId,
+            providerName: destination.providerName,
+            recipient: destination.recipient,
+          }
+        : null,
     removedAt: destination.removedAt?.toISOString() ?? null,
     version: destination.version,
     createdAt: destination.createdAt.toISOString(),
   }
 }
+
+/** The same for a read, with the name the customer gave. */
+export const listedDestinationView = (destination: Destination, now: Date) => ({
+  ...destinationView(destination, now),
+  recipientName: destination.recipientName,
+})

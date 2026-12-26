@@ -20,16 +20,26 @@ import { holdDetailsForOps } from '~domain/compliance/hold-details'
 import {
   HOLD_AGGREGATE,
   HOLD_ERROR_CODES,
-  HOLD_REJECT_NOTE_LABELS,
+  HOLD_NOTE_LABELS,
   type HoldAction,
   type HoldReason,
+  type HoldNote,
   type HoldRejectNote,
+  type HoldReleaseNote,
   type HoldState,
 } from '~domain/compliance/holds'
 import type { TimelineDescription } from '~domain/shared/timeline'
 import { API_ERROR_CODES } from '~lib/api/problem'
+import { secondPersonFor, secondPersonForAction } from '~server/approvals/alone'
+import {
+  fileApproval,
+  peopleOf,
+  recordApproval,
+  requesterOf,
+} from '~server/approvals/store'
 import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
+import { businessNameOf } from '~server/customers/legal-name'
 import type { Executor, Tx } from '~server/db/client'
 import { customers, screeningHolds } from '~server/db/schema'
 import { auditTrail } from '~server/ops/audit-trail'
@@ -55,6 +65,7 @@ import {
   holdAmount,
   HoldAlreadyDecidedError,
   lockHold,
+  type DecideHoldInput,
   type ScreeningHold,
 } from './holds'
 
@@ -302,13 +313,12 @@ export async function holdView(
     customer.userId,
     ...(hold.decidedBy ? [hold.decidedBy] : []),
     ...moves.flatMap((move) =>
-      move.actorType === 'operator' && move.actorId ? [move.actorId] : []
+      move.actorType === 'operator' ? [move.actorId, requesterOf(move)] : []
     ),
   ])
   const user = users.get(customer.userId) ?? null
   const nameOf = (id: string) => users.get(id)?.name ?? null
   const reason = holdOpsCopy(hold.reason)
-  const by = (id: string | null) => (id ? `By ${nameOf(id) ?? id}.` : undefined)
 
   const timeline = toTimeline(moves, (move): TimelineDescription | null => {
     switch (move.toState) {
@@ -321,22 +331,18 @@ export async function holdView(
           tone: hold.state === 'open' ? 'attention' : 'done',
         }
       case 'released':
-        return {
-          state: 'released',
-          title: 'Released',
-          description: by(move.actorId),
-          tone: 'done',
-        }
       case 'rejected': {
-        const note = move.reason as HoldRejectNote | null
-        const label = note ? HOLD_REJECT_NOTE_LABELS[note] : undefined
+        // A release from before one was asked for has no note
+        const note = move.reason as HoldNote | null
+        const label = note ? HOLD_NOTE_LABELS[note] : undefined
+        const released = move.toState === 'released'
         return {
-          state: 'rejected',
-          title: 'Rejected',
-          description: [label && `${label}.`, by(move.actorId)]
+          state: move.toState,
+          title: released ? 'Released' : 'Rejected',
+          description: [label && `${label}.`, peopleOf(move, nameOf)]
             .filter(Boolean)
             .join(' '),
-          tone: 'failed',
+          tone: released ? 'done' : 'failed',
         }
       }
       default:
@@ -355,6 +361,7 @@ export async function holdView(
       userId: customer.userId,
       name: user?.name ?? null,
       email: user?.email ?? null,
+      businessName: await businessNameOf(db, customer),
       status: customer.status,
       verified: customer.verifiedAt !== null,
     },
@@ -364,7 +371,7 @@ export async function holdView(
             by: { id: hold.decidedBy, name: nameOf(hold.decidedBy) },
             at: hold.decidedAt.toISOString(),
             note: hold.note,
-            noteLabel: hold.note ? HOLD_REJECT_NOTE_LABELS[hold.note] : null,
+            noteLabel: hold.note ? HOLD_NOTE_LABELS[hold.note] : null,
           }
         : null,
     timeline,
@@ -374,6 +381,21 @@ export async function holdView(
       actorId: viewer.id,
       customerUserId: customer.userId,
       journey: await holdJourney(db, hold, viewer),
+    }),
+    approval: await recordApproval(db, {
+      action: 'hold.release',
+      subjectId: hold.id,
+      second:
+        hold.state === 'open'
+          ? await secondPersonFor(db, {
+              actorId: viewer.id,
+              record: hold,
+              // What is held is a transfer
+              transferId: hold.subjectId,
+              journey: viewer.journey,
+            })
+          : null,
+      auth,
     }),
     auditTrail: await auditTrail(db, {
       targetType: 'screening_hold',
@@ -422,23 +444,17 @@ function refusalOf(answer: Exclude<HoldActionAnswer, { allowed: true }>) {
   }
 }
 
-export interface DecideRequest {
-  holdId: string
-  action: HoldAction
-  expectedVersion: number
-  note: HoldRejectNote | null
+/** The hold and the person who decides it, once every check has passed. */
+interface CheckedDecision {
+  hold: ScreeningHold
+  customerUserId: string
   viewer: HoldViewer
-  auth: AuthAdapter
-  now: Date
-  requestId: string
 }
 
 /**
- * A person's decision on a hold, as the release and reject routes take
- * it, in the route's transaction:
+ * Every check of a decision, on a hold the caller has locked:
  *
- * 1. Lock the row, so two decisions happen one after the other. A hold
- *    about the person's own account is then 404, before anything else
+ * 1. A hold about the person's own account is 404, before anything else
  *    is said about it.
  * 2. Compare the version the person looked at. An old copy is 409
  *    STALE_RECORD: reloading shows them what changed.
@@ -447,17 +463,17 @@ export interface DecideRequest {
  *    role taken away since is seen here. A decided hold is 409
  *    HOLD_DECIDED. In demo mode, a hold of another visitor's tour is
  *    403 DEMO_OTHER_TOUR.
- * 4. Decide: the state, the transitions log, an audit row at high
- *    severity and the event for the flow, all in this transaction.
- *
- * The caller starts the background work once this returns.
  */
-export async function decideHoldRequest(
+export async function checkHoldDecision(
   tx: Tx,
-  input: DecideRequest
-): Promise<HoldBody> {
-  const hold = holdOr404(await lockHold(tx, input.holdId))
-
+  input: {
+    hold: ScreeningHold
+    action: HoldAction
+    expectedVersion: number
+    viewer: Pick<HoldViewer, 'id' | 'journey'>
+  }
+): Promise<CheckedDecision> {
+  const { hold } = input
   // First of all: a hold about the person's own account does not exist
   // to them, as in the read. Nothing else may tell them what became of it.
   const [customer] = await tx
@@ -481,17 +497,20 @@ export async function decideHoldRequest(
     journey: await holdJourney(tx, hold, viewer),
   })[input.action]
   if (!answer.allowed) throw refusalOf(answer)
+  return { hold, customerUserId: customer.userId, viewer }
+}
 
-  let decided: ScreeningHold
+/**
+ * Decides a hold that passed checkHoldDecision: the state, the
+ * transitions log, an audit row at high severity and the event for the
+ * flow, all in this transaction.
+ */
+export async function executeHoldDecision(
+  tx: Tx,
+  input: DecideHoldInput
+): Promise<ScreeningHold> {
   try {
-    decided = await decideHold(tx, {
-      hold,
-      action: input.action,
-      note: input.note,
-      actorId: input.viewer.id,
-      at: input.now,
-      requestId: input.requestId,
-    })
+    return await decideHold(tx, input)
   } catch (error) {
     // The outbox has this hold's decision already. The route's
     // transaction rolls back, and the person is told as for any hold
@@ -505,5 +524,81 @@ export async function decideHoldRequest(
     }
     throw error
   }
-  return holdView(tx, { hold: decided, auth: input.auth, viewer })
+}
+
+/** What was decided, with why from the list of that decision. */
+export type HoldDecision =
+  | { action: 'release'; note: HoldReleaseNote; onlyAsk?: boolean }
+  | { action: 'reject'; note: HoldRejectNote }
+
+export type DecideRequest = HoldDecision & {
+  holdId: string
+  expectedVersion: number
+  viewer: HoldViewer
+  auth: AuthAdapter
+  now: Date
+  requestId: string
+}
+
+/**
+ * A person's decision on a hold, as the release and reject routes take
+ * it, in the route's transaction: lock the row, so two decisions happen
+ * one after the other, check (checkHoldDecision), and decide
+ * (executeHoldDecision). A release that needs a second person is filed
+ * as a request instead, with its reason, and the hold stays as it is.
+ *
+ * The caller starts the background work once this returns.
+ */
+export async function decideHoldRequest(
+  tx: Tx,
+  input: DecideRequest
+): Promise<{ asked: boolean; body: HoldBody }> {
+  const { hold, customerUserId, viewer } = await checkHoldDecision(tx, {
+    ...input,
+    hold: holdOr404(await lockHold(tx, input.holdId)),
+  })
+  const second =
+    input.action === 'release'
+      ? await secondPersonForAction(tx, {
+          actorId: viewer.id,
+          record: hold,
+          transferId: hold.subjectId,
+          journey: viewer.journey,
+          onlyAsk: input.onlyAsk,
+        })
+      : null
+  if (input.action === 'release' && second?.needed) {
+    await fileApproval(tx, {
+      ask: {
+        action: 'hold.release',
+        payload: {
+          direction: hold.direction,
+          note: input.note,
+          ...second.addedUp,
+        },
+      },
+      subject: {
+        id: hold.id,
+        version: hold.version,
+        aboutUserId: customerUserId,
+        money: hold,
+      },
+      requestedBy: viewer.id,
+      now: input.now,
+      requestId: input.requestId,
+    })
+    return { asked: true, body: await holdView(tx, { ...input, hold, viewer }) }
+  }
+  const decided = await executeHoldDecision(tx, {
+    hold,
+    action: input.action,
+    note: input.note,
+    actorId: viewer.id,
+    at: input.now,
+    requestId: input.requestId,
+  })
+  return {
+    asked: false,
+    body: await holdView(tx, { hold: decided, auth: input.auth, viewer }),
+  }
 }

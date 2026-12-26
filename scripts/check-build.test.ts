@@ -27,10 +27,11 @@ function put(path: string, content: string) {
   writeFileSync(file, content)
 }
 
-function check(extra: string[] = []) {
+function check(extra: string[] = [], demoMode: 'on' | 'off' = 'off') {
   const result = spawnSync(process.execPath, [script, '--dir', dir, ...extra], {
     cwd: root,
     encoding: 'utf8',
+    env: { ...process.env, DEMO_MODE: demoMode },
   })
   return {
     passed: result.status === 0,
@@ -131,6 +132,30 @@ describe('check-build', () => {
       expect(output).toContain('static/chunks/dev.js holds')
     }
   )
+
+  describe("the demo's tour", () => {
+    const script = 'document.cookie = "acme.demo_tour=1.send"'
+
+    it.each([
+      ['a script', 'static/chunks/tour.js', script],
+      ['a style', 'static/chunks/tour.css', 'body:has([data-tour-bar]){}'],
+    ])('fails a product build that has %s of it', (_, path, content) => {
+      put(path, content)
+      const { passed, output } = check()
+      expect(passed).toBe(false)
+      expect(output).toContain(`${path} holds the demo's tour`)
+    })
+
+    it("belongs in the demo's build, which fails without it", () => {
+      const without = check([], 'on')
+      expect(without.passed).toBe(false)
+      expect(without.output).toContain(
+        "The demo's tour is in no script of this demo build"
+      )
+      put('static/chunks/tour.js', script)
+      expect(check([], 'on').passed).toBe(true)
+    })
+  })
 
   it('still fails a landing page without its content, or waiting on Suspense', () => {
     put(

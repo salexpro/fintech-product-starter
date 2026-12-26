@@ -18,10 +18,11 @@ Two things call it, both with `CRON_SECRET`:
   `0 4 * * *` in `vercel.json`. On the free plan the platform starts it
   some time between 04:00 and 04:59 UTC, and it does not retry a run
   that failed.
-- **The fallback workflow**, `.github/workflows/demo-reset.yml`, at
-  05:30 UTC: `POST /api/cron/demo-reset`. The route skips when the world
-  was built less than 6 hours ago, so on a night the platform's cron
-  ran, this changes nothing.
+- **The fallback workflow**, `.github/workflows/demo-reset.yml`, due at
+  05:30 UTC: `POST /api/cron/demo-reset`. GitHub often starts it hours
+  late. The route skips when the world was built since the night began at
+  03:00 UTC, so on a night the platform's cron ran, this changes nothing,
+  whenever it comes.
 
 A deployment that is not the demo answers the nightly call with 404.
 Remove the entry from `vercel.json` on such a deployment.
@@ -31,17 +32,15 @@ Remove the entry from `vercel.json` on such a deployment.
 Each of these answers it. Start with the first.
 
 - **The workflow, run by hand without force.** The route changes
-  nothing when the world is fresh, and says when it was built. The run's
-  log shows the route's sentence, and its summary says
-  "Demo reset: skipped":
+  nothing when the night has had its reset. The run's log shows the
+  route's sentence, and its summary says "Demo reset: skipped":
 
   ```text
-  Skipped: the world was built less than 6 hours ago. Send force=true to reset it anyway.
+  Skipped: the world was built since the night began at 03:00 UTC. Send force=true to reset it anyway.
   ```
 
-  A run later in the day finds the world older than that, and resets
-  it, with "Demo reset: reset": use it when you want that, and
-  otherwise read the record below instead.
+  When the reset did not run, this runs it, with "Demo reset: reset". To
+  look without changing anything, read the record below instead.
 
 - **The record.** `demo_meta` holds the epoch, one more after each
   reset, and when the last one finished:
@@ -64,9 +63,10 @@ Through the deployment, which has the right settings, in either of
 these ways. Two resets at once run one after the other.
 
 - **From the repository:** Actions, "Demo reset", "Run workflow", with
-  "force" ticked.
-- **Or wait:** the platform's own call that night resets it, and the
-  workflow follows at 05:30 UTC.
+  "force" ticked. Do this right after a deploy that changes the demo's
+  world ([why](../demo.md#after-a-deploy-that-changes-the-world)).
+- **Or wait:** the platform's own call that night resets it. The workflow
+  is there for a night without it, due at 05:30 UTC and often hours late.
 
 The route allows six calls an hour. A reset takes a few seconds. No
 call is made from a laptop: the deployment and GitHub hold the secret.
@@ -107,8 +107,8 @@ What the route answers says where to look:
 | 409 `DEMO_DATABASE_NOT_MARKED` | `DATABASE_URL` points at a database that is not the demo's and holds other people, or at one marked as the demo's that now holds someone the demo did not make | Check the setting. The detail names the tables that hold them. Use a new, empty database for the demo (section 4). A marked one that serves people now is not the demo's: delete its `demo_meta` row and turn demo mode off |
 | 409 `DEMO_RESET_RUNNING`       | Another reset held the demo for longer than 15 seconds                                                                                                         | Wait a minute and call again: a call without `force` then skips if the other one finished                                                                                                                                   |
 | 429 `RATE_LIMITED`             | More than six calls in an hour                                                                                                                                 | Wait for the time in `Retry-After`                                                                                                                                                                                          |
-| 500 `INTERNAL_ERROR`           | The reset threw. The log line `api.error` with the request id says what                                                                                        | See below                                                                                                                                                                                                                   |
-| 503 `SERVICE_UNAVAILABLE`      | The database could not be reached, or a statement ran past its 45 seconds (code `57014`)                                                                       | Check the database's state and load, then try again                                                                                                                                                                         |
+| 500 `INTERNAL_ERROR`           | The reset threw. The log line `api.error` with the request id says what. One that ran past its 50 seconds can end so too                                       | See below                                                                                                                                                                                                                   |
+| 503 `SERVICE_UNAVAILABLE`      | The database could not be reached, a statement ran past its 45 seconds (code `57014`), or the reset past its 50 in all (`25P04`)                               | Check the database's state and load, then try again                                                                                                                                                                         |
 | 504, or no answer              | The function ran past its 60 seconds                                                                                                                           | The database is slow or far away. Check its region and load, then try again. The reset's transaction ends on its own: read below how, and that it holds nothing                                                             |
 
 A reset that stops half way, because its function was stopped or
@@ -120,13 +120,13 @@ requests that waited behind the reset go on.
 
 For a 500, the error in the log is one of these:
 
-- **`lock timeout` (code `55P03`).** The reset waits 15 seconds for a
-  table a request is using, and gives up after that. Something held a
-  table that long: look for a stuck request or a session left open in
-  a database tool. Try again.
-- **`deadlock detected` (code `40P01`).** A request and the reset took
-  the same tables in the opposite order, and the database stopped the
-  reset. It is rare and harmless. Try again.
+- **`lock timeout` (code `55P03`).** The reset needs every table to
+  itself, and waits for them for 15 seconds in all. First it waits for the
+  writes that are under way. For another table that is in use it waits half a
+  second, lets go of all it has, so that requests can end, and begins again.
+  Something held a table all that time: look for a stuck request or a
+  session left open in a database tool. A crowd that writes without a pause
+  can do it too. Try again, when the crowd is gone.
 - **`The demo world did not come out as planned.`** The world was built
   and did not pass its own check (`src/server/demo/world/check.ts`),
   so nothing was kept. The message lists every difference. It follows
@@ -137,7 +137,8 @@ For a 500, the error in the log is one of these:
   world's plan.
 - **`Background work failed while the demo world was built.`** A
   handler or a sweeper threw while the world was built. The log lines
-  just before it say which.
+  just before it say which. `An outbox event failed` and `The watch failed`
+  are the same for one part of that work.
 
 ## 4. Set up a demo from nothing
 

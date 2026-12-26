@@ -258,34 +258,104 @@ describe('the conversion button', () => {
     )
   })
 
-  it('can be pressed in one state only, and says why not in every other', () => {
+  const viewOf = (
+    state: ConversionButtonState,
+    patch: Partial<Parameters<typeof conversionButtonView>[1]> = {}
+  ) =>
+    conversionButtonView(state, { direction: 'mint', cents: 20_00n, ...patch })
+
+  // What the person cannot change in the form
+  const OFF: readonly ConversionButtonState[] = [
+    'checking',
+    'not_eligible',
+    'load_failed',
+    'loading',
+  ]
+
+  it('is off only for what the person cannot change, with the reason', () => {
     for (const state of CONVERSION_BUTTON_STATES) {
-      const view = conversionButtonView(state, { direction: 'mint' })
-      expect(view.disabled).toBe(state !== 'ready')
-      expect(view.reason === null).toBe(state === 'ready')
-      expect(view.label).toBeTruthy()
+      const view = viewOf(state)
+      const off = OFF.includes(state)
+      expect(view.disabled, state).toBe(off)
+      if (off) {
+        expect(view.reason, state).toMatch(/\.$/)
+        expect(view.problem, state).toBeNull()
+      } else {
+        // A press says it under the amount, not beside the button
+        expect(view.reason, state).toBeNull()
+      }
     }
   })
 
-  it('says a failed load is not a wait', () => {
-    expect(
-      conversionButtonView('load_failed', { direction: 'mint' }).reason
-    ).toBe('Your balance did not load.')
+  it('says how much once the conversion can be sent, in what it takes', () => {
+    expect(viewOf('ready').label).toBe('Convert $20.00')
+    expect(viewOf('ready', { direction: 'burn' }).label).toBe(
+      'Convert 20.00 ACUSD'
+    )
+    // And while it is on its way
+    expect(viewOf('submitting').label).toBe('Convert $20.00')
   })
 
-  it('names the asset that is short, and the reason of the rules', () => {
+  it('says only what it does until then', () => {
+    for (const state of CONVERSION_BUTTON_STATES) {
+      if (state === 'ready' || state === 'submitting') continue
+      expect(viewOf(state).label, state).toBe('Convert')
+    }
+  })
+
+  it.each<[ConversionButtonState, Parameters<typeof viewOf>[1], string]>([
+    ['enter_amount', { cents: null }, 'Enter an amount.'],
+    ['below_minimum', { cents: 99n }, 'The smallest conversion is $1.00.'],
+    [
+      'above_maximum',
+      { cents: 100_000_01n },
+      'The largest conversion is $100,000.00.',
+    ],
+    ['insufficient_funds', {}, 'You do not have enough dollars for this.'],
+    [
+      'insufficient_funds',
+      { direction: 'burn' },
+      'You do not have enough ACUSD for this.',
+    ],
+  ])(
+    'says %s under the amount, and can still be pressed',
+    (state, patch, problem) => {
+      expect(viewOf(state, patch)).toMatchObject({ disabled: false, problem })
+    }
+  )
+
+  it('says the cap of the demo in place of the limit or the balance', () => {
+    const overCap = 'The demo converts at most $1,000.00 at a time.'
+    const states: ConversionButtonState[] = [
+      'above_maximum',
+      'insufficient_funds',
+      'ready',
+    ]
+    for (const state of states) {
+      expect(viewOf(state, { overCap }), state).toMatchObject({
+        label: 'Convert',
+        disabled: false,
+        problem: overCap,
+      })
+    }
+    expect(viewOf('below_minimum', { overCap }).problem).toBe(
+      'The smallest conversion is $1.00.'
+    )
+  })
+
+  it('says a failed load is not a wait', () => {
+    expect(viewOf('load_failed').reason).toBe('Your balance did not load.')
+  })
+
+  it('gives the reason of the rules, or a plain one without it', () => {
     expect(
-      conversionButtonView('insufficient_funds', { direction: 'burn' }).reason
-    ).toBe('You do not have enough ACUSD for this.')
-    expect(
-      conversionButtonView('not_eligible', {
-        direction: 'mint',
+      viewOf('not_eligible', {
         ineligibleMessage: 'Verify your identity first.',
       }).reason
     ).toBe('Verify your identity first.')
-    expect(
-      conversionButtonView('below_minimum', { direction: 'mint' }).reason
-    ).toBe('The smallest conversion is $1.00.')
+    expect(viewOf('not_eligible').reason).toBe(
+      'Your account cannot convert right now.'
+    )
   })
 })
 

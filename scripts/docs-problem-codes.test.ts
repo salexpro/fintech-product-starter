@@ -3,6 +3,7 @@ import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
+import { WEBHOOK_OUTCOMES } from '~domain/integrations/webhooks'
 import { publicEnvSchema } from '~lib/env'
 import { PROBLEM_CODES } from '~lib/api/problem'
 import { serverEnvSchema } from '~server/env'
@@ -61,8 +62,9 @@ const NOT_IN_THE_CODE = [
   'UPDATE',
   // Read by the identity library itself, not by the app
   'BETTER_AUTH_SECRETS',
-  // A setting a TigerBeetle ledger store would add, not built yet
-  'LEDGER_STORE',
+  // Why a chat did not take an alert (src/server/providers/alerts/webhook.ts)
+  ...WEBHOOK_OUTCOMES.map((outcome) => outcome.toUpperCase()),
+  ...[403, 404, 429].map((status) => `HTTP_${status}`),
 ]
 
 /**

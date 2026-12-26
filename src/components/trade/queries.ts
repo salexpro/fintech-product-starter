@@ -1,5 +1,8 @@
 'use client'
 
+import { keepPreviousData } from '@tanstack/react-query'
+
+import type { ChartRange } from '~domain/market/history'
 import { isOrderFinal, isOrderState } from '~domain/orders/order'
 import { PRICE_BUCKET_MS } from '~domain/market/walk'
 import type { InstrumentSymbol } from '~domain/money/assets'
@@ -7,6 +10,7 @@ import { $api, api } from '~lib/api/client'
 import { pollInterval, stopOnClientError } from '~lib/api/polling'
 import { readPolicy } from '~lib/api/query-policy'
 
+import { OPEN_ORDERS } from './share-chart'
 import type { ApiOrder, ApiOrderGroup } from './types'
 
 interface OrdersPage {
@@ -16,6 +20,12 @@ interface OrdersPage {
 
 /** How often a price on screen is asked for again: once per price. */
 export const PRICE_REFRESH_MS = PRICE_BUCKET_MS
+
+/** How often a chart asks for its past again: for its newest whole step. */
+const HISTORY_REFRESH_MS = 60_000
+
+/** How often the page of a share looks at its open orders. */
+const OPEN_ORDERS_REFRESH_MS = 10_000
 
 /**
  * When to ask for a price again: once per price, until an answer that
@@ -73,6 +83,44 @@ export function quoteQueryOptions(symbol: InstrumentSymbol) {
       ...readPolicy('getQuote'),
       staleTime: 0,
       refetchInterval: quoteRefetchInterval,
+    }
+  )
+}
+
+/**
+ * What an instrument cost over a range. Its last point is as old as the
+ * answer, so a chart ends it at the quote (chartPoints in share-chart.ts).
+ */
+export function priceHistoryQueryOptions(
+  symbol: InstrumentSymbol,
+  range: ChartRange
+) {
+  return $api.queryOptions(
+    'get',
+    '/api/v1/instruments/{symbol}/history',
+    { params: { path: { symbol }, query: { range } } },
+    {
+      ...readPolicy('getPriceHistory'),
+      // The line on screen stays while another range loads
+      placeholderData: keepPreviousData,
+      refetchInterval: ({ state }) =>
+        stopOnClientError(state.error) ? false : HISTORY_REFRESH_MS,
+    }
+  )
+}
+
+/** The orders of one instrument that are still working. */
+export function openOrdersQueryOptions(symbol: InstrumentSymbol) {
+  return $api.queryOptions(
+    'get',
+    '/api/v1/orders',
+    { params: { query: { group: 'open', symbol, limit: OPEN_ORDERS } } },
+    {
+      ...readPolicy('listOrders'),
+      refetchInterval: ({ state }) =>
+        stopOnClientError(state.error) || !state.data?.orders.length
+          ? false
+          : OPEN_ORDERS_REFRESH_MS,
     }
   )
 }

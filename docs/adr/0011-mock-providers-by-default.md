@@ -10,7 +10,7 @@ sends stablecoin to an address, mints and burns it, places an order for
 shares and says what a share costs. Each of those is a vendor, with a
 contract, a sandbox, credentials and an SDK.
 
-A starter that needs seven vendor accounts before it runs does not get
+A starter that needs ten vendor accounts before it runs does not get
 run. Which vendors to use is also the choice most likely to differ
 between two teams that start from this repo, so wiring any one of them
 in would be wrong for most readers.
@@ -27,8 +27,10 @@ Every vendor sits behind a port, and every port has a mock adapter that
 is the default. The mock is a small, honest imitation of a vendor, not
 a stub.
 
-- **A port per kind of service.** There are seven kinds: `kyc`,
-  `screening`, `rails`, `custody`, `issuer`, `broker` and `marketData`.
+- **A port per kind of service.** There are twelve kinds: `kyc`, `kyb`,
+  `screening`, `rails`, `custody`, `issuer`, `broker`, `marketData`,
+  `statements`, `travelRule`, `email` and `alerts`, the one with an adapter
+  that is real ([ADR 0022](0022-alerts-go-past-what-they-watch.md)).
   A port is an interface the app owns, in the app's words. Nothing
   outside an adapter knows a vendor exists.
   [docs/providers](../providers/README.md)

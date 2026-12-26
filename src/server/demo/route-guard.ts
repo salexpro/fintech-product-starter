@@ -10,7 +10,7 @@ import {
 } from '~server/http/define-route'
 import { problemResponse } from '~server/http/problem'
 
-import { journeyCookie, journeyIdOf, newJourneyId } from './journeys'
+import { giveJourney, journeyCookie } from './journeys'
 import { demoMode } from './mode'
 
 /**
@@ -61,11 +61,6 @@ export function demoOnly<Contract extends RouteContract>(
 }
 
 /**
- * The request id the caller sent, when it looks like one, or a new one:
- * what defineRoute answers with, so a 404 from here reads like any
- * other.
- */
-/**
  * For the demo page's routes that sign a browser in or start a new
  * customer: once the route has answered with a success, the browser
  * gets a journey of its own (src/server/demo/journeys.ts). A browser that
@@ -77,13 +72,13 @@ export function givesJourney<Contract extends RouteContract>(
 ): DefinedRoute<Contract> {
   const contract = route[ROUTE_CONTRACT]
   const given = async (request: Request, context: RouteContext) => {
+    if (!demoMode()) return route(request, context)
+    // Before the route runs, so that it can record what it makes under it
+    const id = giveJourney(request)
     const response = await route(request, context)
-    if (!demoMode() || !response.ok) return response
+    if (!response.ok) return response
     const headers = new Headers(response.headers)
-    headers.append(
-      'set-cookie',
-      journeyCookie(journeyIdOf(request) ?? newJourneyId())
-    )
+    headers.append('set-cookie', journeyCookie(id))
     return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,
@@ -93,7 +88,12 @@ export function givesJourney<Contract extends RouteContract>(
   return Object.assign(given, { [ROUTE_CONTRACT]: contract } as const)
 }
 
-function callerRequestId(request: Request): string {
+/**
+ * The request id the caller sent, when it looks like one, or a new one:
+ * what defineRoute answers with, so a 404 from here reads like any
+ * other.
+ */
+export function callerRequestId(request: Request): string {
   const given = request.headers.get('x-request-id')
   return given && /^[A-Za-z0-9_.-]{8,64}$/.test(given)
     ? given
@@ -101,7 +101,7 @@ function callerRequestId(request: Request): string {
 }
 
 /** The same test as defineRoute's for a write with a session. */
-function isCrossSite(request: Request): boolean {
+export function isCrossSite(request: Request): boolean {
   const fetchSite = request.headers.get('sec-fetch-site')
   if (fetchSite !== null) {
     return fetchSite !== 'same-origin' && fetchSite !== 'none'

@@ -6,14 +6,18 @@ import {
   deleteAmount,
   finishAmount,
   formatAmount,
+  formatAmountInFull,
   formatAmountInput,
   formatCompactAmount,
   groupDigits,
   isAmountInputValue,
   readPastedAmount,
   splitDecimal,
+  startTyping,
   truncateDecimals,
   typeAmount,
+  type TypedAmount,
+  type TypingOptions,
 } from './amount'
 
 describe('splitDecimal', () => {
@@ -121,28 +125,97 @@ describe('formatAmountInput', () => {
   )
 })
 
-/** Types each character at the end of the value, as a person would. */
-function typeAll(keys: string, maxDecimals: number, start = '') {
-  let value = start
-  for (const key of keys) {
-    value =
-      typeAmount(value, value.length, value.length, key, maxDecimals) ?? value
-  }
-  return value
+/** Types one key at the end. A refused key changes nothing. */
+function typeAtEnd(typed: TypedAmount, key: string, options: TypingOptions) {
+  const end = typed.value.length
+  return key === '⌫'
+    ? deleteAmount(typed, end - 1, end, options)
+    : (typeAmount(typed, end, end, key, options) ?? typed)
 }
+
+/** Types each key at the end of an empty field, as a person would. */
+function typeAll(keys: string, maxDecimals: number, locale = 'en-US') {
+  let typed = startTyping('')
+  for (const key of keys) {
+    typed = typeAtEnd(typed, key, { maxDecimals, locale })
+  }
+  return typed
+}
+
+/** An amount without zeros that say nothing, to compare two of them. */
+const plain = (value: string) => {
+  const [whole, fraction = ''] = value.split('.')
+  const digits = fraction.replace(/0+$/, '')
+  return (whole.replace(/^0+/, '') || '0') + (digits && `.${digits}`)
+}
+
+/**
+ * Every amount a person can read in a text, by the way it is written and
+ * nothing else: one decimal mark at most, and the other mark, if it is
+ * there, between groups of three. This is the rule the field is held to,
+ * written a second time and without a word of how the field does it.
+ */
+function readings(text: string, maxDecimals: number): Set<string> {
+  const found = new Set<string>()
+  for (const [decimal, group] of [
+    ['.', ','],
+    [',', '.'],
+  ]) {
+    const [whole, fraction = '', ...more] = text.split(decimal)
+    const inGroups = new RegExp(`^[1-9]\\d{0,2}(?:\\${group}\\d{3})+$`)
+    if (
+      more.length === 0 &&
+      /^\d*$/.test(fraction) &&
+      fraction.length <= maxDecimals &&
+      (/^\d+$/.test(whole) || inGroups.test(whole))
+    ) {
+      found.add(plain(`${whole.replaceAll(group, '')}.${fraction}`))
+    }
+  }
+  return found
+}
+
+/** The two locales whose marks are each other's, with their group mark. */
+const locales = [
+  ['en-US', ','],
+  ['de-DE', '.'],
+] as const
 
 describe('typeAmount', () => {
   it.each([
+    // The two the reviewer typed: a mark before three digits is grouping
+    ['1,500.00', 2, '1500.00'],
+    ['1.500,00', 2, '1500.00'],
+    ['1,500', 2, '1500'],
+    ['1.500', 2, '1500'],
+    ['1,234,567.89', 2, '1234567.89'],
+    ['1.234.567,89', 2, '1234567.89'],
+    ['12,34,567.89', 2, '1234567.89'],
+    // One or two digits after a mark are decimals, whichever mark it is
+    ['12,5', 2, '12.5'],
     ['10,50', 2, '10.50'],
     ['10.50', 2, '10.50'],
-    // A typed mark is the decimal point, never grouping
-    ['1,234.56', 2, '1.23'],
-    ['1,234.56', 6, '1.23456'],
-    ['1.234,56', 2, '1.23'],
-    ['1.234,56', 6, '1.23456'],
-    // With no decimals the mark stays at the end and stops the digits
+    // More decimals: the marks of en-US decide
+    ['1,500', 6, '1500'],
+    ['1.500', 6, '1.500'],
+    ['1,234.56', 6, '1234.56'],
+    ['128.405', 4, '128.405'],
+    // A second mark says what the first one was
+    ['1.234,56', 6, '1234.56'],
+    ['1.234.567', 6, '1234567'],
+    ['1.234.567,891', 6, '1234567.891'],
+    // Four digits after a mark are no group
+    ['1,2345', 6, '1.2345'],
+    // Nor are they decimals of a dollar: the amount goes on
+    ['1,5000', 2, '15000'],
+    // A zero begins no group
+    ['0,500', 2, '0.50'],
+    ['0,123456', 6, '0.123456'],
+    // With no room for the digits, they show once they make a group
     ['10,5', 0, '10.'],
-    ['10.5', 0, '10.'],
+    ['1,500', 0, '1500'],
+    ['1,50', 1, '1.5'],
+    ['1,500', 1, '1500'],
     ['1234', 0, '1234'],
     ['0.999', 2, '0.99'],
     ['1.12345678', 6, '1.123456'],
@@ -151,52 +224,300 @@ describe('typeAmount', () => {
     [',5', 2, '0.5'],
     ['007', 2, '7'],
     ['0', 2, '0'],
+    // A key that bounced
+    ['1,,500', 2, '1500'],
+    ['1..5', 6, '1.5'],
+    // A mark typed over another settles which one it is
+    ['1,.500', 2, '1.50'],
   ])('typing %j with %i decimals gives %j', (keys, decimals, value) => {
-    expect(typeAll(keys, decimals)).toBe(value)
+    expect(typeAll(keys, decimals).value).toBe(value)
   })
 
-  it('places a mark where it is typed', () => {
-    expect(typeAmount('1234', 2, 2, ',', 2)).toBe('12.34')
-    expect(typeAmount('1234', 1, 1, ',', 6)).toBe('1.234')
-    expect(typeAmount('12.5', 0, 4, ',', 2)).toBe('0.')
-    expect(typeAmount('1.5', 1, 2, ',', 2)).toBe('1.5')
+  it.each([
+    ['1.500', 6, '1500'],
+    ['1,500', 6, '1.500'],
+    ['1.234,56', 6, '1234.56'],
+    ['1,234.56', 6, '1234.56'],
+    ['1,500.00', 2, '1500.00'],
+    ['12.5', 6, '12.5'],
+  ])(
+    'typing %j with %i decimals in de-DE gives %j',
+    (keys, decimals, value) => {
+      expect(typeAll(keys, decimals, 'de-DE').value).toBe(value)
+    }
+  )
+
+  it('says so when a mark was taken for grouping, or could have been', () => {
+    for (const [keys, decimals] of [
+      ['1,500', 2],
+      ['1.500', 2],
+      ['1,500.00', 2],
+      ['1,500', 6],
+      ['1.500', 6],
+      ['1234,567', 6],
+    ] as const) {
+      expect(typeAll(keys, decimals).twoWays, keys).toBe(true)
+    }
+    for (const [keys, decimals] of [
+      ['1500.00', 2],
+      ['12,5', 2],
+      ['12,50', 6],
+      ['0,500', 6],
+      ['1234.567', 6],
+    ] as const) {
+      expect(typeAll(keys, decimals).twoWays, keys).toBe(false)
+    }
   })
 
-  it('refuses a mark that would push digits past the decimals allowed', () => {
-    expect(typeAmount('1234', 1, 1, ',', 2)).toBeNull()
-    expect(typeAmount('10', 1, 1, '.', 0)).toBeNull()
+  it('goes on saying so until the amount is gone', () => {
+    expect(typeAll('1.2345', 6).twoWays).toBe(true)
+    expect(typeAll('1,500⌫', 2).twoWays).toBe(true)
+    expect(typeAll('1,500⌫⌫⌫⌫⌫', 2)).toEqual(startTyping(''))
   })
 
-  it('refuses a second mark', () => {
-    expect(typeAmount('12.34', 2, 2, '.', 2)).toBeNull()
-    expect(typeAmount('12.3', 4, 4, ',', 2)).toBeNull()
-  })
-
-  it('refuses a digit instead of cutting one the person did not touch', () => {
-    expect(typeAmount('0.99', 3, 3, '1', 2)).toBeNull()
-    expect(typeAmount('10.', 3, 3, '5', 0)).toBeNull()
-  })
-
-  it('takes a run of digits', () => {
-    expect(typeAmount('12', 2, 2, '345', 2)).toBe('12345')
-    expect(typeAmount('1.2', 3, 3, '34', 2)).toBeNull()
+  it('takes a point that nobody typed for the decimal mark it is', () => {
+    // Max or a paste put it there, or the person left the field
+    const options = { maxDecimals: 2 }
+    expect(typeAmount(startTyping('913.46'), 6, 6, '9', options)).toBeNull()
+    expect(typeAmount(startTyping('10.50'), 5, 5, '0', options)).toBeNull()
+    expect(typeAmount(startTyping('913.46'), 6, 6, ',', options)).toBeNull()
   })
 
   it.each(['-', '+', 'a', 'e', ' ', "'", '1,2'])('refuses %j', (text) => {
-    expect(typeAmount('12', 2, 2, text, 2)).toBeNull()
+    expect(
+      typeAmount(startTyping('12'), 2, 2, text, { maxDecimals: 2 })
+    ).toBeNull()
   })
 
-  it('gives the typed amount, cut to the decimals, whichever mark is used', () => {
+  /**
+   * Visits every text of up to `length` keys, with what the field holds
+   * after typing it. Two digits are enough: a zero, and one that is not.
+   */
+  function everyText(
+    length: number,
+    options: TypingOptions,
+    visit: (text: string, typed: TypedAmount, before: TypedAmount) => void
+  ) {
+    const walk = (text: string, before: TypedAmount) => {
+      for (const key of ['1', '0', ',', '.']) {
+        const typed = typeAtEnd(before, key, options)
+        visit(text + key, typed, before)
+        if (text.length + 1 < length) walk(text + key, typed)
+      }
+    }
+    walk('', startTyping(''))
+  }
+
+  it.each(
+    locales.flatMap(([locale, separator]) =>
+      [0, 1, 2, 3, 6].map(
+        (maxDecimals) => [locale, maxDecimals, separator] as const
+      )
+    )
+  )(
+    'never ends as another amount than a person reads: every text of eight keys, %s, %i decimals',
+    (locale, maxDecimals, separator) => {
+      const seen = { one: 0, two: 0 }
+      const wrong: string[] = []
+      everyText(8, { maxDecimals, locale }, (keys, typed) => {
+        // A zero in front goes from the screen with the next digit
+        const text = keys.replace(/^0+(?=\d)/, '')
+        const read = readings(text, maxDecimals)
+        if (read.size === 0) return
+        seen[read.size === 1 ? 'one' : 'two'] += 1
+        const [only] = read
+        // Two readings are one mark before three digits. The marks of the
+        // locale decide: the text without its group mark, or as decimals
+        const byLocale = text.replace(separator, '').replace(/[.,]/, '.')
+        const expected = read.size === 1 ? only : plain(byLocale)
+        // Never in silence, for that or for a mark that only makes groups
+        const isSaid = read.size === 2 || /[.,]\d{3}.*[.,]/.test(text)
+        if (plain(typed.value) !== expected || (isSaid && !typed.twoWays)) {
+          wrong.push(`${keys} gave ${typed.value}, not ${expected}`)
+        }
+      })
+      expect(wrong.slice(0, 5)).toEqual([])
+      expect(seen.one).toBeGreaterThan(1000)
+      expect(seen.two > 0).toBe(maxDecimals > 2)
+    }
+  )
+
+  it.each(locales)(
+    'takes back the last key with Backspace, and never makes the amount larger, in %s',
+    (locale) => {
+      for (const maxDecimals of [0, 2, 6]) {
+        const options = { maxDecimals, locale }
+        const wrong: string[] = []
+        everyText(7, options, (text, typed, before) => {
+          if (typed.value === before.value) return
+          const back = typeAtEnd(typed, '⌫', options)
+          // Where the decimal mark was on screen, it stays: 1.2345 is not
+          // 1,234 after a Backspace
+          const onScreen = finishAmount(typed.value.slice(0, -1))
+          const isRight =
+            back.value === before.value ||
+            (typed.value.includes('.') &&
+              !before.value.includes('.') &&
+              finishAmount(back.value) === onScreen)
+          const grew = compareDecimals(
+            finishAmount(back.value) || '0',
+            finishAmount(typed.value)
+          )
+          if (!isRight || grew === 1) {
+            wrong.push(`${text}: ${typed.value} became ${back.value}`)
+          }
+        })
+        expect(wrong.slice(0, 5)).toEqual([])
+      }
+    }
+  )
+
+  const amount = fc.record({
+    whole: fc.stringMatching(/^[1-9]\d{0,11}$/),
+    fraction: fc.stringMatching(/^\d{0,6}$/),
+    maxDecimals: fc.constantFrom(0, 2, 4, 6),
+    locale: fc.constantFrom('en-US', 'de-DE'),
+  })
+
+  it('gives a long amount as well, written either way or not grouped, with slips taken back', () => {
     fc.assert(
       fc.property(
-        fc.stringMatching(/^[1-9]\d{0,24}$/),
-        fc.stringMatching(/^\d{0,8}$/),
-        fc.constantFrom(',', '.'),
+        amount,
+        fc.constantFrom([',', '.'], ['.', ','], ['', '.'], ['', ',']),
+        fc.array(fc.tuple(fc.nat(30), fc.constantFrom('7', ',', '.'))),
+        ({ whole, fraction, maxDecimals, locale }, [group, decimal], slips) => {
+          const kept = fraction.slice(0, maxDecimals)
+          const text =
+            groupDigits(whole).replaceAll(',', group) +
+            (kept ? decimal + kept : '')
+          const read = readings(text, maxDecimals)
+          // With two ways to read it, the test above has the say
+          fc.pre(read.size === 1)
+
+          const options = { maxDecimals, locale }
+          let typed = startTyping('')
+          for (const [index, key] of [...text].entries()) {
+            for (const [at, slip] of slips) {
+              if (at !== index) continue
+              const slipped = typeAtEnd(typed, slip, options)
+              // Seen, and taken back
+              if (slipped.value !== typed.value) {
+                const back = typeAtEnd(slipped, '⌫', options)
+                if (back.value === typed.value) typed = back
+              }
+            }
+            typed = typeAtEnd(typed, key, options)
+          }
+          expect(read).toEqual(new Set([plain(typed.value)]))
+        }
+      ),
+      { numRuns: 1000 }
+    )
+  })
+})
+
+describe('typeAmount, with the caret in the middle', () => {
+  const place = (
+    value: string,
+    start: number,
+    end: number,
+    text: string,
+    maxDecimals: number,
+    locale?: string
+  ) => typeAmount(startTyping(value), start, end, text, { maxDecimals, locale })
+
+  it('places a mark where it is typed', () => {
+    expect(place('1234', 2, 2, ',', 2)?.value).toBe('12.34')
+    expect(place('1234', 1, 1, '.', 6)?.value).toBe('1.234')
+    expect(place('1.5', 1, 2, ',', 2)?.value).toBe('1.5')
+    expect(place('12.5', 0, 4, ',', 2)?.value).toBe('0.')
+  })
+
+  it('changes nothing for a mark where the field groups by itself', () => {
+    for (const mark of [',', '.']) {
+      expect(place('1500', 1, 1, mark, 2)).toEqual(startTyping('1500', true))
+    }
+    expect(place('1500', 1, 1, ',', 6)).toEqual(startTyping('1500', true))
+    expect(place('1500', 1, 1, '.', 6, 'de-DE')?.value).toBe('1500')
+    expect(place('1234.56', 1, 1, ',', 2)?.value).toBe('1234.56')
+  })
+
+  it('refuses a mark that would push digits past the decimals allowed', () => {
+    expect(place('12345', 1, 1, ',', 2)?.value).toBe('12345')
+    expect(place('10', 1, 1, '.', 0)?.value).toBe('10')
+  })
+
+  it('refuses a second point', () => {
+    expect(place('12.34', 2, 2, '.', 2)?.value).toBe('12.34')
+    expect(place('12.3', 4, 4, ',', 2)).toBeNull()
+  })
+
+  it('refuses a digit instead of cutting one the person did not touch', () => {
+    expect(place('0.99', 3, 3, '1', 2)?.value).toBe('0.99')
+    expect(place('10.', 3, 3, '5', 0)).toBeNull()
+  })
+
+  it('takes a run of digits', () => {
+    expect(place('12', 2, 2, '345', 2)?.value).toBe('12345')
+    expect(place('1.2', 3, 3, '34', 2)?.value).toBe('1.2')
+  })
+
+  it('edits what is on screen: a digit goes in where it was typed, or not at all', () => {
+    fc.assert(
+      fc.property(
+        fc.stringMatching(/^(0|[1-9]\d{0,8})(\.\d{0,6})?$/),
+        fc.nat(20),
         fc.constantFrom(0, 2, 6),
-        (whole, fraction, mark, decimals) => {
-          expect(typeAll(whole + mark + fraction, decimals)).toBe(
-            `${whole}.${fraction.slice(0, decimals)}`
-          )
+        (value, at, maxDecimals) => {
+          fc.pre(at < value.length)
+          const next = value.slice(0, at) + '7' + value.slice(at)
+          const typed = place(value, at, at, '7', maxDecimals)!
+          const isFull = (next.split('.')[1] ?? '').length > maxDecimals
+          expect(plain(typed.value)).toBe(plain(isFull ? value : next))
+        }
+      )
+    )
+  })
+
+  it('ends as the amount whose digits went in, in any order, and then its mark', () => {
+    fc.assert(
+      fc.property(
+        fc.stringMatching(/^[1-9]\d{0,8}$/),
+        fc.stringMatching(/^\d{1,6}$/),
+        fc.constantFrom(2, 6),
+        fc.constantFrom('.', ','),
+        fc.constantFrom(...locales),
+        fc.array(fc.nat(), { minLength: 16, maxLength: 16 }),
+        (whole, fraction, maxDecimals, mark, [locale, separator], picks) => {
+          const options = { maxDecimals, locale }
+          const decimals = fraction.slice(0, maxDecimals)
+          const digits = [...(whole + decimals)]
+          // The digits in the order of the picks, the first one first: a
+          // zero in front of nothing goes as soon as it is typed
+          const order = digits
+            .map((_, index) => index)
+            .slice(1)
+            .toSorted((a, b) => picks[a] - picks[b])
+          const placed = [0]
+          let typed = typeAtEnd(startTyping(''), digits[0], options)
+          for (const index of order) {
+            const at = placed.filter((other) => other < index).length
+            typed = typeAmount(typed, at, at, digits[index], options)!
+            placed.push(index)
+          }
+          expect(typed.value).toBe(whole + decimals)
+
+          const at = whole.length
+          typed = typeAmount(typed, at, at, mark, options)!
+          if (decimals.length % 3 === 0 && mark === separator) {
+            // On screen the field has that very mark there already
+            expect(typed).toEqual(startTyping(whole + decimals, true))
+          } else {
+            expect(typed.value).toBe(`${whole}.${decimals}`)
+            const read = readings(whole + mark + decimals, maxDecimals)
+            expect(read).toContain(plain(typed.value))
+            if (read.size === 2) expect(typed.twoWays).toBe(true)
+          }
         }
       )
     )
@@ -212,7 +533,34 @@ describe('deleteAmount', () => {
     ['1000', 0, 1, '0'],
     ['5', 0, 1, ''],
   ])('removing %j from %i to %i gives %j', (value, start, end, next) => {
-    expect(deleteAmount(value, start, end)).toBe(next)
+    expect(
+      deleteAmount(startTyping(value), start, end, { maxDecimals: 2 }).value
+    ).toBe(next)
+  })
+
+  it('takes back the last key: the mark in 1,500 is the decimal mark of 1,50', () => {
+    expect(typeAll('1,500⌫', 2).value).toBe('1.50')
+    expect(typeAll('1,500⌫5', 2).value).toBe('1505')
+    expect(typeAll('1500⌫', 2).value).toBe('150')
+  })
+
+  it('keeps a decimal mark that was on screen, and says how it reads', () => {
+    expect(typeAll('1,2345⌫', 6)).toEqual(startTyping('1.234', true))
+  })
+})
+
+describe('formatAmountInFull', () => {
+  it.each([
+    ['1500', 2, undefined, '1,500.00'],
+    ['1500.', 2, undefined, '1,500.00'],
+    ['1500', 6, 'de-DE', '1.500,00'],
+    // Three decimals would look like a group
+    ['1.234', 6, undefined, '1.234000'],
+    ['1.500', 6, undefined, '1.50'],
+    ['1500', 0, undefined, '1,500'],
+    ['', 2, undefined, ''],
+  ])('%j with %i decimals in %s is %j', (value, maxDecimals, locale, text) => {
+    expect(formatAmountInFull(value, { maxDecimals, locale })).toBe(text)
   })
 })
 
@@ -284,6 +632,19 @@ describe('readPastedAmount', () => {
     ',',
   ])('refuses %j as not an amount', (text) => {
     expect(readPastedAmount(text, 2)).toEqual({ ok: false, reason: 'invalid' })
+  })
+
+  it('refuses a text longer than any amount, whatever is in it', () => {
+    expect(readPastedAmount('1'.repeat(100), 2).ok).toBe(true)
+    expect(readPastedAmount('1'.repeat(101), 2)).toEqual({
+      ok: false,
+      reason: 'invalid',
+    })
+  })
+
+  it('takes an amount from a padded line, however wide the line is', () => {
+    const line = `${' '.repeat(120)}1,234.56${' '.repeat(120)}`
+    expect(readPastedAmount(line, 2)).toEqual({ ok: true, value: '1234.56' })
   })
 
   const locales = [

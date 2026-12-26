@@ -23,7 +23,7 @@ export default async function OutboxEventPage({
   const access = await getPageAccess()
   if (access.status !== 'ready') return null
   if (!access.permissions.includes('ops:outbox:read')) {
-    return <AreaNotice kind="forbidden" />
+    return <AreaNotice kind="no_permission" />
   }
   return <OutboxEventDetail eventId={eventId.toLowerCase()} />
 }

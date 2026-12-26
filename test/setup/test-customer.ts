@@ -1,13 +1,22 @@
 import { eq } from 'drizzle-orm'
 
 import type { CustomerStatus } from '~domain/customers/customer'
-import { depositInitiated, depositSettled } from '~domain/ledger/templates'
+import {
+  buyFilled,
+  buyLocked,
+  depositInitiated,
+  depositSettled,
+  mintAccepted,
+  mintConfirmed,
+  mintLocked,
+  tradeSettled,
+} from '~domain/ledger/templates'
 import { openCustomer, type Customer } from '~server/customers/customers'
 import { withTx } from '~server/db/client'
-import { customers, userRoles } from '~server/db/schema'
-import { post } from '~server/ledger/post'
+import { authUser, customers, userRoles } from '~server/db/schema'
 
 import type { TestDb } from './test-db'
+import { postJournals as post } from './test-ledger'
 
 export interface TestCustomerOptions {
   /** The user the customer belongs to. A new id by default. */
@@ -45,6 +54,17 @@ export async function createTestCustomer(
   count += 1
   const userId = options.userId ?? `test_customer_${count}_${Date.now()}`
   const opened = await withTx(t.db, async (tx) => {
+    // A user with a name, as anyone who signed up has. A send to an
+    // address needs one for its Travel Rule record
+    await tx
+      .insert(authUser)
+      .values({
+        id: userId,
+        name: 'Tessa Vale',
+        email: `${userId}@example.org`,
+        emailVerified: true,
+      })
+      .onConflictDoNothing()
     // A customer holds the customer role, as one made through setRoles
     // does. role: false makes a record without it.
     if (options.role ?? true) {
@@ -69,20 +89,74 @@ export async function createTestCustomer(
 /**
  * Gives a customer dollars they can spend, in cents, the way a deposit
  * does: through the posting templates, so the ledger stays balanced.
+ * Returns the reference of the two journals.
  */
 export async function fundTestCustomer(
   t: TestDb,
   customerId: string,
   cents: bigint
+): Promise<string> {
+  const transferId = crypto.randomUUID()
+  const deposit = { transferId, customerId, amount: cents }
+  await withTx(t.db, (tx) =>
+    post(tx, depositInitiated(deposit), depositSettled(deposit))
+  )
+  return transferId
+}
+
+/**
+ * Gives a customer ACUSD they can send, through the journals of a
+ * deposit and a conversion, so the supply on the ledger matches what
+ * the custodian holds. `cents` is the dollars turned into it.
+ */
+export async function fundTestAcusd(
+  t: TestDb,
+  customerId: string,
+  cents: bigint
 ): Promise<void> {
-  count += 1
-  const deposit = {
-    transferId: `test_funding_${count}_${customerId}`,
-    customerId,
-    amount: cents,
-  }
-  await withTx(t.db, async (tx) => {
-    await post(tx, depositInitiated(deposit))
-    await post(tx, depositSettled(deposit))
-  })
+  const reference = crypto.randomUUID()
+  const deposit = { transferId: reference, customerId, amount: cents }
+  const mint = { conversionId: reference, customerId, usdAmount: cents }
+  await withTx(t.db, (tx) =>
+    post(
+      tx,
+      depositInitiated(deposit),
+      depositSettled(deposit),
+      mintLocked(mint),
+      ...mintAccepted(mint),
+      mintConfirmed(mint)
+    )
+  )
+}
+
+/** Gives a customer NOVA shares, in share units, bought for 1,000 dollars. */
+export async function fundTestShares(
+  t: TestDb,
+  customerId: string,
+  quantity: bigint
+): Promise<void> {
+  const cents = 1_000_00n
+  await fundTestCustomer(t, customerId, cents)
+  await buyTestShares(t, customerId, { cents, quantity })
+}
+
+/**
+ * Turns dollars a customer has into NOVA shares, one unless told otherwise.
+ * It is how a deposit that just arrived can be spent: it cannot leave yet
+ * (docs/limits.md).
+ */
+export async function buyTestShares(
+  t: TestDb,
+  customerId: string,
+  { cents: amount, quantity = 1_000000n }: { cents: bigint; quantity?: bigint }
+): Promise<void> {
+  const fillId = crypto.randomUUID()
+  await withTx(t.db, (tx) =>
+    post(
+      tx,
+      buyLocked({ orderId: fillId, customerId, amount }),
+      buyFilled({ fillId, customerId, symbol: 'NOVA', quantity, amount }),
+      tradeSettled({ fillId, side: 'buy', amount })
+    )
+  )
 }

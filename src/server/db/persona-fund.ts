@@ -37,6 +37,8 @@ export type FundableAsset = (typeof FUNDABLE_ASSETS)[number]
 const customerKeys = PERSONAS.filter((persona) =>
   persona.roles.includes('customer')
 ).map((persona) => persona.key)
+/** The same as a list in words: "jordan, sam, dana and casey". */
+const customerNames = `${customerKeys.slice(0, -1).join(', ')} and ${customerKeys.at(-1)}`
 
 export const PERSONA_FUND_USAGE = [
   `Usage: pnpm persona:fund <${customerKeys.join('|')}> <amount> [${FUNDABLE_ASSETS.join('|')}]`,
@@ -81,7 +83,7 @@ export interface FundPersonaResult {
   asset: FundableAsset
   /** What was added, in minor units of the asset. */
   amount: bigint
-  /** The made-up reference the journals were posted under. New every run. */
+  /** The made-up id the journals were posted under. New every run. */
   reference: string
   /** The kinds of the journals that were posted, in order. */
   journals: string[]
@@ -166,7 +168,7 @@ export async function fundPersona(
   const persona = PERSONAS.find((candidate) => candidate.key === key)
   if (!persona) {
     throw new PersonaFundError(
-      `There is no persona called "${input.key}". The customers are ${customerKeys.join(' and ')}.`
+      `There is no persona called "${input.key}". The customers are ${customerNames}.`
     )
   }
   const asset = readAsset(input.asset)
@@ -177,11 +179,11 @@ export async function fundPersona(
     throw new PersonaFundError(
       persona.roles.includes('customer')
         ? `${persona.name} has no customer record in this database. Run pnpm db:seed first.`
-        : `${persona.name} has no customer record: staff hold no balances. The customers are ${customerKeys.join(' and ')}.`
+        : `${persona.name} has no customer record: staff hold no balances. The customers are ${customerNames}.`
     )
   }
 
-  const reference = `dev_fund_${crypto.randomUUID()}`
+  const reference = crypto.randomUUID()
   const deposit = {
     transferId: reference,
     customerId: customer.id,
@@ -201,9 +203,9 @@ export async function fundPersona(
   }
 
   // Together or not at all: half a conversion would leave dollars locked
-  await withTx(db, async (tx) => {
-    for (const journal of journals) await post(tx, journal)
-  })
+  await withTx(db, (tx) =>
+    post(tx, { type: 'transfer', id: reference }, ...journals)
+  )
 
   return {
     persona,

@@ -21,11 +21,14 @@ import {
   type ConversionInput,
   type Template,
 } from '~domain/ledger/templates'
+import { ranBefore } from '~domain/outbox/events'
 import { writeAudit } from '~server/audit/write'
+import { whyItStops } from '~server/customers/standing'
 import type { Tx } from '~server/db/client'
 import { conversions } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
-import { post } from '~server/ledger/post'
+import type { RecordRef } from '~server/ledger/port'
+import { leftByLostRun, post } from '~server/ledger/post'
 import type { OutboxEvent } from '~server/outbox/handlers'
 import { classifyProviderError } from '~server/providers/errors'
 import { issuerProvider } from '~server/providers/issuer'
@@ -58,6 +61,9 @@ const STEPS: Record<ConversionDirection, Steps> = {
   burn: { locked: burnLocked, confirmed: burnConfirmed },
 }
 
+/** What its posts are about. */
+const aboutOf = ({ id }: Conversion): RecordRef => ({ type: 'conversion', id })
+
 const inputOf = (conversion: Conversion): ConversionInput => ({
   conversionId: conversion.id,
   customerId: conversion.customerId,
@@ -66,7 +72,7 @@ const inputOf = (conversion: Conversion): ConversionInput => ({
 
 /**
  * The journals of reserve and submit, in the order they are posted.
- * Always posted together, in one transaction. A mint takes them from
+ * Always posted together, in one call. A mint takes them from
  * mintAccepted, the one way the ledger posts them, so its reserve is
  * never posted without its submit.
  */
@@ -81,7 +87,7 @@ export function reservedAndSubmitted(
 
 /**
  * The journals that undo reservedAndSubmitted, the submit first. Posted
- * together, in one transaction, as the two they undo were.
+ * together, in one call, as the two they undo were.
  */
 function reservedAndSubmittedReverted(
   conversion: Conversion
@@ -90,6 +96,14 @@ function reservedAndSubmittedReverted(
   return conversion.direction === 'mint'
     ? mintAccepted.revert(input)
     : [burnSubmitted.revert(input), burnReserved.revert(input)]
+}
+
+/** The journals that undo every step a conversion has posted, last one first. */
+function undoOf(conversion: Conversion): readonly Journal[] {
+  const unlock = STEPS[conversion.direction].locked.revert(inputOf(conversion))
+  return conversion.state === 'submitted'
+    ? [...reservedAndSubmittedReverted(conversion), unlock]
+    : [unlock]
 }
 
 /**
@@ -103,12 +117,8 @@ async function fail(
   detail: Record<string, unknown> = {}
 ) {
   conversionMachine.assertTransition(conversion.state, 'failed')
-  const unlock = STEPS[conversion.direction].locked.revert(inputOf(conversion))
-  const undo =
-    conversion.state === 'submitted'
-      ? [...reservedAndSubmittedReverted(conversion), unlock]
-      : [unlock]
-  for (const journal of undo) await post(tx, journal)
+  const undo = undoOf(conversion)
+  await post(tx, aboutOf(conversion), ...undo)
 
   await tx
     .update(conversions)
@@ -144,7 +154,14 @@ async function fail(
  *   conversion is `submitted`.
  * - A failure worth another try is thrown for the outbox to retry. The
  *   money stays locked meanwhile.
- * - A final refusal fails the conversion and undoes the lock.
+ * - A final refusal fails the conversion and undoes the lock. When a
+ *   run that was lost has undone it, the conversion fails without the
+ *   issuer (leftByLostRun).
+ * - Nothing goes to the issuer for an account that is frozen, or was since
+ *   the customer asked: the conversion fails and the lock is undone. When
+ *   an earlier try may have got through, only the issuer can say. It is
+ *   asked, and a request it has goes on to its end. What it gives stays in
+ *   the account.
  */
 export async function submitConversion(
   tx: Tx,
@@ -153,6 +170,14 @@ export async function submitConversion(
   const conversion = await lockConversion(tx, event.aggregateId)
   if (!conversion || conversion.state !== 'locked') return
   conversionMachine.assertTransition(conversion.state, 'submitted')
+  if (
+    ranBefore(event) &&
+    (await leftByLostRun(tx, aboutOf(conversion), ...undoOf(conversion)))
+      .length > 0
+  ) {
+    // The issuer refused it then, so it is not asked for it again
+    return fail(tx, conversion, CONVERSION_REASONS.issuer_rejected)
+  }
   const now = getRouteRuntime().now()
   const issuer = issuerProvider.get()
   const request = {
@@ -163,26 +188,32 @@ export async function submitConversion(
   }
 
   let ref: string
-  try {
-    ;({ ref } = await (conversion.direction === 'mint'
-      ? issuer.mint(request)
-      : issuer.burn(request)))
-  } catch (error) {
-    const failure = classifyProviderError(error)
-    if (failure.retryable) throw error
-    const { code, providerReason } = conversionReasonFromProvider(
-      failure.code,
-      CONVERSION_REASONS.issuer_rejected
-    )
-    return fail(tx, conversion, code, {
-      message: failure.message,
-      ...(providerReason === null ? {} : { providerReason }),
-    })
+  if ((await whyItStops(tx, conversion)) !== null) {
+    // Every failure of the question is thrown: the money is given back only
+    // once the issuer has said that it has no such request
+    const taken = ranBefore(event) ? await issuer.find(request.key, now) : null
+    if (!taken) return fail(tx, conversion, CONVERSION_REASONS.account_paused)
+    ref = taken.ref
+  } else {
+    try {
+      ;({ ref } = await (conversion.direction === 'mint'
+        ? issuer.mint(request)
+        : issuer.burn(request)))
+    } catch (error) {
+      const failure = classifyProviderError(error)
+      if (failure.retryable) throw error
+      const { code, providerReason } = conversionReasonFromProvider(
+        failure.code,
+        CONVERSION_REASONS.issuer_rejected
+      )
+      return fail(tx, conversion, code, {
+        message: failure.message,
+        ...(providerReason === null ? {} : { providerReason }),
+      })
+    }
   }
 
-  for (const journal of reservedAndSubmitted(conversion)) {
-    await post(tx, journal)
-  }
+  await post(tx, aboutOf(conversion), ...reservedAndSubmitted(conversion))
   await tx
     .update(conversions)
     .set({
@@ -231,12 +262,41 @@ export async function pollConversion(
   ) {
     return
   }
-  const answer = await issuerProvider
-    .get()
-    .status(conversion.providerRef, getRouteRuntime().now())
+  const now = getRouteRuntime().now()
+  const answer = await issuerProvider.get().status(conversion.providerRef, now)
+  const confirmed = STEPS[conversion.direction].confirmed(inputOf(conversion))
 
-  if (answer.status === 'pending') return
-  if (answer.status === 'failed') {
+  // Of an end that a lost run has posted, the ledger says which it was, and
+  // no other can be. The issuer is heard for its reason
+  const [left] = ranBefore(event)
+    ? await leftByLostRun(
+        tx,
+        aboutOf(conversion),
+        confirmed,
+        ...undoOf(conversion)
+      )
+    : []
+  const status = !left
+    ? answer.status
+    : left.kind === confirmed.kind
+      ? 'confirmed'
+      : 'failed'
+
+  if (status === 'pending') return
+  if (answer.status !== 'pending' && answer.status !== status) {
+    // The issuer says something else by now, so its ACUSD or its dollars are
+    // not where the conversion says. Staff have to know
+    await writeAudit(tx, {
+      actor: SYSTEM,
+      action: 'conversions.conversion.ended_by_lost_run',
+      entity: { type: 'conversion', id: conversion.id },
+      severity: 'high',
+      trigger: 'system',
+      before: { state: conversion.state },
+      after: { state: status, issuerSays: answer.status },
+    })
+  }
+  if (status === 'failed') {
     // The issuer's reason as one of ours, its own words in the detail
     const { code, providerReason } = conversionReasonFromProvider(
       answer.reason,
@@ -251,10 +311,10 @@ export async function pollConversion(
   }
 
   conversionMachine.assertTransition(conversion.state, 'confirmed')
-  await post(tx, STEPS[conversion.direction].confirmed(inputOf(conversion)))
+  await post(tx, aboutOf(conversion), confirmed)
   await tx
     .update(conversions)
-    .set({ state: 'confirmed', nextAttemptAt: null })
+    .set({ state: 'confirmed', confirmedAt: now, nextAttemptAt: null })
     .where(eq(conversions.id, conversion.id))
   await recordTransition(tx, {
     aggregateType: CONVERSION_AGGREGATE,

@@ -3,7 +3,6 @@ import 'server-only'
 import type { AuditTrigger } from '~domain/audit/types'
 import { getAsset } from '~domain/money/assets'
 import { formatDecimal } from '~domain/money/decimal'
-import { formatMoney } from '~domain/money/format'
 import { transferCreatedEvent } from '~domain/transfers/events'
 import { findFundingSource } from '~domain/transfers/funding-sources'
 import { checkTransferAmount } from '~domain/transfers/limits'
@@ -11,23 +10,28 @@ import { machineFor } from '~domain/transfers/states'
 import {
   RAIL_ASSETS,
   TRANSFER_AGGREGATE,
-  TRANSFER_ERROR_CODES,
   type TransferAsset,
   type TransferKind,
   type TransferRail,
 } from '~domain/transfers/transfer'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { writeAudit } from '~server/audit/write'
+import { lockCustomerMoney } from '~server/customers/customers'
 import type { Tx } from '~server/db/client'
+import { freezesOf } from '~server/customers/standing'
+import { requestRecordId } from '~server/db/record-id'
 import { transfers } from '~server/db/schema'
+import type { JourneyCaller } from '~server/demo/journeys'
 import { ApiProblem } from '~server/http/problem'
 import { InsufficientFundsError } from '~server/ledger/errors'
-import { post } from '~server/ledger/post'
+import { postNew } from '~server/ledger/post'
+import { notAvailable, requireRoom } from '~server/limits/room'
 import { append } from '~server/outbox/append'
 import { recordTransition } from '~server/transitions/record'
+import { openRecord } from '~server/travel-rule/store'
 
-import { usableDestination } from './destinations'
-import { lockJournal, type MoveActor, type Transfer } from './moves'
+import { usableDestination, type Destination } from './destinations'
+import { aboutOf, lockJournal, type MoveActor, type Transfer } from './moves'
 
 /**
  * Creating a transfer: the row in its first state, the journal that
@@ -41,7 +45,8 @@ import { lockJournal, type MoveActor, type Transfer } from './moves'
  *
  * These functions do not ask whether the customer may move money. A
  * route asks requireCapability first. Code that has no session, such
- * as a seed, decides for itself.
+ * as a seed, decides for itself. They do ask whether there is room for it
+ * (src/server/limits/room.ts), whoever calls.
  */
 export interface CreateTransferContext {
   customerId: string
@@ -56,12 +61,18 @@ export interface CreateTransferContext {
   now: Date
   /**
    * The key of the request, kept on the transfer under the unique
-   * index `transfers_idempotency_key`. A second call with the same
-   * customer and key fails on that index and writes nothing; a route
-   * answers it 409 IDEMPOTENCY_CONFLICT (ADR 0005, layer 3). Leave it
-   * out for a call that is made once.
+   * index `transfers_idempotency_key`. The transfer's id is made from
+   * it (requestRecordId). A second call with the same customer and key
+   * fails on that id and writes nothing; a route answers it 409
+   * IDEMPOTENCY_CONFLICT (ADR 0005, layer 3). Leave it out for a call
+   * that is made once.
    */
   idempotencyKey?: string | null
+  /**
+   * In demo mode, the browser that asks. The limits count what came from it
+   * (src/server/limits/room.ts).
+   */
+  journey?: JourneyCaller | null
 }
 
 export interface CreateDepositInput extends CreateTransferContext {
@@ -107,10 +118,10 @@ interface NewTransfer extends CreateTransferContext {
 }
 
 /**
- * The row. A second row under the same customer and key fails on
- * `transfers_idempotency_key`: the request came before and its
- * idempotency record has gone, so the key is spent. defineRoute
- * answers that unique violation 409 IDEMPOTENCY_CONFLICT.
+ * The row. A second row under the same customer and key has the same id
+ * and fails on it: the request came before and its idempotency record
+ * has gone, so the key is spent. defineRoute answers that unique
+ * violation 409 IDEMPOTENCY_CONFLICT.
  */
 async function insertTransfer(
   tx: Tx,
@@ -120,6 +131,7 @@ async function insertTransfer(
   const [inserted] = await tx
     .insert(transfers)
     .values({
+      id: requestRecordId('transfers', input.customerId, input.idempotencyKey),
       customerId: input.customerId,
       kind: input.kind,
       rail: input.rail,
@@ -129,6 +141,7 @@ async function insertTransfer(
       fundingSourceId: input.fundingSourceId,
       destinationId: input.destinationId,
       idempotencyKey: input.idempotencyKey ?? null,
+      customerFreezes: freezesOf(input.customerId),
       createdAt: input.now,
       updatedAt: input.now,
     })
@@ -145,6 +158,10 @@ async function createTransfer(
 
   const amount = checkTransferAmount(input.kind, asset, input.amount)
   if (!amount.ok) throw invalid('amount', amount.message)
+  // One at a time for each customer from here to the commit, so that two
+  // requests never both see the room there is for one
+  await lockCustomerMoney(tx, input.customerId)
+  let destination: Destination | null = null
   if (input.rail === 'bank') {
     if (!input.fundingSourceId || !findFundingSource(input.fundingSourceId)) {
       throw invalid('fundingSourceId', 'Choose one of your linked accounts.')
@@ -152,7 +169,7 @@ async function createTransfer(
   } else {
     // On the list, not removed, and past its cool-off. Locked against
     // removal until this transaction ends.
-    await usableDestination(tx, {
+    destination = await usableDestination(tx, {
       customerId: input.customerId,
       destinationId: input.destinationId ?? '',
       now: input.now,
@@ -163,22 +180,12 @@ async function createTransfer(
   // the caller's transaction, whatever the caller does next
   return tx.transaction(async (savepoint) => {
     const transfer = await insertTransfer(savepoint, input, asset)
+    // After the row: a request that comes again under its key has to stop at
+    // the row it made, and not at the room that row took
+    await requireRoom(savepoint, { ...input, transfer })
 
-    if (transfer.kind === 'withdrawal') {
-      // The amount is set aside now, in the transaction of the
-      // request, so it cannot be spent twice while the checks and the
-      // payout run
-      try {
-        await post(savepoint, lockJournal(transfer))
-      } catch (error) {
-        if (!(error instanceof InsufficientFundsError)) throw error
-        throw new ApiProblem({
-          status: 409,
-          code: TRANSFER_ERROR_CODES.insufficient_funds,
-          detail: `You do not have ${formatMoney(transfer.amount, asset)} available.`,
-        })
-      }
-    }
+    // What the customer said about the address, copied to the send
+    if (destination) await openRecord(savepoint, transfer, destination)
 
     await recordTransition(savepoint, {
       aggregateType: TRANSFER_AGGREGATE,
@@ -208,6 +215,19 @@ async function createTransfer(
       savepoint,
       transferCreatedEvent(transfer.id, { requestId: input.requestId })
     )
+
+    if (transfer.kind === 'withdrawal') {
+      // The amount is set aside now, in the transaction of the
+      // request, so it cannot be spent twice while the checks and the
+      // payout run. It is the last write here, so nothing can fail
+      // after it and leave money set aside for no transfer
+      try {
+        await postNew(savepoint, aboutOf(transfer), lockJournal(transfer))
+      } catch (error) {
+        if (!(error instanceof InsufficientFundsError)) throw error
+        throw notAvailable(transfer.amount, asset)
+      }
+    }
     return { transfer }
   })
 }
@@ -217,8 +237,9 @@ async function createTransfer(
  * `created`, and the ledger is not touched until the provider has
  * taken it.
  *
- * @throws ApiProblem 422 for an amount outside the limits or a funding
- * source that is not one of the customer's
+ * @throws ApiProblem 422 for an amount outside the limits of one transfer or
+ * a funding source that is not one of the customer's, and 409 LIMIT_REACHED
+ * for one there is no room for
  */
 export function createDeposit(
   tx: Tx,
@@ -237,9 +258,11 @@ export function createDeposit(
  * address on the customer's list. It starts as `created` with the
  * amount locked.
  *
- * @throws ApiProblem 422 as createDeposit, 409 INSUFFICIENT_FUNDS when
- * the customer does not have the amount available, and 409
- * DESTINATION_COOLING_OFF for an address still in its cool-off
+ * @throws ApiProblem 422 and 409 LIMIT_REACHED as createDeposit, 409
+ * DEPOSIT_NOT_CLEARED when a bank can still take the money back, 409
+ * INSUFFICIENT_FUNDS when the customer does not have the amount available,
+ * 409 DESTINATION_COOLING_OFF for an address still in its cool-off, and 409
+ * DESTINATION_DETAILS_NEEDED for one that says nothing about its holder
  */
 export function createWithdrawal(
   tx: Tx,

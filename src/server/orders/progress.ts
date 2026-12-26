@@ -3,6 +3,7 @@ import 'server-only'
 import { eq } from 'drizzle-orm'
 
 import type { AuditAction } from '~domain/audit/types'
+import type { Journal } from '~domain/ledger/journal'
 import {
   buyFilled,
   buyReleased,
@@ -21,11 +22,15 @@ import {
   type OrderState,
 } from '~domain/orders/order'
 import { orderPollDelayMs } from '~domain/orders/polling'
+import { ranBefore } from '~domain/outbox/events'
 import { writeAudit } from '~server/audit/write'
+import { lockCustomerMoney } from '~server/customers/customers'
+import { whyItStops } from '~server/customers/standing'
 import type { Tx } from '~server/db/client'
+import { fillRecordId } from '~server/db/record-id'
 import { orderFills, orders } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
-import { post } from '~server/ledger/post'
+import { leftByLostRun, post } from '~server/ledger/post'
 import type { OutboxEvent } from '~server/outbox/handlers'
 import { brokerProvider, type BrokerOrder } from '~server/providers/broker'
 import { classifyProviderError } from '~server/providers/errors'
@@ -57,6 +62,24 @@ const FINAL_AUDIT: Partial<Record<OrderState, AuditAction>> = {
   expired: 'orders.order.expired',
 }
 
+/** What the fills of an order did not use, and the journal that gives it back. */
+function releaseOf(
+  { id: orderId, customerId, symbol, side, lockedAmount, quantity }: Order,
+  { filledQuantity = 0n, filledAmount = 0n } = {}
+): { released: bigint; journals: Journal[] } {
+  const released =
+    side === 'buy' ? lockedAmount - filledAmount : quantity - filledQuantity
+  if (released <= 0n) return { released, journals: [] }
+  return {
+    released,
+    journals: [
+      side === 'buy'
+        ? buyReleased({ orderId, customerId, amount: released })
+        : sellReleased({ orderId, customerId, symbol, quantity: released }),
+    ],
+  }
+}
+
 /**
  * Ends an order: posts the release of whatever is still locked, writes
  * the final state with its transition and an audit row. After this the
@@ -71,31 +94,22 @@ async function finish(
     filledQuantity: bigint
     filledAmount: bigint
     detail?: Record<string, unknown>
+    /**
+     * The journals of the fills that came with the end. They are posted
+     * in one call with the release, before it.
+     */
+    fills?: readonly Journal[]
   }
 ) {
   orderMachine.assertTransition(order.state, end.state)
-  const { id: orderId, customerId, symbol } = order
-
-  // What the fills did not use comes back
-  let released: bigint
-  if (order.side === 'buy') {
-    released = order.lockedAmount - end.filledAmount
-    if (released > 0n) {
-      await post(tx, buyReleased({ orderId, customerId, amount: released }))
-    }
-  } else {
-    released = order.quantity - end.filledQuantity
-    if (released > 0n) {
-      await post(
-        tx,
-        sellReleased({ orderId, customerId, symbol, quantity: released })
-      )
-    }
-  }
-  if (released < 0n) {
-    // The checks on the row make this impossible. Stop before it lands.
-    throw new Error(`Order ${orderId} spent more than it set aside`)
-  }
+  const orderId = order.id
+  const { released, journals } = releaseOf(order, end)
+  await post(
+    tx,
+    { type: 'order', id: orderId },
+    ...(end.fills ?? []),
+    ...journals
+  )
 
   await tx
     .update(orders)
@@ -139,7 +153,10 @@ async function finish(
  * - A fill is a row in order_fills and a journal of its own, with the
  *   row's id as the reference. A fill the broker reports again, in a
  *   later answer or twice in the same one, is recognised by its id and
- *   skipped.
+ *   skipped. The row's id is made from the broker's (fillRecordId), so
+ *   a run that starts over gives the fill the same one.
+ * - The journals of the new fills, and the release when the order ends,
+ *   are posted in one call.
  * - A fill's cents are what the order's fills so far come to, rounded
  *   once, less what the earlier fills moved (fillAmountFor). So a buy
  *   filled in many parts never costs more than its lock, and a fill
@@ -170,6 +187,7 @@ export async function applyBrokerOrder(
   }
   const { id: orderId, customerId, symbol, side } = order
 
+  const now = getRouteRuntime().now()
   const earlier = await fillsOf(tx, orderId)
   const known = new Set(earlier.map((fill) => fill.providerFillId))
   // The exact parts so far, which the next fill's cents are worked out from
@@ -179,6 +197,7 @@ export async function applyBrokerOrder(
   }))
   let { filledQuantity, filledAmount } = order
   let newFills = 0
+  const journals: Journal[] = []
   for (const fill of report.fills) {
     if (known.has(fill.fillId)) continue
     if (fill.quantity <= 0n || fill.price <= 0n) {
@@ -194,37 +213,52 @@ export async function applyBrokerOrder(
       fills: priced,
       recorded: filledAmount,
     })
-    const [row] = await tx
-      .insert(orderFills)
-      .values({
-        orderId,
-        quantity: fill.quantity,
-        price: fill.price,
-        amount,
-        executedAt: fill.executedAt,
-        providerFillId: fill.fillId,
-      })
-      .returning()
+    const fillId = fillRecordId(orderId, fill.fillId)
+    await tx.insert(orderFills).values({
+      id: fillId,
+      orderId,
+      quantity: fill.quantity,
+      price: fill.price,
+      amount,
+      executedAt: fill.executedAt,
+      settlesAt: fill.settlesAt,
+      createdAt: now,
+      providerFillId: fill.fillId,
+    })
     const input = {
-      fillId: row.id,
+      fillId,
       customerId,
       symbol,
       quantity: fill.quantity,
       amount,
     }
-    // A buy fill takes its dollars from the lock, and the database
-    // refuses one that would take more than is there
-    await post(tx, side === 'buy' ? buyFilled(input) : sellFilled(input))
-    // The mock broker settles each fill at once. A real one settles in a
-    // batch later, and its adapter posts this when the report arrives.
+    journals.push(side === 'buy' ? buyFilled(input) : sellFilled(input))
+    // Booked with the fill, as if the broker paid at once. A real one settles
+    // in a batch later, and its adapter posts this when the report arrives.
+    // What a sale brought in is held until settlesAt all the same
     if (amount > 0n) {
-      await post(tx, tradeSettled({ fillId: row.id, side, amount }))
+      journals.push(tradeSettled({ fillId, side, amount }))
     }
     filledQuantity += fill.quantity
     filledAmount += amount
     newFills += 1
     // The same fill twice in one answer is still one fill
     known.add(fill.fillId)
+  }
+  // The checks on the row refuse this too, but only after the post. A ledger
+  // outside this transaction would keep what it posted, out of the lock of
+  // another order
+  if (
+    filledQuantity > order.quantity ||
+    (side === 'buy' && filledAmount > order.lockedAmount)
+  ) {
+    throw new Error(`Order ${orderId} spent more than it set aside`)
+  }
+  // What a sale brings in cannot leave before it settles. A withdrawal asked
+  // for at this moment reads the fills and the balance before it or after it,
+  // and never one of each
+  if (side === 'sell' && filledAmount > order.filledAmount) {
+    await lockCustomerMoney(tx, customerId)
   }
 
   // The broker's reason as one of ours, its own words kept in the detail
@@ -253,6 +287,7 @@ export async function applyBrokerOrder(
         reason: null,
         filledQuantity,
         filledAmount,
+        fills: journals,
       })
     case 'cancelled':
       return finish(tx, order, {
@@ -264,6 +299,7 @@ export async function applyBrokerOrder(
         ),
         filledQuantity,
         filledAmount,
+        fills: journals,
       })
     case 'expired':
       return finish(tx, order, {
@@ -271,6 +307,7 @@ export async function applyBrokerOrder(
         reason: ORDER_REASONS.time_expired,
         filledQuantity,
         filledAmount,
+        fills: journals,
       })
     case 'rejected':
       // A broker refuses an order whole, before any of it fills. A
@@ -291,6 +328,7 @@ export async function applyBrokerOrder(
     case 'partially_filled': {
       if (newFills === 0) return
       orderMachine.assertTransition(order.state, 'partially_filled')
+      await post(tx, { type: 'order', id: orderId }, ...journals)
       await tx
         .update(orders)
         .set({ state: 'partially_filled', filledQuantity, filledAmount })
@@ -333,46 +371,87 @@ export async function applyBrokerOrder(
  * called the broker and then crashed, retried or requeued under any
  * event, gets the same order back instead of placing a second one.
  * A failure worth another try is thrown for the outbox to retry. A
- * final refusal rejects the order and gives everything back.
+ * final refusal rejects the order and gives everything back. When a run
+ * that was lost has given it back, the order ends without the broker
+ * (leftByLostRun).
+ *
+ * Nothing goes to the broker for an account that is frozen, or was since
+ * the customer placed the order: it ends here, and gives everything back.
+ * When an earlier try may have placed it, only the broker can say. It is
+ * asked, and an order it has goes on to `submitted`, where the event of the
+ * freeze cancels it (endPausedOrder).
  */
 export async function submitOrder(tx: Tx, event: OutboxEvent): Promise<void> {
   const order = await lockOrder(tx, event.aggregateId)
   if (!order || order.state !== 'created') return
   orderMachine.assertTransition(order.state, 'submitted')
-  const now = getRouteRuntime().now()
-
-  let ref: string
-  try {
-    ;({ ref } = await brokerProvider.get().placeOrder({
-      key: providerKey('order-submit', order.id),
-      orderId: order.id,
-      symbol: order.symbol,
-      side: order.side,
-      type: order.type,
-      quantity: order.quantity,
-      worstPrice: order.worstPrice,
-      expiresAt: order.expiresAt,
-      now,
-    }))
-  } catch (error) {
-    const failure = classifyProviderError(error)
-    if (failure.retryable) throw error
-    const { code, providerReason } = orderReasonFromProvider(
-      failure.code,
-      ORDER_REASONS.broker_rejected
-    )
+  const about = { type: 'order', id: order.id } as const
+  if (
+    ranBefore(event) &&
+    (await leftByLostRun(tx, about, ...releaseOf(order).journals)).length > 0
+  ) {
+    // The broker refused it then, so it is not asked for the order again
     return finish(tx, order, {
       state: 'rejected',
-      reason: code,
+      reason: ORDER_REASONS.broker_rejected,
       filledQuantity: 0n,
       filledAmount: 0n,
-      detail: {
-        message: failure.message,
-        ...(providerReason === null ? {} : { providerReason }),
-      },
     })
   }
+  const now = getRouteRuntime().now()
+  const broker = brokerProvider.get()
+  const key = providerKey('order-submit', order.id)
 
+  let ref: string
+  if ((await whyItStops(tx, order)) !== null) {
+    // Every failure of the question is thrown: the money is given back only
+    // once the broker has said that it has no such order
+    const placed = ranBefore(event) ? await broker.findOrder(key, now) : null
+    if (!placed) {
+      return finish(tx, order, {
+        state: 'rejected',
+        reason: ORDER_REASONS.account_paused,
+        filledQuantity: 0n,
+        filledAmount: 0n,
+      })
+    }
+    ref = placed.ref
+  } else {
+    try {
+      ;({ ref } = await broker.placeOrder({
+        key,
+        orderId: order.id,
+        symbol: order.symbol,
+        side: order.side,
+        type: order.type,
+        quantity: order.quantity,
+        worstPrice: order.worstPrice,
+        expiresAt: order.expiresAt,
+        now,
+      }))
+    } catch (error) {
+      const failure = classifyProviderError(error)
+      if (failure.retryable) throw error
+      const { code, providerReason } = orderReasonFromProvider(
+        failure.code,
+        ORDER_REASONS.broker_rejected
+      )
+      return finish(tx, order, {
+        state: 'rejected',
+        reason: code,
+        filledQuantity: 0n,
+        filledAmount: 0n,
+        detail: {
+          message: failure.message,
+          ...(providerReason === null ? {} : { providerReason }),
+        },
+      })
+    }
+  }
+
+  // Moves nothing, and is posted all the same: a run that was lost may have
+  // been refused, and be on its way to give everything back
+  await post(tx, about)
   await tx
     .update(orders)
     .set({
@@ -425,8 +504,9 @@ export async function pollOrder(tx: Tx, event: OutboxEvent): Promise<void> {
  * so a caller can tell a failure of the broker from one of its own.
  *
  * The key is `order-cancel:<orderId>` (providerKey), whoever asks: the
- * customer's cancel, the end of a market order's time, or a person in
- * ops once polling has stopped. The broker takes one cancel per order,
+ * customer's cancel, the end of a market order's time, a freeze of the
+ * account, or a person in ops once polling has stopped. The broker takes
+ * one cancel per order,
  * however many ask and however often, and may answer a repeat with
  * what it answered the first time.
  */
@@ -499,5 +579,28 @@ export async function endMarketOrder(
   if (!order || !isAtBroker(order.state) || !order.providerRef) return
   await cancelAtBroker(tx, order, {
     cancelReason: ORDER_REASONS.market_time_ended,
+  })
+}
+
+/**
+ * `order.account_paused`: staff froze the account while the order was open.
+ * The freeze appends one for each open order. It asks the broker to cancel
+ * and takes in the answer, as a customer's cancel does: a fill that came
+ * first stands, and the rest of the lock comes back. Every failure is
+ * thrown, as for a poll. The key is the cancel's, `order-cancel:<orderId>`.
+ *
+ * It does not ask whether the account is still frozen. The order was on its
+ * way at the freeze, and it ends also when the account has gone on since.
+ * One that had not reached the broker has ended by now: the events of an
+ * order run in order, and its first one saw to it (submitOrder).
+ */
+export async function endPausedOrder(
+  tx: Tx,
+  event: OutboxEvent
+): Promise<void> {
+  const order = await lockOrder(tx, event.aggregateId)
+  if (!order || !isAtBroker(order.state) || !order.providerRef) return
+  await cancelAtBroker(tx, order, {
+    cancelReason: ORDER_REASONS.account_paused,
   })
 }

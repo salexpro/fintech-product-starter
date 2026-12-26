@@ -39,7 +39,7 @@ The demo runs in demo mode on purpose:
 
 - The money, the market data and every provider are simulated. Nothing
   in it is worth anything.
-- The five demo people sign in with public credentials, and their
+- The six demo people sign in with public credentials, and their
   authenticator codes are shown on the page. Anyone can act as a
   customer, as a reviewer or as an admin. That is what the demo is for.
 - Every visitor shares the same data. Every night the demo's data is

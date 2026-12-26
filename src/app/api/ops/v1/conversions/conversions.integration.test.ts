@@ -79,6 +79,7 @@ function countingIssuer(): IssuerPort {
       asked.push(ref)
       return inner.status(ref, now)
     },
+    find: (key, now) => inner.find(key, now),
   }
 }
 
@@ -490,7 +491,7 @@ describe('POST /api/ops/v1/conversions/{conversionId}/poll-again', () => {
     expect(ended.status).toBe(409)
     expect(await problemOf(ended)).toMatchObject({
       code: 'CONVERSION_NOT_SUBMITTED',
-      detail: 'This conversion failed. There is nothing to poll.',
+      detail: 'This conversion failed. There is nothing to ask the issuer.',
     })
   })
 

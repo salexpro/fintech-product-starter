@@ -14,6 +14,7 @@ import { isVerified } from '~domain/customers/customer'
 import type { AuthSession } from '~server/auth/adapter'
 import type { Customer } from '~server/customers/customers'
 import { customerWithAccess } from '~server/customers/require'
+import { latestBusinessApplicationOf } from '~server/business/applications'
 import { rolesOf } from '~server/authz/roles'
 import type { Executor } from '~server/db/client'
 import { customers } from '~server/db/schema'
@@ -24,15 +25,18 @@ import { latestApplicationOf } from '~server/onboarding/applications'
 type Caller = Pick<AuthSession, 'user'>
 
 /**
- * Whether the customer's latest identity application was declined for
- * good. Only asked of a customer who is not verified.
+ * Whether the customer's latest application, the one of their kind, was
+ * declined for good. Only asked of a customer who is not verified.
  */
 async function declinedForGood(
   db: Executor,
   customer: Customer | null
 ): Promise<boolean> {
   if (!customer || isVerified(customer)) return false
-  const latest = await latestApplicationOf(db, customer.id)
+  const latest =
+    customer.kind === 'business'
+      ? await latestBusinessApplicationOf(db, customer.id)
+      : await latestApplicationOf(db, customer.id)
   return latest?.state === 'rejected' && !latest.retryAllowed
 }
 
@@ -75,8 +79,10 @@ export async function capabilitiesOf(
  * route that is the transaction, and the customer row is then locked
  * against change until the write commits: an account that staff
  * restrict at the same moment is either seen as restricted here, or
- * restricted after this write is in. Writes of the same customer do
- * not wait for each other.
+ * restricted after this write is in. What one customer asks for goes one
+ * at a time (lockCustomerMoney): a deposit or a withdrawal adds up what the
+ * others moved, and requests that shared the row could keep a freeze
+ * waiting for as long as somebody goes on asking.
  *
  * A contract whose route calls this lists `ineligibleProblems(action)`
  * among its problems, so the API reference shows the answers.
@@ -96,8 +102,9 @@ export async function requireCapability(
     .select()
     .from(customers)
     .where(eq(customers.userId, session.user.id))
-    // Shared: it blocks a change to the row, not other readers of it
-    .for('share')
+    // As everybody takes it, and at once in the way it will be needed
+    // (lockCustomerMoney)
+    .for('no key update')
 
   // The record alone is not access: the customer role is too. Without
   // it the caller is told this is for customers, as staff are.

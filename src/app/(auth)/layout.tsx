@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 
+import { SignedOutProviders } from '~components/providers/SignedOutProviders'
 import AcmeMark from '~icons/acme-mark.svg'
 import { siteConfig } from '~lib/site'
 
@@ -21,7 +22,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
         </Link>
       </header>
       <main id="main" className="w-full max-w-sm">
-        {children}
+        <SignedOutProviders>{children}</SignedOutProviders>
       </main>
     </div>
   )

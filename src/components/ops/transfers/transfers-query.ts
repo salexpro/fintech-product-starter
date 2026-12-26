@@ -58,13 +58,11 @@ export const transferListQueryOptions = (query: TransferListQuery) =>
     readPolicy('listOpsTransfers')
   )
 
-/** The start of every key of the lists, to refresh them all at once. */
-export const transferListsKey = ['get', '/api/ops/v1/transfers'] as const
-
 /** How each state the product keeps is shown to staff, with a pill of the kit. */
 export const TRANSFER_STATE_PILLS = {
   created: { status: 'pending', label: 'Created' },
   held: { status: 'held', label: 'Held' },
+  exchanging: { status: 'processing', label: 'Exchanging' },
   submitting: { status: 'processing', label: 'Submitting' },
   submitted: { status: 'processing', label: 'Submitted' },
   pending: { status: 'processing', label: 'Pending' },
@@ -94,5 +92,6 @@ export const CUSTOMER_STATUS_LABELS = {
   closed: 'Closed',
 } as const
 
-/** A long id cut to its first characters, for a label. The whole id is in the link. */
-export const shortId = (id: string) => id.slice(0, 8)
+/** The link to every transfer of one customer. */
+export const customerTransfersHref = (customerId: string) =>
+  `/ops/transfers?view=all&customer=${customerId}`

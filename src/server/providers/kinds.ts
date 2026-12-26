@@ -23,12 +23,19 @@ export const MOCK_ADAPTER = 'mock'
  */
 export const PROVIDER_ADAPTERS = {
   kyc: [MOCK_ADAPTER],
+  kyb: [MOCK_ADAPTER],
   screening: [MOCK_ADAPTER],
   rails: [MOCK_ADAPTER],
   custody: [MOCK_ADAPTER],
   issuer: [MOCK_ADAPTER],
   broker: [MOCK_ADAPTER],
   marketData: [MOCK_ADAPTER],
+  statements: [MOCK_ADAPTER],
+  travelRule: [MOCK_ADAPTER],
+  // The one kind with an adapter that is real: it needs no account and no
+  // SDK, only the address of a chat that takes incoming webhooks
+  alerts: [MOCK_ADAPTER, 'webhook'],
+  email: [MOCK_ADAPTER],
 } as const satisfies Record<
   ProviderKind,
   readonly [typeof MOCK_ADAPTER, ...string[]]
@@ -40,12 +47,17 @@ export type ProviderAdapterName<Kind extends ProviderKind> =
 /** The environment variable that selects the adapter of each kind. */
 export const PROVIDER_ENV = {
   kyc: 'KYC_PROVIDER',
+  kyb: 'KYB_PROVIDER',
   screening: 'SCREENING_PROVIDER',
   rails: 'RAILS_PROVIDER',
   custody: 'CUSTODY_PROVIDER',
   issuer: 'ISSUER_PROVIDER',
   broker: 'BROKER_PROVIDER',
   marketData: 'MARKET_DATA_PROVIDER',
+  statements: 'STATEMENTS_PROVIDER',
+  travelRule: 'TRAVEL_RULE_PROVIDER',
+  alerts: 'ALERTS_PROVIDER',
+  email: 'EMAIL_PROVIDER',
 } as const satisfies Record<ProviderKind, string>
 
 export type ProviderEnvName = (typeof PROVIDER_ENV)[ProviderKind]

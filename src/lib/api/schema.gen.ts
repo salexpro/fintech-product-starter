@@ -11,7 +11,7 @@ export interface paths {
     }
     /**
      * Whether the app can serve requests
-     * @description Answers 200 when the app is up and, if it has a database, can reach it. A deployment without a database reports `not_configured` and is healthy.
+     * @description Answers 200 when the app is up and, if it has a database, can reach it. A deployment without a database reports `not_configured` and is healthy. One that keeps its ledger in a database apart has to reach that as well, within two seconds.
      */
     get: operations['getHealth']
     put?: never
@@ -96,6 +96,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/limits': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * How much the customer may move
+     * @description The limits for 24 hours and for 30 days with what is used of each, the deposits and sales that cannot leave yet, and how much may move now. The interface shows it under an amount. Every deposit and withdrawal asks again, so this is a hint and never the gate.
+     */
+    get: operations['getLimits']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/me/sessions/revoke-others': {
     parameters: {
       query?: never
@@ -110,6 +130,228 @@ export interface paths {
      * @description Ends all sessions of the user except the one making the request. Use it after a lost device or a suspected takeover.
      */
     post: operations['revokeOtherSessions']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/passkeys': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * The caller's passkeys
+     * @description Oldest first. A name and when it was added, and nothing of the key.
+     */
+    get: operations['listPasskeys']
+    put?: never
+    /**
+     * Add the passkey the browser made
+     * @description Needs no code of its own: it needs the challenge the code paid for. The challenge is used up by the try, whether it succeeds or not. The passkey gets the name of its provider when that is known, and can be renamed.
+     */
+    post: operations['addPasskey']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/passkeys/options': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Start adding a passkey
+     * @description Answers with what the browser needs to make one. The challenge in it is good for five minutes, for this session, and for one passkey. The caller needs a confirmed authenticator app first. Nothing is started while the step-up kill switch is on: a passkey added without a check would outlive the outage.
+     */
+    post: operations['startPasskeyEnrolment']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/passkeys/{passkeyId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /** Rename a passkey */
+    patch: operations['renamePasskey']
+    trace?: never
+  }
+  '/api/v1/me/passkeys/{passkeyId}/remove': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Remove a passkey
+     * @description It stops working at once, for signing in and for step-up. The device still holds it, and only its owner can delete it there. Sessions it opened stay open: sign them out with revokeOtherSessions.
+     */
+    post: operations['removePasskey']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/recovery/password-link': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ask for a link to a new password
+     * @description The answer is the same for every address, and comes as fast: nobody is looked up before it is sent. If there is an account, its owner gets a mail with a link that works once, for 20 minutes.
+     */
+    post: operations['askForNewPassword']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/recovery/password-link/read': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * What a link to a new password still needs
+     * @description For the page the link opens. It uses nothing up. The token is in the body, so that it is in no address and in no log.
+     */
+    post: operations['readPasswordLink']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/recovery/password': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Set a new password with a link
+     * @description Signs the person in and ends every other session. An account with a second factor needs a code of its app, or a backup code, which is used up. After 5 wrong codes the link is worth nothing. The lock after ten wrong codes at sign-in does not count here, and a right code ends it.
+     */
+    post: operations['setNewPassword']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/recovery/backup-code': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Sign in with a backup code instead of the authenticator app
+     * @description The second step of a sign-in, for somebody without their phone. It needs the cookie the right password gave a moment ago. A backup code is good here once, and never for a payment.
+     */
+    post: operations['signInWithBackupCode']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/backup-codes': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** How many backup codes the caller has left */
+    get: operations['getBackupCodes']
+    put?: never
+    /**
+     * Make new backup codes
+     * @description They end every code from before. They are in the first answer only: a repeat under the same key says that they were made, with `backupCodes: null`. Somebody who never saw them asks for new ones.
+     */
+    post: operations['renewBackupCodes']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/authenticator/other': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Start setting up another authenticator app
+     * @description For a session that began with a backup code at most 60 minutes ago, and for no other. The app the account has goes on working until the new one gave its first code.
+     */
+    post: operations['startOtherAuthenticator']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/authenticator/confirm': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Turn an authenticator app on with its first code
+     * @description For the first app of an account and for one that takes the place of a lost one. The second ends the old app, the old backup codes, every passkey and every other session, and nothing leaves the account for a day. After staff took a second factor away, the next app counts as the second kind too.
+     */
+    post: operations['confirmAuthenticator']
     delete?: never
     options?: never
     head?: never
@@ -136,6 +378,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/step-up/passkey/options': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ask for a challenge to verify with a passkey
+     * @description The challenge is good for two minutes, for one try, and only for this session, this scope and this request, whose digest is part of what the device signs. Give the browser's answer to verifyStepUp, with the same `request`.
+     */
+    post: operations['startPasskeyStepUp']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/step-up/verify': {
     parameters: {
       query?: never
@@ -146,8 +408,8 @@ export interface paths {
     get?: never
     put?: never
     /**
-     * Prove a second factor and get a grant for one scope
-     * @description On success the server stores a grant for the scope, tied to this session. The response says when it expires, and holds nothing that could be replayed: the grant itself never leaves the server. Send the protected request again afterwards.
+     * Prove a second factor and get a grant
+     * @description On success the server stores a grant for the scope, tied to this session and, where the scope covers one request, to the `request` given here. The response says when it expires, and holds nothing that could be replayed: the grant itself never leaves the server. Send that very request afterwards. The grant does nothing for another one.
      */
     post: operations['verifyStepUp']
     delete?: never
@@ -168,6 +430,46 @@ export interface paths {
      * @description One entry per asset, in the order dollars, the stablecoin, then shares. The three amounts come straight from the ledger and are never estimated. Only assets the customer has held are listed: one that was held and is now empty stays, with zeros, and an asset that was never held is left out. A customer who has held nothing gets an empty list.
      */
     get: operations['listBalances']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/portfolio': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * What the customer has in all, in dollars
+     * @description Every asset the customer has held, with what it is worth now, and the total of those values. The amounts come from the ledger and the prices from market data. When there is no price for a share the customer holds, its `value` and the `total` are null, and the amounts are still right.
+     */
+    get: operations['getPortfolio']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/portfolio/history': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * What the customer had in all, over time
+     * @description The total at whole steps of the clock over the range, oldest first, worked out from the entries of the ledger and the prices of the time. The last is the total of now, the same as `getPortfolio` says at that moment. `moneyIn`, `moneyOut` and `gain` together are the whole change of the total over the range.
+     */
+    get: operations['getPortfolioHistory']
     put?: never
     post?: never
     delete?: never
@@ -256,6 +558,66 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/business': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Where the business of the caller stands
+     * @description The status the applicant is shown, the latest application and its timeline. While the checks or a reviewer have the next step, ask again: the status changes by itself.
+     */
+    get: operations['getBusiness']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/business/draft': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Start a business application, or change it, without sending
+     * @description The first draft makes the customer a business, which cannot be undone. A draft may leave parts out, and each part given is whole. After a reviewer asked for a change, every part is needed. Nothing is sent to the provider.
+     */
+    put: operations['saveBusinessDraft']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/business/submit': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Send a business application for checking
+     * @description Saves the details on the open application, or on a new one, and sends it. The shares add up to 100% at most. Someone holds the threshold or has control, or a reason says why there is nobody and a senior manager is listed. A member of staff decides every application.
+     */
+    post: operations['submitBusiness']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/instruments': {
     parameters: {
       query?: never
@@ -296,6 +658,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/instruments/{symbol}/history': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * What one instrument cost over time
+     * @description Prices for a chart, oldest first. They fall on whole steps of the clock, such as every hour for a week, so the past keeps its shape between two calls. The first is a full range old or a little more. The last is the quote of now. A quote, a fill and this list never disagree about the price of a moment.
+     */
+    get: operations['getPriceHistory']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/orders': {
     parameters: {
       query?: never
@@ -305,7 +687,7 @@ export interface paths {
     }
     /**
      * The orders of the customer, newest first
-     * @description A page of orders and the cursor of the next page. Filter by group to see the open ones, the filled ones or the ones that ended without filling.
+     * @description A page of orders and the cursor of the next page. Filter by group to see the open ones, the filled ones or the ones that ended without filling, and by symbol to see those of one instrument.
      */
     get: operations['listOrders']
     put?: never
@@ -432,7 +814,7 @@ export interface paths {
     put?: never
     /**
      * Deposit dollars from a linked bank account
-     * @description Starts a bank transfer in. The answer is a transfer that is `processing`. The amount shows as pending in the balances once the bank has taken the instruction, and as available once the transfer settles. An amount below the smallest or above the largest deposit, and a funding source that is not one of the customer's, are answered 422 with the field in `errors`.
+     * @description Starts a bank transfer in. The answer is a transfer that is `processing`. The amount shows as pending in the balances once the bank has taken the instruction, and as available once the transfer settles. An amount below the smallest or above the largest deposit, and a funding source that is not one of the customer's, are answered 422 with the field in `errors`. What comes in has a limit for 24 hours and one for 30 days (`GET /api/v1/me/limits`).
      */
     post: operations['createDeposit']
     delete?: never
@@ -452,7 +834,7 @@ export interface paths {
     put?: never
     /**
      * Withdraw dollars to a bank account, or ACUSD to an address
-     * @description Starts a transfer out: dollars to a linked bank account with `fundingSourceId`, or ACUSD to an address on the customer's list with `destinationId`. The amount is in the asset of that choice, and is locked in the same transaction, so it cannot be spent twice. The answer is a transfer that is `processing`. Each withdrawal needs a verification of its own: the grant for `withdrawal:create` covers one. An amount outside the limits of one withdrawal, and an account or an address that is not one of the customer's, are answered 422 with the field in `errors`.
+     * @description Starts a transfer out: dollars to a linked bank account with `fundingSourceId`, or ACUSD to an address on the customer's list with `destinationId`. The amount is in the asset of that choice, and is locked in the same transaction, so it cannot be spent twice. The answer is a transfer that is `processing`. Each withdrawal needs a verification of its own: the grant for `withdrawal:create` covers one. An amount outside the limits of one withdrawal, and an account or an address that is not one of the customer's, are answered 422 with the field in `errors`. What leaves has a limit for 24 hours and one for 30 days, dollars and ACUSD together, and money the bank can still take back cannot leave (`GET /api/v1/me/limits`).
      */
     post: operations['createWithdrawal']
     delete?: never
@@ -516,7 +898,7 @@ export interface paths {
     put?: never
     /**
      * Add an address to send ACUSD to
-     * @description Needs a fresh verification for `destination:add`. The address can be used once its cool-off has passed. A label or an address that is not one is answered 422 with the field in `errors`.
+     * @description Needs a fresh verification for `destination:add`. The address can be used once its cool-off has passed. `details` says who holds the wallet and who receives there, for the Travel Rule. A label, an address or details that are not right are answered 422 with the field in `errors`.
      */
     post: operations['addDestination']
     delete?: never
@@ -553,10 +935,30 @@ export interface paths {
       cookie?: never
     }
     /**
-     * What waits for a person, in each area of the console
+     * What needs attention, in each area of the console
      * @description The counts of the console's home, and whether the emergency stop is on. Each count is there only when the caller's roles read its area, and each is counted as its own list or sweeper counts it.
      */
     get: operations['getOpsOverview']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/overview/money': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * The figures of money on the console's home
+     * @description What came in and went out today and on each of the last days, what is held for a person and what does not agree with the bank, each next to the same time yesterday. In dollars: one ACUSD counts as one. Days are in UTC, as the bank's are. Nothing about your own customer account is in any of them.
+     */
+    get: operations['getOpsMoney']
     put?: never
     post?: never
     delete?: never
@@ -593,9 +995,49 @@ export interface paths {
     put?: never
     /**
      * Set the roles a user holds
-     * @description Replaces the roles of the user with the ones given. An empty list removes them all. An admin cannot remove their own admin role.
+     * @description Replaces the roles of the user with the ones given. An empty list removes them all. An admin cannot remove their own admin role. While SECOND_APPROVAL_FROM is set, a change that adds a role that can act changes nothing, files a request for a second person and answers 202.
      */
     post: operations['assignRoles']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/customers/{customerId}/limits': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * The limits of one customer
+     * @description What the customer sees of them, who last changed the level and why, and which levels the caller may choose.
+     */
+    get: operations['getCustomerLimits']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/customers/{customerId}/level': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Put a customer on another level of limits
+     * @description Counts from the next deposit or withdrawal on. A level that staff set stays until staff change it. Send why, as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one. While SECOND_APPROVAL_FROM is set, `raised` changes nothing, files a request for a second person and answers 202.
+     */
+    post: operations['changeCustomerLevel']
     delete?: never
     options?: never
     head?: never
@@ -662,6 +1104,66 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/ops/v1/kyb/applications': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Business applications, a page at a time
+     * @description By default the applications in review, the longest waiting first. Narrowed to another state, or to `all`, the newest comes first. Pass `nextCursor` back as `cursor` for the next page. Your own application is never listed.
+     */
+    get: operations['listKybApplications']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/kyb/applications/{applicationId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * One business application, with what the checks found
+     * @description The company, the people, the findings and flags, what changed since the sending before, every move and, for each decision, whether the caller may take it now. Your own application answers 404.
+     */
+    get: operations['getKybApplication']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/kyb/applications/{applicationId}/decision': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Approve a business application, ask for a change or reject it
+     * @description Approving verifies the business at once. It is refused while a check failed, and needs a reason when anything was referred or flagged. The reason of a rejection decides whether a new application may follow.
+     */
+    post: operations['decideKybApplication']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/ops/v1/holds': {
     parameters: {
       query?: never
@@ -713,7 +1215,7 @@ export interface paths {
     put?: never
     /**
      * Release a screening hold
-     * @description Lets the held movement go ahead. Send the `version` you looked at as `expectedVersion`. Needs a fresh step-up, and is refused for a hold about your own customer account.
+     * @description Lets the held movement go ahead. Send the `version` you looked at as `expectedVersion`, and why, as a note from the fixed list. Needs a fresh step-up, and is refused for a hold about your own customer account. From the amount of SECOND_APPROVAL_FROM on it changes nothing, files a request for a second person, with the note, and answers 202.
      */
     post: operations['releaseHold']
     delete?: never
@@ -736,6 +1238,106 @@ export interface paths {
      * @description Refuses the held movement, and its flow gives back what it set aside. Send the `version` you looked at as `expectedVersion`, and why, as a note from the fixed list. Refused for a hold about your own customer account.
      */
     post: operations['rejectHold']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/travel-rule': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Travel Rule records, a page at a time
+     * @description Records in review (`state=in_review`, the default) come by how long they have waited, the longest first. Every other list comes newest first. Pass `nextCursor` back as `cursor` for the next page, with the same state. A record about your own customer account is never listed.
+     */
+    get: operations['listTravelRule']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/travel-rule/{transferId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * The Travel Rule record of one send
+     * @description What the customer said of the address, what the vendor said, the message and its answer, the moves and, for each action, whether the caller may take it now. The names are there only for a caller who may decide records. A record about your own customer account answers 404, as one that does not exist.
+     */
+    get: operations['getTravelRule']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/travel-rule/{transferId}/approve': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Approve a Travel Rule record
+     * @description Says that the duty was met another way, and lets the send go on to the custodian. Send how it was met, as one of the `approveNotes` of the record, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up. From the amount of SECOND_APPROVAL_FROM on it changes nothing, files a request for a second person and answers 202.
+     */
+    post: operations['approveTravelRule']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/travel-rule/{transferId}/reject': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Reject a send at its Travel Rule record
+     * @description Ends the send, and gives the customer the money back. The customer is told only that it could not be completed. Send why, as a note from the fixed list, and the `version` you looked at as `expectedVersion`.
+     */
+    post: operations['rejectTravelRule']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/travel-rule/{transferId}/ask-again': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Try a Travel Rule record again
+     * @description Sends the record back to background work. When the provider has the message already it is asked about that one, and no second message goes out. Otherwise the address is looked up again, and the rules decide anew.
+     */
+    post: operations['askTravelRuleAgain']
     delete?: never
     options?: never
     head?: never
@@ -793,7 +1395,7 @@ export interface paths {
     put?: never
     /**
      * Resolve a parked transfer
-     * @description Sends a parked transfer back to the state it was parked from, to carry on, or on to an end: `settled` posts the settlement, `failed` and `returned` undo what was posted. Send one of its `exits` as `to`, why as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one, and is refused for a transfer of your own customer account.
+     * @description Sends a parked transfer back to the state it was parked from, to carry on, or on to an end: `settled` posts the settlement, `failed` and `returned` undo what was posted. Send one of its `exits` as `to`, why as a note from the fixed list, and the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one, and is refused for a transfer of your own customer account. From the amount of SECOND_APPROVAL_FROM on, an end, and carrying on where the `exits` say `secondPerson`, changes nothing, files a request for a second person and answers 202.
      */
     post: operations['resolveTransfer']
     delete?: never
@@ -916,6 +1518,360 @@ export interface paths {
      * @description For a submitted conversion past its day of polling. Sets `pollingSince` to now and queues a poll at once, so the issuer is asked on the next run of background work and then for up to another day. It moves no money: only the issuer can say how the conversion ends. Send the `version` you looked at as `expectedVersion`, and why, as a note from the fixed list.
      */
     post: operations['pollConversionAgain']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/customers': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Every customer, the newest first
+     * @description A page of customers and the cursor of the next one. Your own customer record is never listed. To find one, use searchOpsCustomers.
+     */
+    get: operations['listOpsCustomers']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/customers/search': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Find a customer
+     * @description The customer with this id or this whole email address, or those with a part of the name that starts with each word typed, by name. Your own customer record is never found. It changes nothing: it is a POST so that a name or an email address is in the body, and not in a URL, which servers and browsers keep.
+     */
+    post: operations['searchOpsCustomers']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/customers/{customerId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * One customer as a whole
+     * @description Who they are, what they have, what they may do, what is on its way and what a freeze does to it, and the story of the status. Read at one moment, except for the prices and, with the ledger in TigerBeetle, the balances. Each part that has a screen of its own needs the permission of that screen, and is null without it. Opening it writes an audit row, once an hour for each member of staff.
+     */
+    get: operations['getOpsCustomer']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/customers/{customerId}/freeze': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Freeze an account
+     * @description One person is enough. Once it is answered, nothing leaves the account: no payout, no order and no conversion is handed to a provider any more. A hand-over that is under way is waited for. It ends every session of the customer, who can sign in again to look, and asks the broker to cancel open orders. It moves no money by itself. Needs a fresh step-up for each account.
+     */
+    post: operations['freezeCustomer']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/customers/{customerId}/unfreeze': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ask to let a frozen account go on
+     * @description Files a request for a second person, always, and changes nothing about the account. Once somebody else approves it, the account is active again and its sessions end once more. No payment goes out by that: what was stopped stays parked, and each one waits for a decision of its own.
+     */
+    post: operations['unfreezeCustomer']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/customers/{customerId}/second-factor/remove': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ask to take a customer's second factor away
+     * @description For somebody who lost the phone and has no backup code, after their identity was checked again. Files a request for a second person, always, and changes nothing. Once somebody else approves it, the authenticator app, the backup codes and the passkeys stop working, every session ends, nothing leaves the account for a day, and the customer is told by mail. The password stays, so staff cannot get in either. The request lapses if the customer gets back in by themselves first.
+     */
+    post: operations['removeSecondFactor']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/reconciliation/statements': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Bank statements and the proof of each, newest first
+     * @description Each statement is a day of the platform's bank account, with why its closing balance and the ledger differ, as things are known now. Also says where the import stands.
+     */
+    get: operations['listReconStatements']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/reconciliation/statements/{statementId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** One statement: its proof, breaks and lines */
+    get: operations['getReconStatement']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/reconciliation/breaks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Reconciliation breaks, a page at a time
+     * @description Open breaks come by how long they have waited, the longest first. Ended ones come newest first. A break about your own customer account is never listed.
+     */
+    get: operations['listReconBreaks']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/reconciliation/breaks/{breakId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** One break, with both sides and what to do next */
+    get: operations['getReconBreak']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/reconciliation/breaks/{breakId}/resolve': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * End a reconciliation break
+     * @description Ends an open break with one of its `reasons`. `OFFSET_AT_BANK` also takes `offsetLineId`, one of the break's `offsets`, and matches the two lines with each other. No reason posts a journal. Needs a fresh step-up, and is refused for a break about your own customer account.
+     */
+    post: operations['resolveReconBreak']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/approvals': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Requests for a second person, a page at a time
+     * @description Requests that wait (`state=pending`, the default) come oldest first, and the ones that ended newest first. Pass `nextCursor` back as `cursor` for the next page, with the same state. A request about your own customer account is never listed.
+     */
+    get: operations['listApprovals']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/approvals/{approvalId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * One request for a second person
+     * @description Who asked for what and why, the amount, what approving does, and whether the caller may approve or decline it now.
+     */
+    get: operations['getApproval']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/approvals/{approvalId}/approve': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Approve what another person asked for
+     * @description Does what was asked, in the same step. Every check of the action runs again for the person who asked, with the roles they hold now, and any problem of that action can be the answer. Send the `version` you looked at as `expectedVersion`. Needs a fresh step-up for each one. Nobody approves their own request, or one about their own account.
+     */
+    post: operations['approveApproval']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/approvals/{approvalId}/decline': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Decline or withdraw a request
+     * @description Ends the request and changes nothing else. For the person who asked it is a withdrawal, for anyone else a decline.
+     */
+    post: operations['declineApproval']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/alerts': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Alerts, a page at a time
+     * @description The open ones (`view=open`, the default) come most urgent first, then oldest first, all on one page. The ones that are over come newest first. Pass `nextCursor` back as `cursor` for the next page.
+     */
+    get: operations['listAlerts']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/alerts/watch': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * What is watched, and how it stands
+     * @description Every check with its reading of now, where messages go, and whether they get there.
+     */
+    get: operations['getAlertWatch']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/alerts/{alertId}/take': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Say that you are on it
+     * @description Shows the others who has the alert. One with the severity `now` is then said again less often. It ends nothing: the alert is over when its problem is. Somebody else can take it from you. Send the `version` you looked at as `expectedVersion`.
+     */
+    post: operations['takeAlert']
     delete?: never
     options?: never
     head?: never
@@ -1051,7 +2007,7 @@ export interface paths {
     }
     /**
      * Whether the ledger agrees with itself
-     * @description Checks every entry: each asset and each journal must balance, and each cached balance must equal the sum of its entries. It reads the whole ledger, so it is not fast.
+     * @description Checks every entry: each asset and each journal must balance, and each balance must equal the sum of its entries. It reads the whole ledger, so it is not fast.
      */
     get: operations['getLedgerHealth']
     put?: never
@@ -1142,6 +2098,249 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/ops/v1/api-keys': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List API keys, newest first */
+    get: operations['listApiKeys']
+    put?: never
+    /** Make an API key, and see its secret once */
+    post: operations['createApiKey']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/api-keys/{keyId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Read one API key */
+    get: operations['getApiKey']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/api-keys/{keyId}/rotate': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Give an API key a new secret, and see it once */
+    post: operations['rotateApiKey']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/api-keys/{keyId}/revoke': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Revoke an API key, at once */
+    post: operations['revokeApiKey']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/webhooks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List webhook endpoints, newest first */
+    get: operations['listWebhookEndpoints']
+    put?: never
+    /** Add a webhook endpoint, and see its signing secret once */
+    post: operations['createWebhookEndpoint']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/webhooks/{endpointId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Read one webhook endpoint */
+    get: operations['getWebhookEndpoint']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/webhooks/{endpointId}/rotate-secret': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Give a webhook endpoint a new signing secret, and see it once */
+    post: operations['rotateWebhookSecret']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/webhooks/{endpointId}/status': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Pause or resume a webhook endpoint */
+    post: operations['setWebhookEndpointStatus']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/webhooks/{endpointId}/deliveries': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List the deliveries of an endpoint, newest first */
+    get: operations['listWebhookDeliveries']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/webhook-deliveries/{deliveryId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Read one delivery and every try of it */
+    get: operations['getWebhookDelivery']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/ops/v1/webhook-deliveries/{deliveryId}/send-again': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Send a delivery again, with a new round of tries */
+    post: operations['sendWebhookAgain']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/partner/v1/transfers': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List transfers, newest first */
+    get: operations['listPartnerTransfers']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/partner/v1/transfers/{transferId}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Read one transfer */
+    get: operations['getPartnerTransfer']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/partner/v1/events': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List events, oldest first, to catch up on missed webhooks
+     * @description Keep the `nextCursor` of the last page and ask again with it later: it is never null once there is an event, so a system that was down reads what it missed, in order, and nothing twice.
+     */
+    get: operations['listPartnerEvents']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/cron/tick': {
     parameters: {
       query?: never
@@ -1153,7 +2352,7 @@ export interface paths {
     put?: never
     /**
      * Run background work once
-     * @description Drains the outbox, then runs each sweeper, within a budget of 20 seconds, and answers with what it did. Safe to call at any time and from several callers at once. With the emergency stop on it runs nothing and says so.
+     * @description Looks whether money has stopped moving and tells somebody, then drains the outbox and runs each sweeper within a budget of 20 seconds, and answers with what it did. Safe to call at any time and from several callers at once. With the emergency stop on it does the first part only, and says so.
      */
     post: operations['runCronTick']
     delete?: never
@@ -1177,7 +2376,7 @@ export interface paths {
     put?: never
     /**
      * Run the daily clean-up
-     * @description Removes expired step-up grants, rate limit counters and idempotency records, then runs background work once, as the tick does. Nothing that is evidence is removed. Safe to call again.
+     * @description Removes expired step-up grants, rate limit counters, idempotency records and passkey challenges, and the names in old business applications that ended unverified. Then it runs background work once, as the tick does. Nothing that is evidence is removed. Safe to call again.
      */
     post: operations['runCronDaily']
     delete?: never
@@ -1195,13 +2394,13 @@ export interface paths {
     }
     /**
      * Reset the demo, for a scheduler that sends GET
-     * @description The same as the POST without `force`: it skips when the world was built less than 6 hours ago. It exists because the hosting platform calls its cron jobs with GET. It empties the database all the same, so nothing but a scheduler should call it.
+     * @description The same as the POST without `force`: it skips when the world was built since the night began at 03:00 UTC. It exists because the hosting platform calls its cron jobs with GET. It empties the database all the same, so nothing but a scheduler should call it.
      */
     get: operations['runCronDemoResetGet']
     put?: never
     /**
      * Reset the demo
-     * @description Empties the demo database and builds the demo world again, in one transaction. On a database that is not marked as the demo's yet and holds nobody but the demo people, it marks it and builds its first world instead. It skips, and says so, when the world was built less than 6 hours ago, unless `force=true`. Two calls at once run one after the other: the second waits up to 15 seconds for the first, then skips if the world is fresh.
+     * @description Empties the demo database and builds the demo world again, in one transaction. On a database that is not marked as the demo's yet and holds nobody but the demo people, it marks it and builds its first world instead. It resets once a night: it skips, and says so, when the world was built since the night began at 03:00 UTC, unless `force=true`. Two calls at once run one after the other: the second waits up to 15 seconds for the first, then skips if the world is fresh.
      */
     post: operations['runCronDemoReset']
     delete?: never
@@ -1221,7 +2420,7 @@ export interface paths {
     put?: never
     /**
      * Sign in as one of the demo people
-     * @description Demo mode only. Signs the caller in as the person named, with a session like the one the sign-in form and the second factor give. The session the caller had ends once the new one exists. It takes the short name and nothing else: the credentials stay on the server. Three a minute from one address: a person picks someone once.
+     * @description Demo mode only. Signs the caller in as the person named, with a session like the one the sign-in form and the second factor give. The session the caller had ends a few seconds after the new one exists, so that what the page before still asks is answered. It takes the short name and nothing else: the credentials stay on the server. The tour signs a visitor in twice, and an office shares one address, so one address can do it 20 times a minute.
      */
     post: operations['signInAsPersona']
     delete?: never
@@ -1241,7 +2440,7 @@ export interface paths {
     put?: never
     /**
      * Start the demo as a new customer
-     * @description Demo mode only. Makes a new customer with a made-up name and no verified identity, and signs the caller in as them, ready for onboarding at /app/onboarding. A session the caller already has ends first. It takes no body. An address can start 5 a day, and the demo takes 500 a day. They are gone at the nightly reset.
+     * @description Demo mode only. Makes a new customer with a made-up name and no verified identity, and signs the caller in as them, ready for onboarding at /app/onboarding. A session the caller already has ends a few seconds later. It takes no body. An address can start 5 a day, and the demo takes 500 a day. They are gone at the nightly reset.
      */
     post: operations['startDemoVisitor']
     delete?: never
@@ -1262,6 +2461,26 @@ export interface paths {
      * @description Demo mode only. For a demo person with an authenticator app: the six-digit code their app would show at this moment, and how long it lasts, so a visitor can try a step-up without an app of their own. Never the secret, and only for the person signed in.
      */
     get: operations['getDemoAuthenticator']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/demo/tour': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * How far this browser's tour is
+     * @description Demo mode only. Whether a tour is on in the caller's browser, and how far the payment it follows is: the first one this browser made since the start that a check stopped. The browser is known by the signed cookie it got when it signed in, so nobody is shown another visitor's payment. While background work moves the payment, asking keeps it moving.
+     */
+    get: operations['getDemoTour']
     put?: never
     post?: never
     delete?: never
@@ -1294,6 +2513,18 @@ export interface paths {
 export type webhooks = Record<string, never>
 export interface components {
   schemas: {
+    PasskeyRegistration: {
+      id: string
+      rawId: string
+      /** @constant */
+      type: 'public-key'
+      response: {
+        clientDataJSON: string
+        attestationObject: string
+        /** @description Values the server does not know are dropped. */
+        transports?: string[]
+      }
+    }
     /**
      * @description What a step-up verification is for.
      * @enum {string}
@@ -1309,7 +2540,45 @@ export interface components {
       | 'ops:outbox:switch'
       | 'ops:transfer:resolve'
       | 'ops:order:resolve'
+      | 'ops:recon:resolve'
       | 'ops:outbox:requeue'
+      | 'webhook:manage'
+      | 'passkey:add'
+      | 'ops:travel-rule:approve'
+      | 'ops:approval:decide'
+      | 'ops:limits:change'
+      | 'ops:customer:freeze'
+      | 'ops:customer:unfreeze'
+      | 'backup_codes:renew'
+      | 'ops:second-factor:remove'
+    /** @description The one request the person approves. Needed for a scope whose grant covers one request: `withdrawal:create`, `destination:add`, `ops:hold:release`, `ops:role:assign`, `ops:transfer:resolve`, `ops:order:resolve`, `ops:outbox:requeue`, `ops:travel-rule:approve`, `ops:approval:decide`, `ops:limits:change`, `ops:customer:freeze`, `ops:customer:unfreeze`, `ops:second-factor:remove`. The grant is good for exactly this: another amount, payee or record is answered STEP_UP_REQUIRED. Not read for the other scopes. */
+    ApprovedRequest: {
+      /** @description What the path of the request names, such as `holdId`. Left out for a path that names nothing. */
+      params?: {
+        [key: string]: string
+      }
+      /** @description The body of the request, as it will be sent. */
+      body?: {
+        [key: string]: unknown
+      }
+    }
+    PasskeyAssertion: {
+      id: string
+      rawId: string
+      /** @constant */
+      type: 'public-key'
+      response: {
+        clientDataJSON: string
+        authenticatorData: string
+        signature: string
+        userHandle?: string
+      }
+    }
+    /**
+     * @description How far back a chart goes: a day, a week, 30 days or 90 days. A day here is the last 24 hours.
+     * @enum {string}
+     */
+    ChartRange: '1D' | '1W' | '1M' | '3M'
     /** @description What the person has answered so far. A draft may be partial: an answer left out or null is a question not answered yet. After the application was sent, every answer of the first form is needed. */
     OnboardingDraftInput: {
       residenceCountry?:
@@ -1348,6 +2617,71 @@ export interface components {
       expectedActivity?:
         ('under_1000' | 'from_1000_to_10000' | 'over_10000') | null
     }
+    BusinessDraftInput: {
+      company?:
+        | (
+            | 'example_bakery'
+            | 'example_freight'
+            | 'example_studio'
+            | 'example_outage'
+          )
+        | null
+      applicant?: {
+        /** @enum {string} */
+        country: 'AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US'
+        /** @enum {string} */
+        authority: 'director' | 'employee' | 'power_of_attorney'
+        shareBps: number
+        control: ('voting_rights' | 'appoints_board' | 'other_means') | null
+        isSeniorManager: boolean
+        politicallyExposed: boolean
+        throughCompany: boolean
+      } | null
+      /** @default [] */
+      people: {
+        /** @enum {string} */
+        person:
+          'marta_sol' | 'ivo_lund' | 'otto_lind' | 'hana_reyes' | 'viktor_dane'
+        isDirector: boolean
+        shareBps: number
+        control: ('voting_rights' | 'appoints_board' | 'other_means') | null
+        isSeniorManager: boolean
+        politicallyExposed: boolean
+        throughCompany: boolean
+      }[]
+      noOwnerReason?: ('spread_out' | 'listed' | 'not_found') | null
+    }
+    BusinessDetailsInput: {
+      /** @enum {string} */
+      company:
+        | 'example_bakery'
+        | 'example_freight'
+        | 'example_studio'
+        | 'example_outage'
+      applicant: {
+        /** @enum {string} */
+        country: 'AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US'
+        /** @enum {string} */
+        authority: 'director' | 'employee' | 'power_of_attorney'
+        shareBps: number
+        control: ('voting_rights' | 'appoints_board' | 'other_means') | null
+        isSeniorManager: boolean
+        politicallyExposed: boolean
+        throughCompany: boolean
+      }
+      people: {
+        /** @enum {string} */
+        person:
+          'marta_sol' | 'ivo_lund' | 'otto_lind' | 'hana_reyes' | 'viktor_dane'
+        isDirector: boolean
+        shareBps: number
+        control: ('voting_rights' | 'appoints_board' | 'other_means') | null
+        isSeniorManager: boolean
+        politicallyExposed: boolean
+        throughCompany: boolean
+      }[]
+      noOwnerReason?: ('spread_out' | 'listed' | 'not_found') | null
+    }
     /**
      * @description The symbol of an instrument the product trades.
      * @enum {string}
@@ -1375,6 +2709,55 @@ export interface components {
      * @example 1250.00
      */
     Amount: string
+    /** @description Who holds the wallet behind an address, and who receives money there. Every send to the address uses it. */
+    DestinationDetails:
+      | {
+          /** @constant */
+          heldBy: 'provider'
+          /** @description The provider that holds the wallet, by its id in `providers` of the list. Null when it is another one. */
+          providerId: string | null
+          /** @constant */
+          recipient: 'self'
+        }
+      | {
+          /** @constant */
+          heldBy: 'provider'
+          /** @description The provider that holds the wallet, by its id in `providers` of the list. Null when it is another one. */
+          providerId: string | null
+          /** @constant */
+          recipient: 'other'
+          /** @description The full name of the person who receives the money there. Empty and meaningless names are refused. */
+          recipientName: string
+        }
+      | {
+          /** @constant */
+          heldBy: 'self_hosted'
+          /** @constant */
+          recipient: 'self'
+        }
+      | {
+          /** @constant */
+          heldBy: 'self_hosted'
+          /** @constant */
+          recipient: 'other'
+          /** @description The full name of the person who receives the money there. Empty and meaningless names are refused. */
+          recipientName: string
+        }
+    /**
+     * @description `new` for the first 30 days after the checks passed, then `standard`. Staff can put a customer on any level, and `raised` is given in no other way.
+     * @enum {string}
+     */
+    LimitLevel: 'new' | 'standard' | 'raised'
+    /**
+     * @description Why, from a fixed list. One that does not fit the change is answered 422.
+     * @enum {string}
+     */
+    LevelNote:
+      | 'FUNDS_CONFIRMED'
+      | 'LONG_HISTORY'
+      | 'CUSTOMER_REQUEST'
+      | 'UNUSUAL_ACTIVITY'
+      | 'REVIEW_OVERDUE'
     /**
      * @description Why the application is rejected. Some reasons let the person apply again, and some are never shown to them.
      * @enum {string}
@@ -1386,6 +2769,16 @@ export interface components {
       | 'OUTSIDE_RISK_POLICY'
       | 'SUSPECTED_FRAUD'
     /**
+     * @description Why a person released a hold, from a fixed list.
+     * @enum {string}
+     */
+    HoldReleaseNote:
+      | 'FALSE_MATCH'
+      | 'KNOWN_COUNTERPARTY'
+      | 'CHECKED_WITH_CUSTOMER'
+      | 'FITS_CUSTOMER'
+      | 'CHECKED_BY_HAND'
+    /**
      * @description Why a person rejected a hold, from a fixed list.
      * @enum {string}
      */
@@ -1395,6 +2788,18 @@ export interface components {
       | 'COUNTERPARTY_NOT_VERIFIED'
       | 'CUSTOMER_REQUEST'
       | 'OUTSIDE_POLICY'
+    /**
+     * @description How the duty was met, from a fixed list. There is no note for sending without it.
+     * @enum {string}
+     */
+    TravelRuleApproveNote:
+      'DATA_SENT_ANOTHER_WAY' | 'CONTROL_CONFIRMED' | 'RECIPIENT_VERIFIED'
+    /**
+     * @description Why a person rejected a send, from a fixed list.
+     * @enum {string}
+     */
+    TravelRuleRejectNote:
+      'DETAILS_NOT_CONFIRMED' | 'PROVIDER_CANNOT_RECEIVE' | 'CUSTOMER_REQUEST'
     /**
      * @description The product's own state of a transfer, as staff read it. `parked` waits for a person. A customer is shown a shorter list.
      * @enum {string}
@@ -1408,6 +2813,7 @@ export interface components {
       | 'failed'
       | 'parked'
       | 'held'
+      | 'exchanging'
       | 'submitting'
       | 'rejected'
     /**
@@ -1448,6 +2854,56 @@ export interface components {
     ConversionPollNote:
       'ISSUER_STILL_WORKING' | 'ISSUER_OUTAGE_OVER' | 'CAUSE_FIXED'
     /**
+     * @description `active`, `restricted` for a frozen account, or `closed`. A frozen account can be looked at and moves no money.
+     * @enum {string}
+     */
+    CustomerStatus: 'active' | 'restricted' | 'closed'
+    /**
+     * @description Why an account is frozen, from a fixed list. The customer is never told: it may be a case.
+     * @enum {string}
+     */
+    FreezeReason:
+      | 'TAKEOVER_REPORTED'
+      | 'TAKEOVER_SUSPECTED'
+      | 'CUSTOMER_ASKED'
+      | 'MISUSE_SUSPECTED'
+      | 'AUTHORITY_ORDERED'
+    /**
+     * @description Why a frozen account may go on, from a fixed list.
+     * @enum {string}
+     */
+    UnfreezeReason:
+      | 'CUSTOMER_IDENTIFIED'
+      | 'NOTHING_FOUND'
+      | 'FROZEN_BY_MISTAKE'
+      | 'ORDER_LIFTED'
+    /**
+     * @description How the person who asks knows that it is the customer, from a fixed list.
+     * @enum {string}
+     */
+    IdentityRecheck: 'DOCUMENT_ON_VIDEO' | 'IDENTITY_PROVIDER' | 'IN_PERSON'
+    /**
+     * @description `open` waits for a person or for the missing side. `cleared`: the missing side came and matched. `resolved`: a person ended it with a reason.
+     * @enum {string}
+     */
+    ReconBreakState: 'open' | 'cleared' | 'resolved'
+    /**
+     * @description `duplicate_at_bank`: the reference and kind already have a line. `amount_differs`: both sides have it, for different amounts. `unknown_at_bank`: no single record fits the line. `not_in_ledger`: the line is about a record the ledger has not booked. `not_at_bank`: the ledger booked it and the bank has not.
+     * @enum {string}
+     */
+    ReconBreakType:
+      | 'duplicate_at_bank'
+      | 'amount_differs'
+      | 'unknown_at_bank'
+      | 'not_in_ledger'
+      | 'not_at_bank'
+    /**
+     * @description Why a person ends a break. `OFFSET_AT_BANK` pairs the line with one that cancels it. The other two leave the amount in the difference, as accepted. None posts a journal.
+     * @enum {string}
+     */
+    ReconResolveReason:
+      'OFFSET_AT_BANK' | 'BANK_FEE_ACCEPTED' | 'EXPLAINED_OUTSIDE'
+    /**
      * @description Why a person requeues a dead event, from a fixed list.
      * @enum {string}
      */
@@ -1481,6 +2937,7 @@ export interface components {
         | 'CROSS_SITE_REQUEST'
         | 'NOT_FOUND'
         | 'STALE_RECORD'
+        | 'LEDGER_AHEAD'
         | 'INVALID_JSON'
         | 'UNSUPPORTED_MEDIA_TYPE'
         | 'PAYLOAD_TOO_LARGE'
@@ -1503,6 +2960,20 @@ export interface components {
         | 'STEP_UP_UNAVAILABLE'
         | 'STEP_UP_FAILED'
         | 'STEP_UP_NOT_ENROLLED'
+        | 'PASSKEY_NOT_VERIFIED'
+        | 'PASSKEY_ALREADY_ADDED'
+        | 'PASSKEY_LIMIT_REACHED'
+        | 'PASSKEY_ENROLMENT_OFF'
+        | 'SIGN_IN_AGAIN'
+        | 'RECOVERY_CODE_WRONG'
+        | 'SECOND_FACTOR_LOCKED'
+        | 'PASSWORD_LINK_NOT_GOOD'
+        | 'RECOVERY_CODE_REQUIRED'
+        | 'NOT_A_RECOVERED_SESSION'
+        | 'AUTHENTICATOR_SETUP_NOT_STARTED'
+        | 'AUTHENTICATOR_ALREADY_ON'
+        | 'AUTHENTICATOR_REQUIRED'
+        | 'NO_SECOND_FACTOR'
         | 'CUSTOMER_REQUIRED'
         | 'ACCOUNT_CLOSED'
         | 'ACCOUNT_RESTRICTED'
@@ -1510,6 +2981,11 @@ export interface components {
         | 'IDENTITY_DECLINED'
         | 'SECOND_FACTOR_REQUIRED'
         | 'CUSTOMER_CLOSED'
+        | 'CUSTOMER_FROZEN'
+        | 'CUSTOMER_NOT_FROZEN'
+        | 'CUSTOMER_OWN_RECORD'
+        | 'CUSTOMER_IS_BUSINESS'
+        | 'CUSTOMER_IS_PERSON'
         | 'ROLE_CHANGE_OWN_ADMIN'
         | 'ONBOARDING_ALREADY_VERIFIED'
         | 'ONBOARDING_LOCKED'
@@ -1518,6 +2994,13 @@ export interface components {
         | 'KYC_APPLICATION_NOT_IN_REVIEW'
         | 'KYC_OWN_APPLICATION'
         | 'KYC_CHECK_NOT_OPEN'
+        | 'BUSINESS_ALREADY_VERIFIED'
+        | 'BUSINESS_APPLICATION_LOCKED'
+        | 'BUSINESS_APPLICATION_CLOSED'
+        | 'KYB_APPLICATION_NOT_IN_REVIEW'
+        | 'KYB_OWN_APPLICATION'
+        | 'KYB_CHECK_FAILED'
+        | 'KYB_APPROVAL_REASON_REQUIRED'
         | 'HOLD_DECIDED'
         | 'HOLD_OWN_CUSTOMER'
         | 'ORDER_INSUFFICIENT_FUNDS'
@@ -1528,11 +3011,22 @@ export interface components {
         | 'INSUFFICIENT_FUNDS'
         | 'DESTINATION_COOLING_OFF'
         | 'DESTINATION_EXISTS'
+        | 'DESTINATION_DETAILS_NEEDED'
+        | 'LIMIT_REACHED'
+        | 'DEPOSIT_NOT_CLEARED'
+        | 'SALE_NOT_SETTLED'
+        | 'RECOVERY_HOLD'
+        | 'LEVEL_UNCHANGED'
+        | 'LEVEL_OWN_CUSTOMER'
         | 'TRANSFER_NOT_PARKED'
         | 'TRANSFER_EXIT_NOT_ALLOWED'
         | 'TRANSFER_NOT_HANDED_OVER'
         | 'TRANSFER_OWN_CUSTOMER'
         | 'TRANSFER_PROVIDER_NOT_CONFIRMED'
+        | 'TRAVEL_RULE_NOT_IN_REVIEW'
+        | 'TRAVEL_RULE_CANNOT_APPROVE'
+        | 'TRAVEL_RULE_NOTHING_TO_ASK'
+        | 'TRAVEL_RULE_OWN_CUSTOMER'
         | 'ORDER_NOT_AT_BROKER'
         | 'ORDER_STILL_POLLED'
         | 'ORDER_OWN_CUSTOMER'
@@ -1546,11 +3040,30 @@ export interface components {
         | 'OUTBOX_EVENT_NOT_DEAD'
         | 'OUTBOX_EVENT_NOT_HANDLED'
         | 'OUTBOX_SWITCH_UNKNOWN'
+        | 'RECON_BREAK_NOT_OPEN'
+        | 'RECON_REASON_NOT_ALLOWED'
+        | 'RECON_NO_OFFSET_LINE'
+        | 'RECON_OWN_CUSTOMER'
+        | 'ALERT_OVER'
+        | 'ALERT_ALREADY_YOURS'
+        | 'APPROVAL_PENDING'
+        | 'APPROVAL_CLOSED'
+        | 'APPROVAL_EXPIRED'
+        | 'APPROVAL_SUBJECT_CHANGED'
+        | 'APPROVAL_REQUESTER_NOT_PERMITTED'
+        | 'APPROVAL_OWN_REQUEST'
+        | 'APPROVAL_OWN_ACCOUNT'
+        | 'API_KEY_NOT_ACTIVE'
+        | 'WEBHOOK_ENDPOINT_ACTIVE'
+        | 'WEBHOOK_ENDPOINT_PAUSED'
+        | 'WEBHOOK_ENDPOINT_LIMIT'
+        | 'WEBHOOK_DELIVERY_WAITING'
         | 'DEMO_DEPOSIT_TOO_LARGE'
         | 'DEMO_WITHDRAWAL_TOO_LARGE'
         | 'DEMO_ORDER_TOO_LARGE'
         | 'DEMO_CONVERSION_TOO_LARGE'
         | 'DEMO_LABEL_NOT_OFFERED'
+        | 'DEMO_WEBHOOK_URL_FIXED'
         | 'DEMO_PERSON_FIXED'
         | 'DEMO_SWITCH_ALREADY_ON'
         | 'DEMO_SWITCH_ONCE_AN_HOUR'
@@ -1576,6 +3089,36 @@ export interface components {
       /** @description The scope to verify for, with STEP_UP_REQUIRED. */
       scope?: components['schemas']['StepUpScope']
       retryAfterSeconds?: number
+      /** @description With LIMIT_REACHED, DEPOSIT_NOT_CLEARED, SALE_NOT_SETTLED and RECOVERY_HOLD. */
+      room?: components['schemas']['Room']
+      /**
+       * @description From the health check, when the database of the ledger does not answer.
+       * @constant
+       */
+      ledger?: 'unreachable'
+    }
+    /** @description How much may move now, and when more may. */
+    Room: {
+      /** @description The most that may move now, in the asset it is about. */
+      now: components['schemas']['Amount']
+      /**
+       * @description What keeps it from being more. `BALANCE`: the customer has no more. `RECOVERY_HOLD`: somebody got back into the account a short while ago, and nothing leaves until it is over. `LIMIT_24_HOURS` and `LIMIT_30_DAYS`: the limits over time. `DEPOSIT_NOT_CLEARED`: the bank can still take the rest back. `SALE_NOT_SETTLED`: the broker has not paid for the rest yet.
+       * @enum {string}
+       */
+      stop:
+        | 'BALANCE'
+        | 'RECOVERY_HOLD'
+        | 'LIMIT_24_HOURS'
+        | 'LIMIT_30_DAYS'
+        | 'DEPOSIT_NOT_CLEARED'
+        | 'SALE_NOT_SETTLED'
+      /** @description When more may move if nothing else happens. Null when time alone brings no more. */
+      next: {
+        /** Format: date-time */
+        at: string
+        /** @description How much more than `now` may move from then on. */
+        more: components['schemas']['Amount']
+      } | null
     }
     User: {
       id: string
@@ -1597,18 +3140,36 @@ export interface components {
       | 'ops:console:access'
       | 'ops:users:read'
       | 'ops:roles:assign'
+      | 'ops:customers:read'
+      | 'ops:customers:freeze'
+      | 'ops:customers:unfreeze'
+      | 'ops:second-factor:remove'
       | 'ops:kyc:read'
       | 'ops:kyc:decide'
+      | 'ops:kyb:read'
+      | 'ops:kyb:decide'
       | 'ops:holds:read'
       | 'ops:holds:decide'
+      | 'ops:travel-rule:read'
+      | 'ops:travel-rule:decide'
       | 'ops:transfers:read'
       | 'ops:transfers:resolve'
       | 'ops:orders:read'
       | 'ops:orders:resolve'
+      | 'ops:recon:read'
+      | 'ops:recon:resolve'
+      | 'ops:approvals:read'
+      | 'ops:approvals:decide'
+      | 'ops:limits:read'
+      | 'ops:limits:change'
       | 'ops:outbox:read'
       | 'ops:outbox:manage'
       | 'ops:ledger:read'
       | 'ops:audit:read'
+      | 'ops:alerts:read'
+      | 'ops:alerts:take'
+      | 'ops:integrations:read'
+      | 'ops:integrations:manage'
     Capabilities: {
       deposit: components['schemas']['Capability']
       withdraw: components['schemas']['Capability']
@@ -1637,11 +3198,138 @@ export interface components {
       | 'IDENTITY_NOT_VERIFIED'
       | 'IDENTITY_DECLINED'
       | 'SECOND_FACTOR_REQUIRED'
+    /** @description How much a customer may move, how far it is used, and what may move now. */
+    Limits: {
+      level: components['schemas']['LimitLevel']
+      /** @description What the level turns into by itself, and when. Null for one that stays. */
+      nextLevel: {
+        level: components['schemas']['LimitLevel']
+        /** Format: date-time */
+        at: string
+      } | null
+      /** @description What leaves, to a bank and on chain together. */
+      withdrawal: {
+        /** @description The last 24 hours. */
+        day: components['schemas']['LimitUse']
+        /** @description The last 30 days. */
+        month: components['schemas']['LimitUse']
+        /** @description How much of each asset may leave now. What leaves in one is gone from the other. */
+        room: {
+          USD: components['schemas']['Room']
+          ACUSD: components['schemas']['Room']
+        }
+      }
+      /** @description What comes in from a bank. */
+      deposit: {
+        /** @description The last 24 hours. */
+        day: components['schemas']['LimitUse']
+        /** @description The last 30 days. */
+        month: components['schemas']['LimitUse']
+        room: {
+          USD: components['schemas']['Room']
+        }
+      }
+      /** @description Deposits the bank can still take back, in dollars. They can be traded and converted, and cannot leave. */
+      held: {
+        amount: components['schemas']['Amount']
+        /** @description When all of it may leave. Null when nothing is held, or when a part of it waits for no date. */
+        clearAt: string | null
+        /** @description How many days a deposit cannot leave after it arrived. 0 when the rule is off. */
+        days: number
+      }
+      /** @description What shares were sold for and the broker has not paid yet, in dollars. It can be traded and converted, and cannot leave. */
+      unsettled: {
+        amount: components['schemas']['Amount']
+        /** @description When the broker has paid all of it. Null when it has. */
+        settlesAt: string | null
+      }
+      /** @description Until when nothing leaves, because somebody got back into the account a short while ago. Null when that is over, or never was. */
+      recoveryHoldUntil: string | null
+    }
+    /** @description A limit in dollars, and how much of it is used. One ACUSD counts as one dollar. */
+    LimitUse: {
+      limit: components['schemas']['Amount']
+      used: components['schemas']['Amount']
+    }
+    /** @description One of the caller's passkeys. */
+    Passkey: {
+      /** Format: uuid */
+      id: string
+      name: string
+      /** @description Whether it is kept in an account that syncs it between devices. */
+      synced: boolean
+      /** Format: date-time */
+      createdAt: string
+    }
+    /** @description What navigator.credentials.create takes, as JSON. Bytes are base64url. */
+    PasskeyCreationOptions: {
+      challenge: string
+      rp: {
+        id: string
+        name: string
+      }
+      user: {
+        id: string
+        name: string
+        displayName: string
+      }
+      pubKeyCredParams: {
+        /** @constant */
+        type: 'public-key'
+        alg: number
+      }[]
+      timeout: number
+      /** @constant */
+      attestation: 'none'
+      excludeCredentials: {
+        id: string
+        /** @constant */
+        type: 'public-key'
+        transports?: (
+          'ble' | 'cable' | 'hybrid' | 'internal' | 'nfc' | 'smart-card' | 'usb'
+        )[]
+      }[]
+      authenticatorSelection: {
+        /** @constant */
+        residentKey: 'required'
+        /** @constant */
+        requireResidentKey: true
+        /** @constant */
+        userVerification: 'required'
+      }
+    }
+    /** @description The person is signed in. The cookie of the new session comes with it, and every other session has ended. */
+    BackIn: {
+      /**
+       * Format: date-time
+       * @description No withdrawal goes out before this, whoever asks for it. The owner of the account was told by mail.
+       */
+      nothingLeavesUntil: string
+      /** @description A backup code let the person in. This session can set up another authenticator app without a code of the old one. */
+      needsAuthenticator: boolean
+      backupCodesLeft: number
+    }
     /**
      * @description How a second factor can be proven.
      * @enum {string}
      */
-    StepUpMethod: 'totp' | 'provider'
+    StepUpMethod: 'totp' | 'provider' | 'passkey'
+    /** @description What navigator.credentials.get takes, as JSON. Bytes are base64url. */
+    PasskeyRequestOptions: {
+      challenge: string
+      rpId: string
+      timeout: number
+      /** @constant */
+      userVerification: 'required'
+      allowCredentials: {
+        id: string
+        /** @constant */
+        type: 'public-key'
+        transports?: (
+          'ble' | 'cable' | 'hybrid' | 'internal' | 'nfc' | 'smart-card' | 'usb'
+        )[]
+      }[]
+    }
     Balance: {
       asset: components['schemas']['Asset']
       /** @description Free to use now. */
@@ -1659,6 +3347,34 @@ export interface components {
       kind: 'fiat' | 'stablecoin' | 'equity'
       /** @description Decimal places of the minor unit. Amounts of this asset are written with this many decimals. */
       scale: number
+    }
+    TotalPoint: {
+      /** Format: date-time */
+      at: string
+      total: components['schemas']['Amount']
+    }
+    Position: {
+      asset: components['schemas']['Asset']
+      /** @description What counts toward the total: `available`, `locked` and `due` together. */
+      quantity: components['schemas']['Amount']
+      /** @description Free to use now. */
+      available: components['schemas']['Amount']
+      /** @description Set aside for a request in flight, such as a withdrawal or an open order. Theirs until it leaves. */
+      locked: components['schemas']['Amount']
+      /** @description Being delivered, such as stablecoin that is not confirmed on chain. What was paid for it has left already. */
+      due: components['schemas']['Amount']
+      /** @description A deposit that has not arrived. It is in neither `quantity` nor `value`: the bank may still send it back. */
+      pending: components['schemas']['Amount']
+      /** @description What one share costs now, in dollars. Null for dollars and the stablecoin, and while there is no price. */
+      price: components['schemas']['Amount'] | null
+      /** @description What one share cost where the chart of a day begins, so the two give the same change. */
+      priceDayAgo: components['schemas']['Amount'] | null
+      /** @description What `quantity` is worth in dollars, rounded down to the cent. Null while there is no price for it. */
+      value: components['schemas']['Amount'] | null
+      /** @description What the shares held have cost in dollars, at the average cost: a buy adds what it cost, a sale takes its part out at the average, and a position that was sold in full starts again. `value` less this is the gain. Null for what is no share or is not held, and while a fill the ledger has is not recorded yet. */
+      cost: components['schemas']['Amount'] | null
+      /** @description What one of those shares has cost. Null when `cost` is. */
+      averagePrice: components['schemas']['Amount'] | null
     }
     Onboarding: {
       status: components['schemas']['OnboardingStatus']
@@ -1784,6 +3500,115 @@ export interface components {
       /** Format: date-time */
       expiresAt: string
     }
+    Business: {
+      /** @description Whether this customer may apply as a business. False for one who applied, or was verified, as a person. */
+      open: boolean
+      status: components['schemas']['BusinessStatus']
+      /** @description The share at which a person counts as an owner, in hundredths of a percent. */
+      ownerThresholdBps: number
+      /** @description The latest application, or null before the first one. `pick` is the entry of the made-up register a company or a person came from. What a check found is never here. */
+      application: {
+        /** Format: uuid */
+        id: string
+        state: components['schemas']['KybApplicationState']
+        company: {
+          legalName: string
+          /** @enum {string} */
+          legalForm: 'private_limited' | 'corporation'
+          registrationNumber: string
+          /** @enum {string} */
+          country: 'AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US'
+          registeredAddress: string
+          /** @enum {string} */
+          activity:
+            'food_and_drink' | 'transport' | 'design_and_media' | 'software'
+          pick:
+            | (
+                | 'example_bakery'
+                | 'example_freight'
+                | 'example_studio'
+                | 'example_outage'
+              )
+            | null
+        } | null
+        people: {
+          name: string
+          /** @enum {string} */
+          country: 'AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US'
+          /** @description The share they hold, in hundredths of a percent. */
+          shareBps: number
+          /** @description How they control the business other than by a share. */
+          control: ('voting_rights' | 'appoints_board' | 'other_means') | null
+          isDirector: boolean
+          isSeniorManager: boolean
+          isApplicant: boolean
+          /** @description Why the applicant may act for the business. */
+          authority: ('director' | 'employee' | 'power_of_attorney') | null
+          politicallyExposed: boolean
+          /** @description Whether the share is held through another company. */
+          throughCompany: boolean
+          pick:
+            | (
+                | 'marta_sol'
+                | 'ivo_lund'
+                | 'otto_lind'
+                | 'hana_reyes'
+                | 'viktor_dane'
+              )
+            | null
+        }[]
+        noOwnerReason: ('spread_out' | 'listed' | 'not_found') | null
+        /** @description The part a reviewer asks to change, while it waits for that. */
+        requestedChange:
+          ('CHECK_COMPANY' | 'CHECK_PEOPLE' | 'CHECK_AUTHORITY') | null
+        /** @description Why it was declined, when it is a reason the applicant may be told. */
+        declineReason:
+          | (
+              | 'BUSINESS_NOT_CONFIRMED'
+              | 'OWNERSHIP_UNCLEAR'
+              | 'APPLICANT_NOT_AUTHORISED'
+            )
+          | null
+        /** @description Why it was closed without a decision, as far as the applicant is told. */
+        expiryReason: ('left_unfinished' | 'checks_not_finished') | null
+        submittedAt: string | null
+        decidedAt: string | null
+      } | null
+      timeline: components['schemas']['TimelineEntry'][]
+    }
+    /**
+     * @description Where the business stands, in the nine words onboarding uses: what is going on, and whether the next step belongs to the applicant.
+     * @enum {string}
+     */
+    BusinessStatus:
+      | 'not_started'
+      | 'in_progress'
+      | 'being_checked'
+      | 'more_needed'
+      | 'with_reviewer'
+      | 'approved'
+      | 'declined_can_retry'
+      | 'declined_final'
+      | 'expired'
+    /**
+     * @description Where a business application is in its flow. The applicant is shown the shorter `status` worked out from it.
+     * @enum {string}
+     */
+    KybApplicationState:
+      | 'draft'
+      | 'submitted'
+      | 'checking'
+      | 'in_review'
+      | 'needs_info'
+      | 'approved'
+      | 'rejected'
+      | 'expired'
+    /** @description The application and where it stands. Read the business again for the rest. */
+    BusinessWritten: {
+      /** Format: uuid */
+      applicationId: string
+      status: components['schemas']['BusinessStatus']
+    }
     Instrument: {
       symbol: components['schemas']['InstrumentSymbol']
       name: string
@@ -1811,6 +3636,11 @@ export interface components {
        * @description When to ask again: the price may have changed by then.
        */
       validUntil: string
+    }
+    PricePoint: {
+      /** Format: date-time */
+      at: string
+      price: components['schemas']['Amount']
     }
     Order: {
       /** Format: uuid */
@@ -1956,13 +3786,14 @@ export interface components {
       state: 'processing' | 'in_review' | 'completed' | 'returned' | 'failed'
       /** @description True once the customer has their answer. Stop polling then, and read the balances again. A completed bank transfer can still be sent back by the bank later, and then shows as `returned`. */
       final: boolean
-      /** @description Why a transfer was returned or failed, as far as the customer is told. Null for any other state. `RETURNED_LATE` is a deposit the bank took back after it had arrived, so the amount left the balance again. `ADDRESS_REMOVED` is a send stopped because the customer removed its address before it went out. `NOT_COMPLETED` says only that it did not happen. */
+      /** @description Why a transfer was returned or failed, as far as the customer is told. Null for any other state. `RETURNED_LATE` is a deposit the bank took back after it had arrived, so the amount left the balance again. `ADDRESS_REMOVED` is a send stopped because the customer removed its address before it went out. `RECIPIENT_NOT_CONFIRMED` is a send whose recipient the provider on the other side did not know. `NOT_COMPLETED` says only that it did not happen. */
       failureCode:
         | (
             | 'RETURNED'
             | 'RETURNED_LATE'
             | 'DECLINED'
             | 'ADDRESS_REMOVED'
+            | 'RECIPIENT_NOT_CONFIRMED'
             | 'NOT_COMPLETED'
           )
         | null
@@ -1983,6 +3814,40 @@ export interface components {
       /** @description 0x and 40 hexadecimal characters, in lower case. */
       address: string
     }
+    /** @description An address of the customer, as their list shows it. */
+    ListedDestination: {
+      /** Format: uuid */
+      id: string
+      /** @enum {string} */
+      kind: 'chain_address'
+      /** @description What the customer calls it. */
+      label: string
+      /** @description 0x and 40 hexadecimal characters, in lower case. */
+      address: string
+      /**
+       * Format: date-time
+       * @description When the cool-off of a new address ends. No withdrawal goes to it before this.
+       */
+      usableAfter: string
+      /** @description Whether a withdrawal can go to it now. */
+      usable: boolean
+      /** @description Who holds the wallet and whether the customer receives there. Null for an address added before the app asked: remove it and add it again to send to it. */
+      details: {
+        /** @enum {string} */
+        heldBy: 'provider' | 'self_hosted'
+        providerId: string | null
+        providerName: string | null
+        /** @enum {string} */
+        recipient: 'self' | 'other'
+      } | null
+      removedAt: string | null
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      /** Format: date-time */
+      createdAt: string
+      /** @description The name the customer gave of another person. Null when they receive it themselves. Only this list has it, never the answer to a write. */
+      recipientName: string | null
+    }
     /** @description An address outside the platform the customer sends ACUSD to. */
     Destination: {
       /** Format: uuid */
@@ -2000,6 +3865,15 @@ export interface components {
       usableAfter: string
       /** @description Whether a withdrawal can go to it now. */
       usable: boolean
+      /** @description Who holds the wallet and whether the customer receives there. Null for an address added before the app asked: remove it and add it again to send to it. */
+      details: {
+        /** @enum {string} */
+        heldBy: 'provider' | 'self_hosted'
+        providerId: string | null
+        providerName: string | null
+        /** @enum {string} */
+        recipient: 'self' | 'other'
+      } | null
       removedAt: string | null
       /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
       version: number
@@ -2014,11 +3888,32 @@ export interface components {
         /** @description Since when the one that has waited longest has been in review. Null when none waits. */
         oldestAt: string | null
       }
+      /** @description With `ops:kyb:read`. */
+      businessReviews?: {
+        /** @description Business applications in review, without your own. */
+        waiting: number
+        /** @description Since when the one that has waited longest has been in review. Null when none waits. */
+        oldestAt: string | null
+      }
       /** @description With `ops:holds:read`. */
       holds?: {
         /** @description Screening holds that wait for a decision, without those about your own account. */
         open: number
         /** @description When the oldest open hold was opened. Null when none is open. */
+        oldestAt: string | null
+      }
+      /** @description With `ops:travel-rule:read`. */
+      travelRuleReviews?: {
+        /** @description Travel Rule records in review, without those about your own account. */
+        waiting: number
+        /** @description Since when the one that has waited longest has been in review. Null when none waits. */
+        oldestAt: string | null
+      }
+      /** @description With `ops:approvals:read`. */
+      approvals?: {
+        /** @description Requests that wait for a second person, without those about your own account. */
+        waiting: number
+        /** @description When the oldest of those was made. Null when none waits. */
         oldestAt: string | null
       }
       /** @description With `ops:transfers:read`. */
@@ -2034,16 +3929,51 @@ export interface components {
       outbox?: {
         /** @description Events that used their last attempt, without those of your own records. Each holds back the later events of its record until it is requeued. */
         dead: number
+        /** @description When the oldest of those was appended. Null when none is dead. */
+        oldestAt: string | null
       }
       /** @description With `ops:orders:read`. */
       orders?: {
-        /** @description Orders the sweeper leaves for a person, as it counts them on every run. */
+        /** @description Orders the sweeper leaves for a person, as it counts them on every run, without your own. */
         stuck: number
+        /** @description When the oldest of those was placed. Null when none is stuck. */
+        oldestAt: string | null
       }
       /** @description With `ops:orders:read`. */
       conversions?: {
-        /** @description Conversions the sweeper leaves for a person, as it counts them on every run. */
+        /** @description Conversions the sweeper leaves for a person, as it counts them on every run, without your own. */
         stuck: number
+        /** @description When the oldest of those was asked for. Null when none is stuck. */
+        oldestAt: string | null
+      }
+      /** @description With `ops:recon:read`. */
+      reconciliation?: {
+        /** @description Differences with the bank that are open, without those about your own account. */
+        openBreaks: number
+        /** @description When the oldest of those was opened. Null when none is open. */
+        oldestAt: string | null
+        /** @description `refused` when a statement did not pass its checks, `no_statement` when none has come for 36 hours. Null when neither. */
+        importProblem: ('refused' | 'no_statement') | null
+      }
+      /** @description With `ops:ledger:read`, and only when the ledger is in TigerBeetle. */
+      ledger?: {
+        /** @description Journals that TigerBeetle and Postgres have not agreed on for ten minutes or more, in the whole ledger. */
+        stuck: number
+      }
+      /** @description With `ops:alerts:read`. */
+      alerts?: {
+        /** @description The open ones that are not about a queue counted here, the oldest first. The same for everyone. One about a queue is left to its count, which leaves out your own records. */
+        platform: {
+          /** Format: uuid */
+          id: string
+          /** @description What found it, as in the list of alerts. */
+          check: string
+          /** @enum {string} */
+          severity: 'now' | 'today'
+          title: string
+          /** Format: date-time */
+          openedAt: string
+        }[]
       }
       /** @description For everyone who opens the console. */
       emergencyStop: {
@@ -2053,6 +3983,48 @@ export interface components {
         changedAt: string | null
       }
     }
+    OpsMoney: {
+      /** @description With `ops:transfers:read`. A transfer counts on the day it settled, and the other way on the day it came back. */
+      settled?: {
+        today: {
+          /** @description What came in, in dollars. */
+          in: components['schemas']['Amount']
+          /** @description What went out, in dollars. */
+          out: components['schemas']['Amount']
+        }
+        /** @description Yesterday, up to the same time of the day. */
+        yesterday: {
+          /** @description What came in, in dollars. */
+          in: components['schemas']['Amount']
+          /** @description What went out, in dollars. */
+          out: components['schemas']['Amount']
+        }
+        /** @description The last 28 days, the oldest first. The last one is today, and has what `today` has. */
+        days: {
+          /**
+           * Format: date
+           * @description A day in UTC.
+           */
+          day: string
+          /** @description What came in, in dollars. */
+          in: components['schemas']['Amount']
+          /** @description What went out, in dollars. */
+          out: components['schemas']['Amount']
+        }[]
+      }
+      /** @description With `ops:holds:read`. What the open screening holds stop, in dollars. */
+      held?: {
+        now: components['schemas']['Amount']
+        /** @description What it was at the same time yesterday. */
+        yesterday: components['schemas']['Amount']
+      }
+      /** @description With `ops:recon:read`. What the open differences with the bank come to, each by its size. */
+      difference?: {
+        now: components['schemas']['Amount']
+        /** @description What it was at the same time yesterday. */
+        yesterday: components['schemas']['Amount']
+      }
+    }
     UserWithRoles: {
       id: string
       name: string
@@ -2060,6 +4032,116 @@ export interface components {
       /** @description Whether the user has a second factor set up. */
       twoFactorEnabled: boolean
       roles: components['schemas']['Role'][]
+    }
+    /** @description A customer's limits, for the staff who can change them. */
+    CustomerLimits: {
+      /** Format: uuid */
+      customerId: string
+      level: components['schemas']['LimitLevel']
+      /** @description What the level turns into by itself, and when. Null for one that stays. */
+      nextLevel: {
+        level: components['schemas']['LimitLevel']
+        /** Format: date-time */
+        at: string
+      } | null
+      /** @description What leaves, to a bank and on chain together. */
+      withdrawal: {
+        /** @description The last 24 hours. */
+        day: components['schemas']['LimitUse']
+        /** @description The last 30 days. */
+        month: components['schemas']['LimitUse']
+        /** @description How much of each asset may leave now. What leaves in one is gone from the other. */
+        room: {
+          USD: components['schemas']['Room']
+          ACUSD: components['schemas']['Room']
+        }
+      }
+      /** @description What comes in from a bank. */
+      deposit: {
+        /** @description The last 24 hours. */
+        day: components['schemas']['LimitUse']
+        /** @description The last 30 days. */
+        month: components['schemas']['LimitUse']
+        room: {
+          USD: components['schemas']['Room']
+        }
+      }
+      /** @description Deposits the bank can still take back, in dollars. They can be traded and converted, and cannot leave. */
+      held: {
+        amount: components['schemas']['Amount']
+        /** @description When all of it may leave. Null when nothing is held, or when a part of it waits for no date. */
+        clearAt: string | null
+        /** @description How many days a deposit cannot leave after it arrived. 0 when the rule is off. */
+        days: number
+      }
+      /** @description What shares were sold for and the broker has not paid yet, in dollars. It can be traded and converted, and cannot leave. */
+      unsettled: {
+        amount: components['schemas']['Amount']
+        /** @description When the broker has paid all of it. Null when it has. */
+        settlesAt: string | null
+      }
+      /** @description Until when nothing leaves, because somebody got back into the account a short while ago. Null when that is over, or never was. */
+      recoveryHoldUntil: string | null
+      /** @description The last change by staff. Null when nobody changed the level, and time decides. */
+      set: {
+        level: components['schemas']['LimitLevel']
+        noteLabel: string
+        by: {
+          id: string
+          name: string | null
+        }
+        /** Format: date-time */
+        at: string
+      } | null
+      /** @description For each level, whether the caller may choose it now. */
+      actions: components['schemas']['LevelActions']
+      /** @description Whether a raise takes a second person, and the one that waits. */
+      approval: components['schemas']['RecordApproval']
+      /** @description Goes up by one with each change by staff. 0 before the first. Send it back as `expectedVersion`. */
+      version: number
+    }
+    /** @description Whether the caller may take one action on the limits now, and if not, why. The server asks the same rules when the action is sent. */
+    LevelActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: LEVEL_UNCHANGED, LEVEL_CHANGE_NOT_PERMITTED or LEVEL_OWN_CUSTOMER.
+           * @enum {string}
+           */
+          reason:
+            | 'LEVEL_UNCHANGED'
+            | 'LEVEL_CHANGE_NOT_PERMITTED'
+            | 'LEVEL_OWN_CUSTOMER'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    LevelActions: {
+      new: components['schemas']['LevelActionAnswer']
+      standard: components['schemas']['LevelActionAnswer']
+      raised: components['schemas']['LevelActionAnswer']
+    }
+    /** @description Where a second person's approval of a record stands. */
+    RecordApproval: {
+      /** @description Whether the action that releases money, ends a parked transfer or raises a limit needs a second person now. The write then answers 202 and files a request. */
+      needed: boolean
+      /** @description Why it does although the amount alone would take one person: what the caller let through for this customer in the last 24 hours is added to it. Null otherwise. */
+      because: string | null
+      /** @description The request that waits for this record, if any. */
+      pending: {
+        /** Format: uuid */
+        id: string
+        requestedBy: {
+          id: string
+          name: string | null
+        }
+        /** Format: date-time */
+        expiresAt: string
+      } | null
     }
     KycApplication: {
       /** Format: uuid */
@@ -2170,6 +4252,7 @@ export interface components {
         field:
           | 'state'
           | 'status'
+          | 'level'
           | 'reason'
           | 'note'
           | 'outcome'
@@ -2183,21 +4266,229 @@ export interface components {
           | 'type'
           | 'asset'
           | 'amount'
+          | 'requestedBy'
+          | 'approvalId'
+          | 'request'
           | 'scope'
           | 'method'
           | 'singleUse'
           | 'retryAllowed'
           | 'parkedFrom'
+          | 'customerFreezes'
           | 'aggregateType'
           | 'aggregateId'
           | 'attempts'
           | 'revoked'
           | 'customerId'
+          | 'keyName'
+          | 'passkeyName'
+          | 'prefix'
+          | 'scopes'
+          | 'overlap'
+          | 'host'
+          | 'eventTypes'
+          | 'check'
+          | 'subject'
+          | 'takenBy'
         label: string
         before: string | null
         after: string | null
       }[]
+      /** @description Who the user ids in `changes` are, such as who asked for it. Left out when there are none. */
+      people?: {
+        id: string
+        name: string | null
+      }[]
     }
+    KybApplicationSummary: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      customerId: string
+      applicant: {
+        name: string | null
+        email: string | null
+      }
+      /** @description As last sent. Null before the first sending, and after a purge. */
+      legalName: string | null
+      country: ('AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US') | null
+      state: components['schemas']['KybApplicationState']
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+    }
+    KybApplicationDetail: {
+      application: components['schemas']['KybApplication']
+      /** @description What to look at although no check failed. */
+      flags: (
+        | 'UNDECLARED_SHARE'
+        | 'OWNED_THROUGH_COMPANY'
+        | 'APPLICANT_NOT_DIRECTOR'
+        | 'NO_OWNER_NAMED'
+        | 'DECLARED_EXPOSED'
+        | 'COMPANY_REPLACED'
+        | 'REMOVED_AFTER_CHECK'
+      )[]
+      /** @description Companies an earlier sending of the customer named, in this application or one before it, whose check was not clear. */
+      replacedCompanies: {
+        legalName: string
+        finding: {
+          /** @enum {string} */
+          outcome: 'clear' | 'refer' | 'failed'
+          /** @description Why, as a reason code. Null when clear. */
+          reason: string | null
+        }
+      }[]
+      /** @description What differs from the sending before. Null when it was sent once. */
+      changes: {
+        company: boolean
+        people: {
+          name: string
+          /** @enum {string} */
+          change: 'added' | 'removed' | 'changed'
+          /** @description What is different, for someone who stays. */
+          fields: (
+            | 'country'
+            | 'shareBps'
+            | 'control'
+            | 'isDirector'
+            | 'isSeniorManager'
+            | 'authority'
+            | 'politicallyExposed'
+            | 'throughCompany'
+          )[]
+        }[]
+      } | null
+      /** @description Whether an approval has to say why, because something was referred or flagged. */
+      approvalNeedsReason: boolean
+      timeline: components['schemas']['KybApplicationMove'][]
+      actions: components['schemas']['KybApplicationActions']
+      /** @description Null for a caller whose roles do not read the audit log. */
+      auditTrail: components['schemas']['AuditTrail'] | null
+    }
+    KybApplication: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      customerId: string
+      applicant: {
+        name: string | null
+        email: string | null
+      }
+      /** @description As last sent. Null before the first sending, and after a purge. */
+      legalName: string | null
+      country: ('AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US') | null
+      state: components['schemas']['KybApplicationState']
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      /** Format: date-time */
+      createdAt: string
+      /** Format: date-time */
+      updatedAt: string
+      userId: string
+      company: {
+        legalName: string
+        /** @enum {string} */
+        legalForm: 'private_limited' | 'corporation'
+        registrationNumber: string
+        /** @enum {string} */
+        country: 'AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US'
+        registeredAddress: string
+        /** @enum {string} */
+        activity:
+          'food_and_drink' | 'transport' | 'design_and_media' | 'software'
+      } | null
+      /** @description What the check found. Null until it has. */
+      companyFinding: {
+        /** @enum {string} */
+        outcome: 'clear' | 'refer' | 'failed'
+        /** @description Why, as a reason code. Null when clear. */
+        reason: string | null
+      } | null
+      people: {
+        /** Format: uuid */
+        id: string
+        name: string
+        /** @enum {string} */
+        country: 'AU' | 'BR' | 'CA' | 'DE' | 'JP' | 'PT' | 'GB' | 'US'
+        /** @description The share they hold, in hundredths of a percent. */
+        shareBps: number
+        /** @description How they control the business other than by a share. */
+        control: ('voting_rights' | 'appoints_board' | 'other_means') | null
+        isDirector: boolean
+        isSeniorManager: boolean
+        isApplicant: boolean
+        /** @description Why the applicant may act for the business. */
+        authority: ('director' | 'employee' | 'power_of_attorney') | null
+        politicallyExposed: boolean
+        /** @description Whether the share is held through another company. */
+        throughCompany: boolean
+        /** @description Whether they count as an owner under the threshold it was sent with. */
+        isOwner: boolean
+        /** @description What the check found. Null until it has. */
+        finding: {
+          /** @enum {string} */
+          outcome: 'clear' | 'refer' | 'failed'
+          /** @description Why, as a reason code. Null when clear. */
+          reason: string | null
+        } | null
+      }[]
+      thresholdBps: number | null
+      noOwnerReason: ('spread_out' | 'listed' | 'not_found') | null
+      requestedChange:
+        ('CHECK_COMPANY' | 'CHECK_PEOPLE' | 'CHECK_AUTHORITY') | null
+      decisionReason: string | null
+      retryAllowed: boolean
+      providerReference: string | null
+      submissions: number
+      submittedAt: string | null
+      decidedAt: string | null
+      /** @description When the names were removed. */
+      purgedAt: string | null
+    }
+    KybApplicationMove: {
+      id: string
+      from: string | null
+      to: string
+      reason: string | null
+      actor: {
+        type: string
+        id: string | null
+        name: string | null
+      }
+      /** Format: date-time */
+      at: string
+    }
+    KybApplicationActions: {
+      approve: components['schemas']['KybApplicationActionAnswer']
+      request_changes: components['schemas']['KybApplicationActionAnswer']
+      reject: components['schemas']['KybApplicationActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the application now, and if not, why. The server asks the same rules when the action is sent. */
+    KybApplicationActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: KYB_APPLICATION_NOT_IN_REVIEW, KYB_DECIDE_NOT_PERMITTED, KYB_OWN_APPLICATION, KYB_CHECK_FAILED or DEMO_OTHER_TOUR.
+           * @enum {string}
+           */
+          reason:
+            | 'KYB_APPLICATION_NOT_IN_REVIEW'
+            | 'KYB_DECIDE_NOT_PERMITTED'
+            | 'KYB_OWN_APPLICATION'
+            | 'KYB_CHECK_FAILED'
+            | 'DEMO_OTHER_TOUR'
+          /** @description The same, in a sentence. */
+          message: string
+        }
     /** @description A hold, as a list shows it. */
     HoldSummary: {
       id: string
@@ -2285,6 +4576,8 @@ export interface components {
         userId: string
         name: string | null
         email: string | null
+        /** @description The approved legal name of a business. Null for a person, whose name is above. */
+        businessName: string | null
         /** @enum {string} */
         status: 'active' | 'restricted' | 'closed'
         verified: boolean
@@ -2297,12 +4590,20 @@ export interface components {
         }
         /** Format: date-time */
         at: string
-        note: components['schemas']['HoldRejectNote'] | null
+        /** @description Why, from the list of the decision. Null for a release from before one was asked for. */
+        note:
+          | (
+              | components['schemas']['HoldReleaseNote']
+              | components['schemas']['HoldRejectNote']
+            )
+          | null
+        /** @description The note in words. */
         noteLabel: string | null
       } | null
       /** @description The moves of the hold, oldest first, in words for ops. */
       timeline: components['schemas']['TimelineEntry'][]
       actions: components['schemas']['HoldActions']
+      approval: components['schemas']['RecordApproval']
       /** @description The hold's audit rows, oldest first. Null for a caller whose roles do not read the audit log. */
       auditTrail: components['schemas']['AuditTrail'] | null
     }
@@ -2331,6 +4632,227 @@ export interface components {
           /** @description The same, in a sentence. */
           message: string
         }
+    /** @description A Travel Rule record, as a list shows it. */
+    TravelRuleSummary: {
+      /**
+       * Format: uuid
+       * @description The send it is about. A record has no id of its own.
+       */
+      transferId: string
+      state: components['schemas']['TravelRuleState']
+      /** Format: uuid */
+      customerId: string
+      asset: string
+      amount: components['schemas']['Amount']
+      /**
+       * @description Who holds the wallet, as the customer said.
+       * @enum {string}
+       */
+      heldBy: 'provider' | 'self_hosted'
+      /** @description The provider the customer named. Null for a self-hosted wallet and for a provider that is not on the list. */
+      providerName: string | null
+      /**
+       * @description Whether the customer or another person receives it.
+       * @enum {string}
+       */
+      recipient: 'self' | 'other'
+      /** @description Why it waits, or waited, for a person. */
+      reviewReason:
+        | (
+            | 'HOLDER_MISMATCH'
+            | 'PROVIDER_NOT_REACHABLE'
+            | 'CONTROL_NOT_SHOWN'
+            | 'THIRD_PERSON_WALLET'
+            | 'ORIGINATOR_NAME_MISSING'
+            | 'CUSTOMER_NOT_PAYABLE'
+            | 'EXCHANGE_UNAVAILABLE'
+            | 'EXCHANGE_FAILED'
+            | 'NO_ANSWER'
+          )
+        | null
+      /** @description That reason in a few words. */
+      reviewLabel: string | null
+      /** @description Since when it has waited for a person, or last did. */
+      reviewAt: string | null
+      /** Format: date-time */
+      createdAt: string
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      /** @description The name of the customer who sends, for a caller who may decide records. Null for anyone else, for a customer with no name on record, and once the names are deleted. */
+      customerName: string | null
+    }
+    /**
+     * @description `recorded` with the send, `sent` while the provider on the other side has the details, `in_review` while a person has to look. The send goes out once it is `satisfied`. `declined` and `cancelled` end it.
+     * @enum {string}
+     */
+    TravelRuleState:
+      'recorded' | 'sent' | 'in_review' | 'satisfied' | 'declined' | 'cancelled'
+    /** @description A Travel Rule record, with what ops needs to decide it. */
+    TravelRule: {
+      /**
+       * Format: uuid
+       * @description The send it is about. A record has no id of its own.
+       */
+      transferId: string
+      state: components['schemas']['TravelRuleState']
+      /** Format: uuid */
+      customerId: string
+      asset: string
+      amount: components['schemas']['Amount']
+      /**
+       * @description Who holds the wallet, as the customer said.
+       * @enum {string}
+       */
+      heldBy: 'provider' | 'self_hosted'
+      /** @description The provider the customer named. Null for a self-hosted wallet and for a provider that is not on the list. */
+      providerName: string | null
+      /**
+       * @description Whether the customer or another person receives it.
+       * @enum {string}
+       */
+      recipient: 'self' | 'other'
+      /** @description Why it waits, or waited, for a person. */
+      reviewReason:
+        | (
+            | 'HOLDER_MISMATCH'
+            | 'PROVIDER_NOT_REACHABLE'
+            | 'CONTROL_NOT_SHOWN'
+            | 'THIRD_PERSON_WALLET'
+            | 'ORIGINATOR_NAME_MISSING'
+            | 'CUSTOMER_NOT_PAYABLE'
+            | 'EXCHANGE_UNAVAILABLE'
+            | 'EXCHANGE_FAILED'
+            | 'NO_ANSWER'
+          )
+        | null
+      /** @description That reason in a few words. */
+      reviewLabel: string | null
+      /** @description Since when it has waited for a person, or last did. */
+      reviewAt: string | null
+      /** Format: date-time */
+      createdAt: string
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      reviewMeaning: string | null
+      /** @description Masked: enough to recognise it, never all of it. */
+      address: string
+      /** @description The amounts in force when the send was made, in ACUSD: from which details are exchanged with a provider, and from which control of a self-hosted wallet is assessed. */
+      thresholds: {
+        exchangeFrom: components['schemas']['Amount']
+        controlFrom: components['schemas']['Amount']
+      }
+      /** @description What the vendor said of the address. Null until asked. */
+      assessment: {
+        /** @description The provider the address belongs to, when known. */
+        holderName: string | null
+        controlShown: boolean
+      } | null
+      method: ('hold_only' | 'exchanged' | 'control_shown' | 'approved') | null
+      /** @description How it was satisfied, in words. */
+      methodLabel: string | null
+      declineReason: ('RECIPIENT_NOT_MATCHED' | 'PROVIDER_DECLINED') | null
+      declineLabel: string | null
+      /** @description The message to the provider. Null while none was taken by the vendor. */
+      exchange: {
+        /** @description The key the message was sent under. */
+        key: string
+        reference: string
+        answerDueAt: string | null
+        nextAttemptAt: string | null
+      } | null
+      /** @description Who sends and who receives. `shown` only to a caller who may decide records. `deleted` once the retention period is over. `left_out` of the answer to a write, which is kept for a replay: load the record to read them. */
+      names:
+        | {
+            /** @constant */
+            status: 'shown'
+            originator: string | null
+            recipient: string | null
+          }
+        | {
+            /** @constant */
+            status: 'not_permitted'
+          }
+        | {
+            /** @constant */
+            status: 'deleted'
+          }
+        | {
+            /** @constant */
+            status: 'left_out'
+          }
+      /** @description When the names are deleted. Null while the send is under way, and once they are gone. */
+      namesDeleteAfter: string | null
+      customer: {
+        /** Format: uuid */
+        id: string
+        /** @enum {string} */
+        kind: 'person' | 'business'
+        /** @enum {string} */
+        status: 'active' | 'restricted' | 'closed'
+        verified: boolean
+      }
+      /**
+       * @description The product's own state of the send.
+       * @enum {string}
+       */
+      transferState:
+        | 'created'
+        | 'submitted'
+        | 'pending'
+        | 'settled'
+        | 'returned'
+        | 'failed'
+        | 'parked'
+        | 'held'
+        | 'exchanging'
+        | 'submitting'
+        | 'rejected'
+      /** @description Who approved or rejected it, and why. */
+      decision: {
+        by: {
+          id: string
+          name: string | null
+        }
+        /** Format: date-time */
+        at: string
+        noteLabel: string
+      } | null
+      /** @description The notes that fit an approval of this record. */
+      approveNotes: components['schemas']['TravelRuleApproveNote'][]
+      timeline: components['schemas']['TimelineEntry'][]
+      actions: components['schemas']['TravelRuleActions']
+      approval: components['schemas']['RecordApproval']
+      /** @description The audit rows about the record: the review, and what a person decided. Null for a role that does not read the audit log. */
+      auditTrail: components['schemas']['AuditTrail'] | null
+    }
+    TravelRuleActions: {
+      approve: components['schemas']['TravelRuleActionAnswer']
+      reject: components['schemas']['TravelRuleActionAnswer']
+      ask_again: components['schemas']['TravelRuleActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the record now, and if not, why. The server asks the same rules when the action is sent. */
+    TravelRuleActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: TRAVEL_RULE_NOT_IN_REVIEW, TRAVEL_RULE_CANNOT_APPROVE, TRAVEL_RULE_NOTHING_TO_ASK, TRAVEL_RULE_DECIDE_NOT_PERMITTED, TRAVEL_RULE_OWN_CUSTOMER or DEMO_OTHER_TOUR.
+           * @enum {string}
+           */
+          reason:
+            | 'TRAVEL_RULE_NOT_IN_REVIEW'
+            | 'TRAVEL_RULE_CANNOT_APPROVE'
+            | 'TRAVEL_RULE_NOTHING_TO_ASK'
+            | 'TRAVEL_RULE_DECIDE_NOT_PERMITTED'
+            | 'TRAVEL_RULE_OWN_CUSTOMER'
+            | 'DEMO_OTHER_TOUR'
+          /** @description The same, in a sentence. */
+          message: string
+        }
     /** @description A transfer, as the list of the ops console shows it. */
     OpsTransferSummary: {
       /** Format: uuid */
@@ -2348,6 +4870,8 @@ export interface components {
       reasonLabel: string | null
       /** Format: uuid */
       customerId: string
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      customerName: string | null
       /** @description USD or ACUSD. */
       asset: string
       amount: components['schemas']['Amount']
@@ -2377,6 +4901,8 @@ export interface components {
       reasonLabel: string | null
       /** Format: uuid */
       customerId: string
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      customerName: string | null
       /** @description USD or ACUSD. */
       asset: string
       amount: components['schemas']['Amount']
@@ -2396,6 +4922,8 @@ export interface components {
       resumes: number
       /** @description When the provider is asked next. Null while nothing waits. */
       nextAttemptAt: string | null
+      /** @description Until when a withdrawal is not handed over, because the customer got back into their account a short while ago. Nobody can end that early. Null for every other transfer. */
+      waitsUntil: string | null
       completedAt: string | null
       settledAt: string | null
       /** @description The bank account it comes from or goes to, or the address it goes to. */
@@ -2412,6 +4940,8 @@ export interface components {
         userId: string
         name: string | null
         email: string | null
+        /** @description The approved legal name of a business. Null for a person, whose name is above. */
+        businessName: string | null
         /** @enum {string} */
         status: 'active' | 'restricted' | 'closed'
         verified: boolean
@@ -2447,11 +4977,25 @@ export interface components {
         /** Format: date-time */
         openedAt: string
       } | null
+      /** @description Where the Travel Rule record of a send to an address stands. Null for any other transfer, for one from before the records, and for a role that does not read them. */
+      travelRule: {
+        /** @enum {string} */
+        state:
+          | 'recorded'
+          | 'sent'
+          | 'in_review'
+          | 'satisfied'
+          | 'declined'
+          | 'cancelled'
+        stateLabel: string
+      } | null
       /** @description For a parked withdrawal that can go back to `submitting`: whether the customer can be paid right now, by the check the payout makes. If not, the payout parks again and nothing is sent. Null otherwise. */
       payout: {
         payable: boolean
         /** @description Why not, in words. Null when the customer is payable. */
         because: string | null
+        /** @description Whether the account was frozen after the customer asked for this payout, or after a person last sent it on. It then stops at its hand-over, also once the account goes on, and only a person who sends it back lets it go out. */
+        frozenSince: boolean
       } | null
       /** @description The moves of the transfer, oldest first, in the product's own states and in words for ops. */
       timeline: components['schemas']['TimelineEntry'][]
@@ -2465,8 +5009,11 @@ export interface components {
       exits: {
         to: components['schemas']['TransferExit']
         effect: components['schemas']['TransferExitEffect']
+        /** @description Whether it needs a second person now. Carrying on does only where it decides about money the system stopped, by the reason of the park or by a freeze since. */
+        secondPerson: boolean
       }[]
       actions: components['schemas']['TransferActions']
+      approval: components['schemas']['RecordApproval']
     }
     /** @description A journal, debits first, with every amount a decimal string. */
     LedgerPosting: {
@@ -2509,6 +5056,11 @@ export interface components {
     TransferOutboxEvent: {
       /** @description The order it was appended in. */
       id: string
+      /**
+       * Format: uuid
+       * @description The id the outbox knows it by: `getOutboxEvent` takes it.
+       */
+      eventId: string
       /** @description Such as transfer.status_due. */
       type: string
       /** @enum {string} */
@@ -2565,6 +5117,8 @@ export interface components {
       id: string
       /** Format: uuid */
       customerId: string
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      customerName: string | null
       symbol: components['schemas']['InstrumentSymbol']
       side: components['schemas']['OrderSide']
       type: components['schemas']['OrderType']
@@ -2598,7 +5152,7 @@ export interface components {
       /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
       version: number
     }
-    /** @description Why the sweeper leaves the record for a person: `polling_ended` when it is no longer polled, `held_back` when an outbox event holds it back (an unfinished one past the end of an order, a dead one for a conversion). Null when it is not stuck. */
+    /** @description Why the sweeper leaves the record for a person: `polling_ended` when it is no longer polled, `held_back` when a dead outbox event holds it back (for an order, only once it is past its end). Null when it is not stuck. */
     OpsStuckReason: ('polling_ended' | 'held_back') | null
     /** @description An order, with what ops needs to understand and end it. */
     OpsOrder: {
@@ -2606,6 +5160,8 @@ export interface components {
       id: string
       /** Format: uuid */
       customerId: string
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      customerName: string | null
       symbol: components['schemas']['InstrumentSymbol']
       side: components['schemas']['OrderSide']
       type: components['schemas']['OrderType']
@@ -2710,6 +5266,8 @@ export interface components {
       id: string
       /** Format: uuid */
       customerId: string
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      customerName: string | null
       direction: components['schemas']['ConversionDirection']
       /** @description In dollars. */
       usdAmount: components['schemas']['Amount']
@@ -2739,6 +5297,8 @@ export interface components {
       id: string
       /** Format: uuid */
       customerId: string
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      customerName: string | null
       direction: components['schemas']['ConversionDirection']
       /** @description In dollars. */
       usdAmount: components['schemas']['Amount']
@@ -2801,6 +5361,810 @@ export interface components {
           /** @description The same, in a sentence. */
           message: string
         }
+    /** @description A customer, as the list of the ops console shows them. */
+    OpsCustomerSummary: {
+      /** Format: uuid */
+      id: string
+      /** @enum {string} */
+      kind: 'person' | 'business'
+      status: components['schemas']['CustomerStatus']
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      name: string | null
+      /** @description The address the person signs in with. */
+      email: string | null
+      /** @description When the identity checks passed. Null until they do. */
+      verifiedAt: string | null
+      /** Format: date-time */
+      createdAt: string
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+    }
+    /** @description One customer as a whole, with what staff may do about them. */
+    OpsCustomer: {
+      /** Format: uuid */
+      id: string
+      /** @enum {string} */
+      kind: 'person' | 'business'
+      status: components['schemas']['CustomerStatus']
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      name: string | null
+      /** @description The address the person signs in with. */
+      email: string | null
+      /** @description When the identity checks passed. Null until they do. */
+      verifiedAt: string | null
+      /** Format: date-time */
+      createdAt: string
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      /** @description The person who signs in. For a business this is not what the customer is called. */
+      user: {
+        id: string
+        name: string | null
+        /** @description Whether an authenticator app is set up. */
+        secondFactor: boolean
+      }
+      /** @description When, why and by whom the account was frozen. Null for one that is not. */
+      frozen: {
+        /** Format: date-time */
+        at: string
+        reason: string | null
+        reasonLabel: string | null
+        /** @description Null when the platform did it by itself. */
+        by: {
+          id: string
+          name: string | null
+        } | null
+      } | null
+      /** @description What the customer may do now, by the rules their own app asks. */
+      capabilities: {
+        deposit: components['schemas']['OpsCustomerCapability']
+        withdraw: components['schemas']['OpsCustomerCapability']
+        trade: components['schemas']['OpsCustomerCapability']
+        convert: components['schemas']['OpsCustomerCapability']
+      }
+      /** @description What the customer has, by asset, from the ledger. Null while the ledger does not answer: the rest of the page, and a freeze, do not need it. */
+      money: {
+        /** Format: date-time */
+        asOf: string
+        /** @description What it is all worth in dollars. A deposit that has not arrived is not in it. Null while there is no price for a share they hold. */
+        total: components['schemas']['Amount'] | null
+        positions: components['schemas']['OpsPosition'][]
+      } | null
+      /** @description Their latest identity application, or business application. Null when there is none, or without the permission to open it. */
+      application: {
+        /** @enum {string} */
+        type: 'kyc' | 'kyb'
+        /** Format: uuid */
+        id: string
+        state: string
+      } | null
+      underWay: components['schemas']['CustomerUnderWay']
+      /** @description The latest ten of each that has ended, however it did. What has not is in `underWay`. Null without the permission of its own list. */
+      latest: {
+        transfers: components['schemas']['OpsTransferSummary'][] | null
+        orders: components['schemas']['OpsOrderSummary'][] | null
+        conversions: components['schemas']['OpsConversionSummary'][] | null
+      }
+      /** @description The open screening holds, oldest first. Null without `ops:holds:read`. */
+      holds: components['schemas']['HoldSummary'][] | null
+      /** @description The addresses they can send to, the newest first. Null without `ops:transfers:read`. */
+      addresses:
+        | {
+            /** Format: uuid */
+            id: string
+            label: string
+            /** @description Masked: enough to recognise it, never all of it. */
+            address: string
+            heldBy: ('provider' | 'self_hosted') | null
+            providerName: string | null
+            usable: boolean
+            /** Format: date-time */
+            usableAfter: string
+            /** Format: date-time */
+            addedAt: string
+          }[]
+        | null
+      /** @description The story of the status, oldest first: opened, frozen, let go on, closed, each with why and by whom. */
+      timeline: components['schemas']['TimelineEntry'][]
+      /** @description Letting a frozen account go on always needs a second person. `pending` is the request that waits. */
+      approval: components['schemas']['RecordApproval']
+      actions: components['schemas']['CustomerActions']
+      /** @description Taking their second factor away, for somebody who has neither the phone nor a backup code. Always needs a second person. */
+      secondFactor: {
+        approval: components['schemas']['RecordApproval']
+        actions: components['schemas']['SecondFactorActions']
+      }
+      /** @description The audit rows about the customer, oldest first. Null without `ops:audit:read`. */
+      auditTrail: components['schemas']['AuditTrail'] | null
+    }
+    OpsCustomerCapability:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          reason: components['schemas']['IneligibleReason']
+          /** @description The reason in words for staff. */
+          label: string
+        }
+    OpsPosition: {
+      asset: components['schemas']['Asset']
+      /** @description What counts toward the total: `available`, `locked` and `due` together. */
+      quantity: components['schemas']['Amount']
+      /** @description Free to use now. */
+      available: components['schemas']['Amount']
+      /** @description Set aside for a request in flight, such as a withdrawal or an open order. Theirs until it leaves. */
+      locked: components['schemas']['Amount']
+      /** @description Being delivered, such as stablecoin that is not confirmed on chain. What was paid for it has left already. */
+      due: components['schemas']['Amount']
+      /** @description A deposit that has not arrived. It is in neither `quantity` nor `value`: the bank may still send it back. */
+      pending: components['schemas']['Amount']
+      /** @description What one share costs now, in dollars. Null for dollars and the stablecoin, and while there is no price. */
+      price: components['schemas']['Amount'] | null
+      /** @description What one share cost where the chart of a day begins, so the two give the same change. */
+      priceDayAgo: components['schemas']['Amount'] | null
+      /** @description What `quantity` is worth in dollars, rounded down to the cent. Null while there is no price for it. */
+      value: components['schemas']['Amount'] | null
+    }
+    /** @description What the customer asked for that has not ended, parked payouts among it, each with what a freeze does to it. The newest first, and 100 of a kind at most. */
+    CustomerUnderWay: {
+      /** @description Null without `ops:transfers:read`. */
+      transfers:
+        | {
+            transfer: components['schemas']['OpsTransferSummary']
+            freeze: components['schemas']['FreezeOutcome']
+          }[]
+        | null
+      /** @description Null without `ops:orders:read`. */
+      orders:
+        | {
+            order: components['schemas']['OpsOrderSummary']
+            freeze: components['schemas']['FreezeOutcome']
+          }[]
+        | null
+      /** @description Null without `ops:orders:read`. */
+      conversions:
+        | {
+            conversion: components['schemas']['OpsConversionSummary']
+            freeze: components['schemas']['FreezeOutcome']
+          }[]
+        | null
+    }
+    /** @description What a freeze does to something that is under way. */
+    FreezeOutcome: {
+      /**
+       * @description `stops`: it does not go out. `left`: it went out before, and cannot be called back. `unknown`: an earlier try may have reached the provider, and a person has to ask. `stays`: it ends in the account.
+       * @enum {string}
+       */
+      effect: 'stops' | 'left' | 'unknown' | 'stays'
+      /** @description The same in a sentence, for the account as it is now. */
+      note: string
+      /** @description True once a freeze has decided it: the account is frozen, or was after the customer asked. False while it only says what a freeze would do. */
+      inForce: boolean
+    }
+    CustomerActions: {
+      freeze: components['schemas']['CustomerActionAnswer']
+      unfreeze: components['schemas']['CustomerActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the account now, and if not, why. The server asks the same rules when the action is sent. */
+    CustomerActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: CUSTOMER_CLOSED, CUSTOMER_FROZEN, CUSTOMER_NOT_FROZEN, CUSTOMER_FREEZE_NOT_PERMITTED, CUSTOMER_UNFREEZE_NOT_PERMITTED, CUSTOMER_OWN_RECORD, DEMO_PERSON_FIXED or DEMO_OTHER_TOUR.
+           * @enum {string}
+           */
+          reason:
+            | 'CUSTOMER_CLOSED'
+            | 'CUSTOMER_FROZEN'
+            | 'CUSTOMER_NOT_FROZEN'
+            | 'CUSTOMER_FREEZE_NOT_PERMITTED'
+            | 'CUSTOMER_UNFREEZE_NOT_PERMITTED'
+            | 'CUSTOMER_OWN_RECORD'
+            | 'DEMO_PERSON_FIXED'
+            | 'DEMO_OTHER_TOUR'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    SecondFactorActions: {
+      remove: components['schemas']['SecondFactorActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the customer's second factor now, and if not, why. The server asks the same rules when the action is sent. */
+    SecondFactorActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: CUSTOMER_CLOSED, NO_SECOND_FACTOR, SECOND_FACTOR_REMOVE_NOT_PERMITTED, CUSTOMER_OWN_RECORD, DEMO_PERSON_FIXED or DEMO_OTHER_TOUR.
+           * @enum {string}
+           */
+          reason:
+            | 'CUSTOMER_CLOSED'
+            | 'NO_SECOND_FACTOR'
+            | 'SECOND_FACTOR_REMOVE_NOT_PERMITTED'
+            | 'CUSTOMER_OWN_RECORD'
+            | 'DEMO_PERSON_FIXED'
+            | 'DEMO_OTHER_TOUR'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    /** @description Where the import stands. */
+    ReconImport: {
+      /** @description `refused`: the last statement did not pass its checks, and the later ones wait. `no_statement`: none has come for 36 hours. Null when neither. */
+      problem: ('refused' | 'no_statement') | null
+      /** @description Why a statement was refused, in a sentence. */
+      message: string | null
+      /** @description Up to when statements have come. Null before the first. */
+      coveredTo: string | null
+      /** @description From when the next run checks again. */
+      nextRunAt: string | null
+      /** @description Movements in the ledger that no statement covers yet, without your own. */
+      notCovered: number
+    }
+    ReconStatementSummary: {
+      /** Format: uuid */
+      id: string
+      sequence: number
+      /** Format: date-time */
+      periodStart: string
+      /**
+       * Format: date-time
+       * @description The cut-off. The period does not include it.
+       */
+      periodEnd: string
+      /**
+       * @description `unexplained`: something adds up to nothing known. `open`: a break of this day is open. `waiting`: something of this day has no other side yet, and may still get it. `carried`: nothing of this day is open or waits, and something of a day before is or does. `accepted`: everything has its match but what a person accepted. `clean`: everything booked up to the end of the day has its match. The status counts what is about your own account, as the sums do.
+       * @enum {string}
+       */
+      status:
+        'unexplained' | 'open' | 'waiting' | 'carried' | 'accepted' | 'clean'
+      /** @description The open breaks of this day, without those about your own account. */
+      openBreaks: number
+      proof: components['schemas']['ReconProof']
+    }
+    /** @description Why the bank and the ledger differ at the cut-off: `difference = inFlight + openBreaks + accepted + unexplained`, as things are known now. */
+    ReconProof: {
+      /** @description The bank's closing balance. */
+      bank: string
+      /** @description The cash the ledger dates before the cut-off. */
+      ledger: string
+      /** @description `bank - ledger`. */
+      difference: string
+      /** @description Of the difference: movements one side had booked by the cut-off and the other had not, with nothing wrong so far. */
+      inFlight: string
+      /** @description Of the difference: breaks that are open now, of this day and of the days before. */
+      openBreaks: string
+      /** @description Of the difference: what a person accepted. */
+      accepted: string
+      /** @description What is left. Zero when every cent is accounted for. */
+      unexplained: string
+      /** @description Of `unexplained`: how far the opening balance of the first statement was from the ledger at that moment. The same on every day. */
+      atOpening: string
+    }
+    ReconStatement: {
+      /** Format: uuid */
+      id: string
+      sequence: number
+      /** Format: date-time */
+      periodStart: string
+      /**
+       * Format: date-time
+       * @description The cut-off. The period does not include it.
+       */
+      periodEnd: string
+      /**
+       * @description `unexplained`: something adds up to nothing known. `open`: a break of this day is open. `waiting`: something of this day has no other side yet, and may still get it. `carried`: nothing of this day is open or waits, and something of a day before is or does. `accepted`: everything has its match but what a person accepted. `clean`: everything booked up to the end of the day has its match. The status counts what is about your own account, as the sums do.
+       * @enum {string}
+       */
+      status:
+        'unexplained' | 'open' | 'waiting' | 'carried' | 'accepted' | 'clean'
+      /** @description The open breaks of this day, without those about your own account. */
+      openBreaks: number
+      proof: components['schemas']['ReconProof']
+      openingBalance: string
+      /** Format: date-time */
+      importedAt: string
+      /** @description Every break of the day, ended ones included. */
+      breaks: components['schemas']['ReconBreakSummary'][]
+      waiting: components['schemas']['ReconWaitingItem'][]
+      /** @description Up to 200, the ones without a match first. */
+      lines: {
+        /** Format: uuid */
+        id: string
+        /** Format: uuid */
+        statementId: string
+        kind: components['schemas']['BankLineKind']
+        amount: string
+        /**
+         * Format: date-time
+         * @description When the bank booked it. This decides its day.
+         */
+        bookedAt: string
+        /** @description The day the bank counts it from. Only shown. */
+        valueDate: string | null
+        providerReference: string | null
+        ourReference: string | null
+        /** @description The bank's words, shortened, with long numbers masked. */
+        description: string | null
+        /** @description How it was matched. Null for a line that waits or is in a break. */
+        matchedBy:
+          | (
+              | 'bank_reference'
+              | 'our_reference'
+              | 'broker_fill'
+              | 'in_and_out'
+              | 'paired_by_person'
+            )
+          | null
+        journalId: string | null
+        breakId: string | null
+      }[]
+      /** @description True when the day has more lines than were sent. */
+      moreLines: boolean
+    }
+    ReconBreakSummary: {
+      /** Format: uuid */
+      id: string
+      type: components['schemas']['ReconBreakType']
+      typeLabel: string
+      state: components['schemas']['ReconBreakState']
+      /** @description What the bank booked. Null when it has no line. */
+      bankAmount: string | null
+      /** @description What the ledger booked. Null when it has nothing, or when its side is in another break of the same movement. */
+      ledgerAmount: string | null
+      /** @description What it adds to bank minus ledger. */
+      difference: string
+      /** Format: date-time */
+      bookedAt: string
+      /** Format: date-time */
+      openedAt: string
+      endedAt: string | null
+      reason: components['schemas']['ReconResolveReason'] | null
+      reasonLabel: string | null
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+    }
+    /** @description One side whose other side may still come. */
+    ReconWaitingItem: {
+      /**
+       * @description The side that has it.
+       * @enum {string}
+       */
+      side: 'bank' | 'ledger'
+      /** @description The kind of line, or of journal. */
+      kind: string
+      amount: string
+      /** Format: date-time */
+      at: string
+      /**
+       * Format: date-time
+       * @description From when it counts as a break. For a movement of the ledger, statements have to cover that time first.
+       */
+      breakFrom: string
+      transferId: string | null
+      orderId: string | null
+    }
+    /**
+     * @description What the bank says a line is.
+     * @enum {string}
+     */
+    BankLineKind:
+      'deposit' | 'payout' | 'return' | 'broker_settlement' | 'other'
+    ReconBreak: {
+      /** Format: uuid */
+      id: string
+      type: components['schemas']['ReconBreakType']
+      typeLabel: string
+      state: components['schemas']['ReconBreakState']
+      /** @description What the bank booked. Null when it has no line. */
+      bankAmount: string | null
+      /** @description What the ledger booked. Null when it has nothing, or when its side is in another break of the same movement. */
+      ledgerAmount: string | null
+      /** @description What it adds to bank minus ledger. */
+      difference: string
+      /** Format: date-time */
+      bookedAt: string
+      /** Format: date-time */
+      openedAt: string
+      endedAt: string | null
+      reason: components['schemas']['ReconResolveReason'] | null
+      reasonLabel: string | null
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      /** @description What the break is, in words. */
+      meaning: string
+      /** @description What to do about it now, in words. Null once it has ended. */
+      nextStep: string | null
+      line: components['schemas']['PlacedBankLine'] | null
+      /** @description The line that cancels it out, or the one a journal was waiting for. */
+      otherLine: components['schemas']['PlacedBankLine'] | null
+      journal: {
+        /** Format: uuid */
+        id: string
+        kind: string
+        amount: string
+        /**
+         * Format: date-time
+         * @description The date of the record it is about.
+         */
+        at: string
+      } | null
+      transfer: {
+        /** Format: uuid */
+        id: string
+        /** @enum {string} */
+        kind: 'deposit' | 'withdrawal'
+        /** @enum {string} */
+        state:
+          | 'created'
+          | 'submitted'
+          | 'pending'
+          | 'settled'
+          | 'returned'
+          | 'failed'
+          | 'parked'
+          | 'held'
+          | 'exchanging'
+          | 'submitting'
+          | 'rejected'
+        amount: components['schemas']['Amount']
+      } | null
+      order: {
+        /** Format: uuid */
+        id: string
+        symbol: string
+        /** @enum {string} */
+        side: 'buy' | 'sell'
+      } | null
+      /** @description True when a person accepted it and its other side came afterwards. It then no longer counts in the difference. */
+      matchedSince: boolean
+      /** @description The lines OFFSET_AT_BANK can name, up to 20. */
+      offsets: components['schemas']['BankLine'][]
+      /** @description The reasons that fit this break. None for `not_in_ledger` while its transfer or order can still book it, or once the ledger has. */
+      reasons: components['schemas']['ReconResolveReason'][]
+      actions: components['schemas']['ReconBreakActions']
+      timeline: components['schemas']['TimelineEntry'][]
+      /** @description The audit rows about the break. Null for a role that does not read the audit log. */
+      auditTrail: components['schemas']['AuditTrail'] | null
+    }
+    PlacedBankLine: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      statementId: string
+      kind: components['schemas']['BankLineKind']
+      amount: string
+      /**
+       * Format: date-time
+       * @description When the bank booked it. This decides its day.
+       */
+      bookedAt: string
+      /** @description The day the bank counts it from. Only shown. */
+      valueDate: string | null
+      providerReference: string | null
+      ourReference: string | null
+      /** @description The bank's words, shortened, with long numbers masked. */
+      description: string | null
+      /**
+       * Format: date-time
+       * @description The start of the period of its statement.
+       */
+      statementDay: string
+    }
+    /** @description One line of a bank statement. */
+    BankLine: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      statementId: string
+      kind: components['schemas']['BankLineKind']
+      amount: string
+      /**
+       * Format: date-time
+       * @description When the bank booked it. This decides its day.
+       */
+      bookedAt: string
+      /** @description The day the bank counts it from. Only shown. */
+      valueDate: string | null
+      providerReference: string | null
+      ourReference: string | null
+      /** @description The bank's words, shortened, with long numbers masked. */
+      description: string | null
+    }
+    ReconBreakActions: {
+      OFFSET_AT_BANK: components['schemas']['ReconBreakActionAnswer']
+      BANK_FEE_ACCEPTED: components['schemas']['ReconBreakActionAnswer']
+      EXPLAINED_OUTSIDE: components['schemas']['ReconBreakActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the break now, and if not, why. The server asks the same rules when the action is sent. */
+    ReconBreakActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: RECON_BREAK_NOT_OPEN, RECON_REASON_NOT_ALLOWED, RECON_RESOLVE_NOT_PERMITTED, RECON_OWN_CUSTOMER, RECON_NO_OFFSET_LINE or DEMO_OTHER_TOUR.
+           * @enum {string}
+           */
+          reason:
+            | 'RECON_BREAK_NOT_OPEN'
+            | 'RECON_REASON_NOT_ALLOWED'
+            | 'RECON_RESOLVE_NOT_PERMITTED'
+            | 'RECON_OWN_CUSTOMER'
+            | 'RECON_NO_OFFSET_LINE'
+            | 'DEMO_OTHER_TOUR'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    /** @description A request for a second person, as the list shows it. */
+    ApprovalSummary: {
+      /** Format: uuid */
+      id: string
+      state: components['schemas']['ApprovalState']
+      /**
+       * @description What approving does, as a code.
+       * @enum {string}
+       */
+      action:
+        | 'hold.release'
+        | 'transfer.resolve'
+        | 'travel_rule.approve'
+        | 'role.grant'
+        | 'level.raise'
+        | 'customer.unfreeze'
+        | 'second_factor.remove'
+      /** @description The action in a few words. */
+      title: string
+      asset: string | null
+      /** @description Null for a change of roles or of a level, and for a frozen account. */
+      amount: components['schemas']['Amount'] | null
+      /** @description Whose money or account it is about. Null for a change of roles. */
+      customerId: string | null
+      /** @description Who it is about: what the customer is called, or the user whose roles change. Null when there is no name. */
+      aboutName: string | null
+      requestedBy: {
+        id: string
+        name: string | null
+      }
+      /** Format: date-time */
+      requestedAt: string
+      /** Format: date-time */
+      expiresAt: string
+      closedAt: string | null
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+    }
+    /**
+     * @description `pending` waits for a second person. `approved`: it was confirmed, and done. `declined` by someone else, `withdrawn` by the person who asked. `lapsed`: it ran out of time, or the record changed first.
+     * @enum {string}
+     */
+    ApprovalState: 'pending' | 'approved' | 'declined' | 'withdrawn' | 'lapsed'
+    /** @description A request, with what a second person needs to decide. */
+    Approval: {
+      /** Format: uuid */
+      id: string
+      state: components['schemas']['ApprovalState']
+      /**
+       * @description What approving does, as a code.
+       * @enum {string}
+       */
+      action:
+        | 'hold.release'
+        | 'transfer.resolve'
+        | 'travel_rule.approve'
+        | 'role.grant'
+        | 'level.raise'
+        | 'customer.unfreeze'
+        | 'second_factor.remove'
+      /** @description The action in a few words. */
+      title: string
+      asset: string | null
+      /** @description Null for a change of roles or of a level, and for a frozen account. */
+      amount: components['schemas']['Amount'] | null
+      /** @description Whose money or account it is about. Null for a change of roles. */
+      customerId: string | null
+      /** @description Who it is about: what the customer is called, or the user whose roles change. Null when there is no name. */
+      aboutName: string | null
+      requestedBy: {
+        id: string
+        name: string | null
+      }
+      /** Format: date-time */
+      requestedAt: string
+      /** Format: date-time */
+      expiresAt: string
+      closedAt: string | null
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      /** @description What approving does to the record and the money, in words. */
+      effect: string
+      /** @description Why it was asked for, when the action takes a note. */
+      noteLabel: string | null
+      /** @description What to rule out first, such as that the provider may have the payout already. */
+      warning: string | null
+      /** @description Why it takes two people although its amount alone takes one: what the person who asked had let through for this customer in the 24 hours before is added to it. Null otherwise. */
+      because: string | null
+      /** @description The record it is about. */
+      subject: {
+        /** @enum {string} */
+        type:
+          | 'screening_hold'
+          | 'transfer'
+          | 'travel_rule_record'
+          | 'user'
+          | 'customer'
+        id: string
+      }
+      /** @description The customer, or the user whose roles change. */
+      about: {
+        userId: string
+        name: string | null
+        email: string | null
+      }
+      /** @description Who approved, declined or withdrew it. */
+      closedBy: {
+        id: string
+        name: string | null
+      } | null
+      lapseReason: ('EXPIRED' | 'SUBJECT_CHANGED') | null
+      /** @description For a request that waits: whether anyone but the person who asked holds a role that approves it. */
+      someoneCanApprove: boolean
+      timeline: components['schemas']['TimelineEntry'][]
+      actions: components['schemas']['ApprovalActions']
+      /** @description The audit rows of the request. Null for a role that does not read the audit log. */
+      auditTrail: components['schemas']['AuditTrail'] | null
+    }
+    ApprovalActions: {
+      approve: components['schemas']['ApprovalActionAnswer']
+      decline: components['schemas']['ApprovalActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the request now, and if not, why. The server asks the same rules when the action is sent. */
+    ApprovalActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: APPROVAL_CLOSED, APPROVAL_EXPIRED, APPROVAL_DECIDE_NOT_PERMITTED, APPROVAL_OWN_REQUEST, APPROVAL_OWN_ACCOUNT, APPROVAL_SUBJECT_CHANGED or DEMO_OTHER_TOUR.
+           * @enum {string}
+           */
+          reason:
+            | 'APPROVAL_CLOSED'
+            | 'APPROVAL_EXPIRED'
+            | 'APPROVAL_DECIDE_NOT_PERMITTED'
+            | 'APPROVAL_OWN_REQUEST'
+            | 'APPROVAL_OWN_ACCOUNT'
+            | 'APPROVAL_SUBJECT_CHANGED'
+            | 'DEMO_OTHER_TOUR'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    /** @description Something that is wrong, or was. */
+    Alert: {
+      /** Format: uuid */
+      id: string
+      /** @description What found it: `work_stopped`, `job_failing`, `work_behind`, `schedule_late`, `flow_quiet`, `ledger_off`, `ledger_unproven`, `work_failed`, `money_waiting`, `statements_late`, or one of another version of the app. docs/alerts.md says what each looks at. */
+      check: string
+      /** @description What of it: the key of a switch, a flow, a queue. */
+      subject: string
+      /**
+       * @description `now` is a stop, which reaches more customers the longer it lasts. `today` is work that waits.
+       * @enum {string}
+       */
+      severity: 'now' | 'today'
+      title: string
+      detail: string
+      /** @description What to do about it. */
+      todo: string
+      /** @description The path of the screen of the console to do it on, with its view. */
+      screen: string
+      /** Format: date-time */
+      openedAt: string
+      /** @description When it was over. An alert ends when its problem is gone, and nobody can close one. */
+      closedAt: string | null
+      /** @description Who is on it. Null for nobody. */
+      taken: {
+        by: {
+          id: string
+          name: string | null
+        }
+        /** Format: date-time */
+        at: string
+      } | null
+      /** @description What was said about it, the latest first: that it is over, the last reminder, and that it began. */
+      messages: components['schemas']['AlertMessage'][]
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      actions: components['schemas']['AlertActions']
+    }
+    AlertMessage: {
+      id: string
+      /**
+       * @description `opened`: it began. `reminder`: it goes on. `closed`: it is over.
+       * @enum {string}
+       */
+      kind: 'opened' | 'reminder' | 'closed'
+      /** @description How often this was said. Only a reminder is said more than once, and the latest of them is here. */
+      times: number
+      /** @description The text, as it leaves the app. */
+      text: string
+      /** Format: date-time */
+      createdAt: string
+      /** @description When the channel took it. Null while it has not. */
+      sentAt: string | null
+      /** @description Why the last try failed, as a code, while it has not got out. */
+      lastError: string | null
+    }
+    AlertActions: {
+      take: components['schemas']['AlertActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the alert now, and if not, why. The server asks the same rules when the action is sent. */
+    AlertActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: ALERT_OVER, ALERT_TAKE_NOT_PERMITTED or ALERT_ALREADY_YOURS.
+           * @enum {string}
+           */
+          reason:
+            'ALERT_OVER' | 'ALERT_TAKE_NOT_PERMITTED' | 'ALERT_ALREADY_YOURS'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    /** @description What is watched, and how it stands. */
+    AlertWatch: {
+      /** @description When the app last looked. Null before the first time. */
+      checkedAt: string | null
+      /** @description Where messages go. */
+      channel: {
+        /** @description The adapter of `ALERTS_PROVIDER`. `mock` tells nobody. */
+        adapter: string
+        /** @description Since when the oldest message waits that does not get out: one that was tried in vain, or has waited for 15 minutes. Null for none. */
+        waitingSince: string | null
+        /** @description Why it has not, as a code. */
+        lastError: string | null
+      }
+      /** @description The service that tells somebody when the app itself falls silent. */
+      outside: {
+        /** @description Whether `HEARTBEAT_URL` is set. */
+        isSet: boolean
+        /** @description The last call that was answered. */
+        calledAt: string | null
+      }
+      watched: {
+        id: string
+        name: string
+        toldWhen: string
+        now: string
+        /**
+         * @description `soon`: not as it should be, and somebody is told if it goes on. `alert`: one about it is open. `cannot_tell`: there is nothing to tell it from, or not enough.
+         * @enum {string}
+         */
+        status: 'fine' | 'soon' | 'alert' | 'cannot_tell'
+      }[]
+    }
     OutboxSummary: {
       counts: {
         pending: number
@@ -2977,7 +6341,7 @@ export interface components {
           message: string
         }
     LedgerHealth: {
-      /** @description True when every asset and every journal balances and every cached balance agrees with its entries. */
+      /** @description True when every asset and every journal balances and every balance agrees with its entries. With the ledger in TigerBeetle, also only when no difference is open. */
       balanced: boolean
       /** @description The answer in a sentence. */
       summary: string
@@ -2991,7 +6355,7 @@ export interface components {
         asset: string
         net: components['schemas']['SignedAmount']
       }[]
-      /** @description Balances the cache holds that the entries disagree with, at most 100. With 100, there may be more, and the summary says at least 100. */
+      /** @description Balances that the entries disagree with, at most 100. With 100, there may be more, and the summary says at least 100. */
       balanceMismatches: {
         account: {
           /** @description cust:<customer id> or plat:<name>. */
@@ -3010,12 +6374,42 @@ export interface components {
             | 'circulation'
           name: string
         }
-        /** @description What the balance row holds. */
+        /** @description What the ledger says the bucket holds: its balance row, or TigerBeetle. */
         cached: components['schemas']['SignedAmount']
         /** @description What the entries of that bucket add up to. */
         entries: components['schemas']['SignedAmount']
         description: string
       }[]
+      /** @description Only when the ledger is in TigerBeetle. */
+      tigerBeetle?: {
+        /** @description When background work last compared TigerBeetle with Postgres to the end. Null before the first time. */
+        comparedAt: string | null
+        /** @description The journals the two did not agree on then and that are still open, by what is wrong with them. */
+        differences: {
+          /** @enum {string} */
+          type:
+            | 'orphaned_lock'
+            | 'only_in_tigerbeetle'
+            | 'only_in_postgres'
+            | 'different_entries'
+          /** @description What happened, in words. */
+          description: string
+          whatToDo: string
+          /** @description How many journals, those that are not listed included. */
+          count: number
+          /** @description The oldest first. At most 100 over all differences. */
+          journals: {
+            /** @description Such as withdrawal.locked. */
+            kind: string
+            /** @description The record it happened to: a transfer, an order, a fill. For the lock of a lost request there is none. */
+            reference: string
+            /** Format: date-time */
+            foundAt: string
+            /** @description Open for ten minutes or more, so it needs a person. */
+            isStuck: boolean
+          }[]
+        }[]
+      }
     }
     /**
      * @description An amount as a decimal string with every decimal of its asset, with a minus sign when it is below zero. Never a number.
@@ -3033,7 +6427,7 @@ export interface components {
       postedAt: string
       memo: string | null
       reversesJournalId: string | null
-      /** @description What it moved per asset: its debits, which equal its credits. */
+      /** @description What it moved per asset: its largest posting. A journal that posts one amount to two pairs of accounts shows it once. The journal itself has every posting. */
       amounts: {
         asset: string
         amount: components['schemas']['Amount']
@@ -3125,6 +6519,7 @@ export interface components {
         field:
           | 'state'
           | 'status'
+          | 'level'
           | 'reason'
           | 'note'
           | 'outcome'
@@ -3138,22 +6533,377 @@ export interface components {
           | 'type'
           | 'asset'
           | 'amount'
+          | 'requestedBy'
+          | 'approvalId'
+          | 'request'
           | 'scope'
           | 'method'
           | 'singleUse'
           | 'retryAllowed'
           | 'parkedFrom'
+          | 'customerFreezes'
           | 'aggregateType'
           | 'aggregateId'
           | 'attempts'
           | 'revoked'
           | 'customerId'
+          | 'keyName'
+          | 'passkeyName'
+          | 'prefix'
+          | 'scopes'
+          | 'overlap'
+          | 'host'
+          | 'eventTypes'
+          | 'check'
+          | 'subject'
+          | 'takenBy'
         label: string
         before: string | null
         after: string | null
       }[]
+      /** @description Who the user ids in `changes` are, such as who asked for it. Left out when there are none. */
+      people?: {
+        id: string
+        name: string | null
+      }[]
       /** @description The record the row is about. */
       target: components['schemas']['OpsRecordRef']
+    }
+    ApiKey: {
+      /** Format: uuid */
+      id: string
+      name: string
+      /** @description The start of the key, shown so a person can tell keys apart. It opens nothing. */
+      prefix: string
+      scopes: ('transfers:read' | 'events:read')[]
+      /** @enum {string} */
+      state: 'active' | 'expired' | 'revoked'
+      createdBy: {
+        id: string
+        name: string | null
+      }
+      /** Format: date-time */
+      createdAt: string
+      expiresAt: string | null
+      revokedAt: string | null
+      /** @description Within a minute: it is written at most once a minute. */
+      lastUsedAt: string | null
+      /** @description While a rotation overlaps: when the secret before the last rotation stops working. */
+      previousValidUntil: string | null
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      actions: components['schemas']['ApiKeyActions']
+    }
+    ApiKeyActions: {
+      rotate: components['schemas']['ApiKeyActionAnswer']
+      revoke: components['schemas']['ApiKeyActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the API key now, and if not, why. The server asks the same rules when the action is sent. */
+    ApiKeyActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: API_KEY_NOT_ACTIVE, WEBHOOK_ENDPOINT_ACTIVE, WEBHOOK_ENDPOINT_PAUSED, WEBHOOK_ENDPOINT_LIMIT, WEBHOOK_DELIVERY_WAITING, INTEGRATIONS_MANAGE_NOT_PERMITTED or DEMO_OTHER_TOUR.
+           * @enum {string}
+           */
+          reason:
+            | 'API_KEY_NOT_ACTIVE'
+            | 'WEBHOOK_ENDPOINT_ACTIVE'
+            | 'WEBHOOK_ENDPOINT_PAUSED'
+            | 'WEBHOOK_ENDPOINT_LIMIT'
+            | 'WEBHOOK_DELIVERY_WAITING'
+            | 'INTEGRATIONS_MANAGE_NOT_PERMITTED'
+            | 'DEMO_OTHER_TOUR'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    WebhookEndpoint: {
+      /** Format: uuid */
+      id: string
+      /** @description The whole URL for a viewer who manages integrations. For one who only reads them, its path and query are shown as `/…`, since either can hold a token. */
+      url: string
+      eventTypes: (
+        'transfer.settled' | 'transfer.failed' | 'transfer.returned'
+      )[]
+      /** @enum {string} */
+      status: 'active' | 'paused'
+      createdBy: {
+        id: string
+        name: string | null
+      }
+      /** Format: date-time */
+      createdAt: string
+      /** @description While a rotation overlaps: until when every webhook is signed with the old secret too. */
+      previousSecretUntil: string | null
+      deliveries: {
+        waiting: number
+        failed: number
+      }
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      actions: components['schemas']['WebhookEndpointActions']
+    }
+    WebhookEndpointActions: {
+      pause: components['schemas']['WebhookEndpointActionAnswer']
+      resume: components['schemas']['WebhookEndpointActionAnswer']
+      rotateSecret: components['schemas']['WebhookEndpointActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the webhook endpoint now, and if not, why. The server asks the same rules when the action is sent. */
+    WebhookEndpointActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: API_KEY_NOT_ACTIVE, WEBHOOK_ENDPOINT_ACTIVE, WEBHOOK_ENDPOINT_PAUSED, WEBHOOK_ENDPOINT_LIMIT, WEBHOOK_DELIVERY_WAITING, INTEGRATIONS_MANAGE_NOT_PERMITTED or DEMO_OTHER_TOUR.
+           * @enum {string}
+           */
+          reason:
+            | 'API_KEY_NOT_ACTIVE'
+            | 'WEBHOOK_ENDPOINT_ACTIVE'
+            | 'WEBHOOK_ENDPOINT_PAUSED'
+            | 'WEBHOOK_ENDPOINT_LIMIT'
+            | 'WEBHOOK_DELIVERY_WAITING'
+            | 'INTEGRATIONS_MANAGE_NOT_PERMITTED'
+            | 'DEMO_OTHER_TOUR'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    WebhookDeliverySummary: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      endpointId: string
+      event: {
+        /**
+         * Format: uuid
+         * @description Also the `webhook-id`.
+         */
+        id: string
+        /** @enum {string} */
+        type: 'transfer.settled' | 'transfer.failed' | 'transfer.returned'
+        /** Format: uuid */
+        transferId: string
+        amount: components['schemas']['Amount']
+        currency: string
+        /** Format: date-time */
+        occurredAt: string
+      }
+      /** @enum {string} */
+      state: 'waiting' | 'delivered' | 'failed'
+      /** @description Tries of this round. Send again starts a new one. */
+      tries: number
+      maxTries: number
+      nextAttemptAt: string | null
+      lastAttempt: {
+        /** @enum {string} */
+        outcome:
+          | 'delivered'
+          | 'http_status'
+          | 'redirect'
+          | 'timeout'
+          | 'name_not_found'
+          | 'address_refused'
+          | 'tls'
+          | 'connection'
+          | 'url_refused'
+          | 'secret_unreadable'
+          | 'app_error'
+        statusCode: number | null
+        durationMs: number
+        twoSignatures: boolean
+        /** Format: date-time */
+        at: string
+      } | null
+      /** Format: date-time */
+      createdAt: string
+    }
+    WebhookDelivery: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      endpointId: string
+      event: {
+        /**
+         * Format: uuid
+         * @description Also the `webhook-id`.
+         */
+        id: string
+        /** @enum {string} */
+        type: 'transfer.settled' | 'transfer.failed' | 'transfer.returned'
+        /** Format: uuid */
+        transferId: string
+        amount: components['schemas']['Amount']
+        currency: string
+        /** Format: date-time */
+        occurredAt: string
+      }
+      /** @enum {string} */
+      state: 'waiting' | 'delivered' | 'failed'
+      /** @description Tries of this round. Send again starts a new one. */
+      tries: number
+      maxTries: number
+      nextAttemptAt: string | null
+      lastAttempt: {
+        /** @enum {string} */
+        outcome:
+          | 'delivered'
+          | 'http_status'
+          | 'redirect'
+          | 'timeout'
+          | 'name_not_found'
+          | 'address_refused'
+          | 'tls'
+          | 'connection'
+          | 'url_refused'
+          | 'secret_unreadable'
+          | 'app_error'
+        statusCode: number | null
+        durationMs: number
+        twoSignatures: boolean
+        /** Format: date-time */
+        at: string
+      } | null
+      /** Format: date-time */
+      createdAt: string
+      endpoint: {
+        /** Format: uuid */
+        id: string
+        /** @description The whole URL for a viewer who manages integrations. For one who only reads them, its path and query are shown as `/…`, since either can hold a token. */
+        url: string
+        /** @enum {string} */
+        status: 'active' | 'paused'
+      }
+      /** @description Every try, oldest first: the status, the time taken and a short reason. Never what the endpoint answered. */
+      attempts: {
+        /** @enum {string} */
+        outcome:
+          | 'delivered'
+          | 'http_status'
+          | 'redirect'
+          | 'timeout'
+          | 'name_not_found'
+          | 'address_refused'
+          | 'tls'
+          | 'connection'
+          | 'url_refused'
+          | 'secret_unreadable'
+          | 'app_error'
+        statusCode: number | null
+        durationMs: number
+        twoSignatures: boolean
+        /** Format: date-time */
+        at: string
+      }[]
+      /** @description Demo mode only: what the demo's sink received, oldest first. Null outside it. */
+      sink:
+        | {
+            /** Format: date-time */
+            receivedAt: string
+            signatureChecked: boolean
+            answered: number
+            body: string
+          }[]
+        | null
+      /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+      version: number
+      actions: components['schemas']['WebhookDeliveryActions']
+      auditTrail: components['schemas']['AuditTrail'] | null
+    }
+    WebhookDeliveryActions: {
+      sendAgain: components['schemas']['WebhookDeliveryActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the delivery now, and if not, why. The server asks the same rules when the action is sent. */
+    WebhookDeliveryActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: API_KEY_NOT_ACTIVE, WEBHOOK_ENDPOINT_ACTIVE, WEBHOOK_ENDPOINT_PAUSED, WEBHOOK_ENDPOINT_LIMIT, WEBHOOK_DELIVERY_WAITING, INTEGRATIONS_MANAGE_NOT_PERMITTED or DEMO_OTHER_TOUR.
+           * @enum {string}
+           */
+          reason:
+            | 'API_KEY_NOT_ACTIVE'
+            | 'WEBHOOK_ENDPOINT_ACTIVE'
+            | 'WEBHOOK_ENDPOINT_PAUSED'
+            | 'WEBHOOK_ENDPOINT_LIMIT'
+            | 'WEBHOOK_DELIVERY_WAITING'
+            | 'INTEGRATIONS_MANAGE_NOT_PERMITTED'
+            | 'DEMO_OTHER_TOUR'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    /** @description A deposit or a withdrawal, as its customer sees it. No names, no bank details, no addresses and no reasons. */
+    PartnerTransfer: {
+      /** Format: uuid */
+      id: string
+      /** Format: uuid */
+      customerId: string
+      /** @enum {string} */
+      kind: 'deposit' | 'withdrawal'
+      /** @enum {string} */
+      rail: 'bank' | 'chain'
+      /** @description USD or ACUSD. */
+      currency: string
+      amount: components['schemas']['Amount']
+      /**
+       * @description The state the customer is shown. `in_review` says a person is looking at it, and never why.
+       * @enum {string}
+       */
+      state: 'processing' | 'in_review' | 'completed' | 'returned' | 'failed'
+      /** @description Whether the state can still change by itself. */
+      final: boolean
+      /** @description For a failed or returned transfer, the code its customer is shown. */
+      failureCode:
+        | (
+            | 'RETURNED'
+            | 'RETURNED_LATE'
+            | 'DECLINED'
+            | 'ADDRESS_REMOVED'
+            | 'RECIPIENT_NOT_CONFIRMED'
+            | 'NOT_COMPLETED'
+          )
+        | null
+      /** Format: date-time */
+      createdAt: string
+      completedAt: string | null
+    }
+    /** @description Something that happened to a transfer. Exactly the body of the webhook that told it. */
+    PartnerEvent: {
+      /**
+       * Format: uuid
+       * @description The same as the `webhook-id` of the webhooks that carried it. Use it to tell a repeat.
+       */
+      id: string
+      /** @enum {string} */
+      type: 'transfer.settled' | 'transfer.failed' | 'transfer.returned'
+      /**
+       * Format: date-time
+       * @description When it happened.
+       */
+      timestamp: string
+      data: {
+        /** Format: uuid */
+        transferId: string
+        /** Format: uuid */
+        customerId: string
+        /** @enum {string} */
+        state: 'processing' | 'in_review' | 'completed' | 'returned' | 'failed'
+        amount: components['schemas']['Amount']
+        currency: string
+      }
     }
     /** @description What one run of background work did, as counts. */
     BackgroundWork: {
@@ -3161,12 +6911,13 @@ export interface components {
       stopped: boolean
       /** @description Whether work was left because the budget ran out. The next run picks it up. */
       outOfTime: boolean
+      alerts: components['schemas']['AlertWatchRun']
       outbox: components['schemas']['OutboxDrain']
       sweepers: {
         name: string
         /** @description Rows it moved along. */
         handled: number
-        /** @description Rows past a deadline of their flow that it had to leave, because an outbox event of theirs is unfinished. They wait for a person. */
+        /** @description Rows past a deadline of their flow that it had to leave, because an outbox event of theirs is unfinished, or for some flows dead. They wait for a person. */
         stuck: number
         /**
          * @description `failed`: it threw, and the log has the error. `skipped`: the stop was on or no time was left.
@@ -3176,10 +6927,24 @@ export interface components {
       }[]
       /** @description Rows the sweepers moved along, all together. */
       handled: number
-      /** @description Overdue rows the sweepers had to leave behind an unfinished event, all together. See the runbook for background work. */
+      /** @description Overdue rows the sweepers had to leave, all together. See the runbook for background work. */
       stuck: number
       /** @description Sweepers that threw. */
       failed: number
+    }
+    /** @description What the watch did. It looks every few minutes at most, so most runs count nothing. */
+    AlertWatchRun: {
+      /**
+       * @description `failed`: the watch threw, and the log has the error. The rest of the run went on, and the watcher outside is not called.
+       * @enum {string}
+       */
+      status: 'done' | 'failed'
+      /** @description Problems it found that were not known. */
+      opened: number
+      /** @description Problems that are over. */
+      closed: number
+      /** @description Messages the channel took. */
+      sent: number
     }
     OutboxDrain: {
       /** @description Events this run claimed. */
@@ -3203,7 +6968,7 @@ export interface components {
     }
     DemoReset: {
       /**
-       * @description `reset`: the database was emptied and the demo world built again. `built`: the database was not the demo's yet and held nobody but the demo people, so it was marked as the demo's and its first world built. `skipped`: the world was built less than 6 hours ago, so nothing changed.
+       * @description `reset`: the database was emptied and the demo world built again. `built`: the database was not the demo's yet and held nobody but the demo people, so it was marked as the demo's and its first world built. `skipped`: the world was built since the night began at 03:00 UTC, so nothing changed.
        * @enum {string}
        */
       status: 'reset' | 'built' | 'skipped'
@@ -3248,6 +7013,11 @@ export interface operations {
             status: 'ok'
             /** @enum {string} */
             database: 'ok' | 'not_configured'
+            /**
+             * @description Only from a deployment whose ledger has a database of its own.
+             * @constant
+             */
+            ledger?: 'ok'
           }
         }
       }
@@ -3260,7 +7030,7 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `SERVICE_UNAVAILABLE`: The database is configured and cannot be reached. */
+      /** @description `SERVICE_UNAVAILABLE`: The database is configured and cannot be reached, or that of the ledger does not answer. Then `ledger` is `unreachable`. */
       503: {
         headers: {
           [name: string]: unknown
@@ -3485,6 +7255,77 @@ export interface operations {
       }
     }
   }
+  getLimits: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The limits. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Limits']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
   revokeOtherSessions: {
     parameters: {
       query?: never
@@ -3536,7 +7377,7 @@ export interface operations {
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
@@ -3593,6 +7434,1589 @@ export interface operations {
        * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
        *
        *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listPasskeys: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The passkeys. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            passkeys: components['schemas']['Passkey'][]
+          }
+        }
+      }
+      /** @description `STEP_UP_NOT_SUPPORTED`: The identity provider keeps passkeys on its own side. */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  addPasskey: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** Format: uuid */
+          challengeId: string
+          response: components['schemas']['PasskeyRegistration']
+        }
+      }
+    }
+    responses: {
+      /** @description The passkey, ready to use. */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            passkey: components['schemas']['Passkey']
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The identity provider keeps passkeys on its own side.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `PASSKEY_LIMIT_REACHED`: The caller has 10 passkeys, which is the most one person can have.
+       *
+       *     `PASSKEY_ALREADY_ADDED`: This passkey was added before.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `PASSKEY_NOT_VERIFIED`: The answer does not hold, or its challenge was used, has expired or belongs to another session.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  startPasskeyEnrolment: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The options for the browser. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** Format: uuid */
+            challengeId: string
+            /** Format: date-time */
+            expiresAt: string
+            options: components['schemas']['PasskeyCreationOptions']
+          }
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STEP_UP_NOT_ENROLLED`: The caller has no authenticator app yet.
+       *
+       *     `PASSKEY_LIMIT_REACHED`: The caller has 10 passkeys, which is the most one person can have.
+       *
+       *     `PASSKEY_ENROLMENT_OFF`: The step-up kill switch is on.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  renamePasskey: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        passkeyId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          name: string
+        }
+      }
+    }
+    responses: {
+      /** @description The passkey, with its new name. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            passkey: components['schemas']['Passkey']
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The identity provider keeps passkeys on its own side.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: The caller has no passkey with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `DEMO_LABEL_NOT_OFFERED`: Demo mode only: a field goes past what the demo allows. `errors` says which.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  removePasskey: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        passkeyId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The passkey that was removed. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            passkey: components['schemas']['Passkey']
+          }
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: The caller has no passkey with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  askForNewPassword: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          email: string
+        }
+      }
+    }
+    responses: {
+      /** @description Taken. It says nothing about whether there is an account. */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': Record<string, never>
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  readPasswordLink: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description What follows the `#` in the link of the mail. */
+          token: string
+        }
+      }
+    }
+    responses: {
+      /** @description The link works. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @description The account has a second factor, and the new password counts only with it. */
+            needsCode: boolean
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PASSWORD_LINK_NOT_GOOD`: The link was used, is too old, had too many wrong codes, or never was one. All of these read the same. */
+      410: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  setNewPassword: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description What follows the `#` in the link of the mail. */
+          token: string
+          password: string
+          /** @description The second factor, where `needsCode` was true. Not read for an account without one. */
+          proof?: {
+            /** @enum {string} */
+            method: 'totp' | 'backup_code'
+            code: string
+          }
+        }
+      }
+    }
+    responses: {
+      /** @description The new password counts, and the person is signed in. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BackIn']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PASSWORD_LINK_NOT_GOOD`: The link was used, is too old, had too many wrong codes, or never was one. All of these read the same. */
+      410: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `RECOVERY_CODE_WRONG`: The code is wrong or was used before. Both read the same, and both count as a wrong try.
+       *
+       *     `RECOVERY_CODE_REQUIRED`: The account has a second factor, and `proof` is missing.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  signInWithBackupCode: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          code: string
+        }
+      }
+    }
+    responses: {
+      /** @description The person is signed in. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BackIn']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `SIGN_IN_AGAIN`: No sign-in waits for a code, or it waited longer than ten minutes. Begin with the password. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `RECOVERY_CODE_WRONG`: The code is wrong or was used before. Both read the same, and both count as a wrong try.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `SECOND_FACTOR_LOCKED`: Ten wrong codes in a row. No code signs anybody in for 15 minutes, a right one included.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getBackupCodes: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description How many still work. Never the codes. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @description Null for a person who never had any. */
+            backupCodes: {
+              left: number
+              /** Format: date-time */
+              madeAt: string
+            } | null
+          }
+        }
+      }
+      /** @description `STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account. */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  renewBackupCodes: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The new codes. */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @description The codes. Null on a repeat of the request. */
+            backupCodes: string[] | null
+          }
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `AUTHENTICATOR_REQUIRED`: The caller has no authenticator app to back up.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  startOtherAuthenticator: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description What the new app takes. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @description The otpauth:// address, for a QR code. */
+            uri: string
+            /** @description The same secret, to type into the app by hand. */
+            manualKey: string
+          }
+        }
+      }
+      /** @description `STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account. */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_A_RECOVERED_SESSION`: This session did not begin with a backup code, or that is too long ago. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  confirmAuthenticator: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          code: string
+        }
+      }
+    }
+    responses: {
+      /** @description The app is on. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @description Shown once. The server keeps hashes, so nobody can read them again. */
+            backupCodes: string[]
+            /** @description Null for an app that takes the place of no other. */
+            nothingLeavesUntil: string | null
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `AUTHENTICATOR_SETUP_NOT_STARTED`: No setup is under way. Start again.
+       *
+       *     `AUTHENTICATOR_ALREADY_ON`: No setup is under way, and the app of the caller is on. So it is after a first code whose answer got lost, with the backup codes in it: `renewBackupCodes` makes new ones.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `RECOVERY_CODE_WRONG`: The code is wrong or was used before. Both read the same, and both count as a wrong try.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        *
        *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
        *
@@ -3672,6 +9096,149 @@ export interface operations {
       }
     }
   }
+  startPasskeyStepUp: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          scope: components['schemas']['StepUpScope']
+          request?: components['schemas']['ApprovedRequest']
+        }
+      }
+    }
+    responses: {
+      /** @description The options for the browser. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** Format: uuid */
+            challengeId: string
+            /** Format: date-time */
+            expiresAt: string
+            options: components['schemas']['PasskeyRequestOptions']
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: This credential cannot verify, or the identity provider keeps passkeys on its own side.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CROSS_SITE_REQUEST`: A browser sent this write from another site. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `STEP_UP_NOT_ENROLLED`: The caller has no passkey. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
   verifyStepUp: {
     parameters: {
       query?: never
@@ -3684,6 +9251,7 @@ export interface operations {
         'application/json':
           | {
               scope: components['schemas']['StepUpScope']
+              request?: components['schemas']['ApprovedRequest']
               /** @constant */
               method: 'totp'
               /** @description The code the authenticator app shows. */
@@ -3691,16 +9259,29 @@ export interface operations {
             }
           | {
               scope: components['schemas']['StepUpScope']
+              request?: components['schemas']['ApprovedRequest']
               /**
                * @description The identity provider checked the factor on its own screen.
                * @constant
                */
               method: 'provider'
             }
+          | {
+              scope: components['schemas']['StepUpScope']
+              request?: components['schemas']['ApprovedRequest']
+              /** @constant */
+              method: 'passkey'
+              /**
+               * Format: uuid
+               * @description From startPasskeyStepUp, for the same scope and the same request.
+               */
+              challengeId: string
+              response: components['schemas']['PasskeyAssertion']
+            }
       }
     }
     responses: {
-      /** @description Verified. A grant for the scope is in place. */
+      /** @description Verified. The grant is in place. */
       200: {
         headers: {
           [name: string]: unknown
@@ -3777,7 +9358,7 @@ export interface operations {
       /**
        * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
        *
-       *     `STEP_UP_FAILED`: The code is wrong, expired or was already used.
+       *     `STEP_UP_FAILED`: The code is wrong, expired or was already used, or the passkey did not check out.
        */
       422: {
         headers: {
@@ -3890,6 +9471,186 @@ export interface operations {
       }
       /**
        * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getPortfolio: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description What the caller has. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** Format: date-time */
+            asOf: string
+            /** @description The sum of the values, in dollars. A deposit that has not arrived is not in it. */
+            total: components['schemas']['Amount'] | null
+            /** @description The total a day ago, for its change over the day. Null when `total` is, and while there is no price for a share that was held then. */
+            dayAgo: components['schemas']['TotalPoint'] | null
+            /** @description Dollars, the stablecoin, then shares. An asset that was held and is now empty stays, with zeros. */
+            positions: components['schemas']['Position'][]
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getPortfolioHistory: {
+    parameters: {
+      query: {
+        /** @description How far back a chart goes: a day, a week, 30 days or 90 days. A day here is the last 24 hours. */
+        range: components['schemas']['ChartRange']
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The totals. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            range: components['schemas']['ChartRange']
+            /** @description When the customer first had anything, when that is inside the range. The points begin there, and the total before it was zero. Null for an account that is older than the range. */
+            since: string | null
+            /** @description Empty for a customer who never had anything. An account that was emptied has points of zero. */
+            points: components['schemas']['TotalPoint'][]
+            /** @description What came in over the range, in dollars: deposits that arrived, and payouts the bank sent back. */
+            moneyIn: components['schemas']['Amount']
+            /** @description What left over the range, in dollars: withdrawals, sends and deposits the bank took back. Parts of a cent are added up before they are rounded. */
+            moneyOut: components['schemas']['Amount']
+            /**
+             * @description What prices did to the total in the range, in dollars. Below zero for a loss. It includes the part of a cent that each trade rounds. Always zero without shares.
+             * @example -12.50
+             */
+            gain: string
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `PRICE_UNAVAILABLE`: The market data provider gave no price. Nothing was changed. Try again after `retryAfterSeconds`.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        *
        *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
        *
@@ -4044,6 +9805,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `CUSTOMER_IS_BUSINESS`: The caller is a business, which is verified by its business application.
        *
        *     `ONBOARDING_ALREADY_VERIFIED`: The identity of the caller is verified already.
        *
@@ -4201,6 +9964,8 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
+       *
+       *     `CUSTOMER_IS_BUSINESS`: The caller is a business, which is verified by its business application.
        *
        *     `ONBOARDING_ALREADY_VERIFIED`: The identity of the caller is verified already.
        *
@@ -4463,6 +10228,393 @@ export interface operations {
       }
     }
   }
+  getBusiness: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Where the business stands. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Business']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  saveBusinessDraft: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BusinessDraftInput']
+      }
+    }
+    responses: {
+      /** @description Saved. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BusinessWritten']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `CUSTOMER_IS_PERSON`: The caller applied, or was verified, as a person. A business needs a sign-in of its own.
+       *
+       *     `BUSINESS_ALREADY_VERIFIED`: The business is verified already.
+       *
+       *     `BUSINESS_APPLICATION_LOCKED`: The application is being checked or reviewed, and cannot change until it comes back.
+       *
+       *     `BUSINESS_APPLICATION_CLOSED`: The last application was declined for good, so no new one is taken.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  submitBusiness: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BusinessDetailsInput']
+      }
+    }
+    responses: {
+      /** @description Sent. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BusinessWritten']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `CUSTOMER_REQUIRED`: The signed-in user has no customer record, as with a member of staff.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
+       *
+       *     `CUSTOMER_IS_PERSON`: The caller applied, or was verified, as a person. A business needs a sign-in of its own.
+       *
+       *     `BUSINESS_ALREADY_VERIFIED`: The business is verified already.
+       *
+       *     `BUSINESS_APPLICATION_LOCKED`: The application is being checked or reviewed, and cannot change until it comes back.
+       *
+       *     `BUSINESS_APPLICATION_CLOSED`: The last application was declined for good, so no new one is taken.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
   listInstruments: {
     parameters: {
       query?: never
@@ -4605,10 +10757,94 @@ export interface operations {
       }
     }
   }
+  getPriceHistory: {
+    parameters: {
+      query: {
+        /** @description How far back a chart goes: a day, a week, 30 days or 90 days. A day here is the last 24 hours. */
+        range: components['schemas']['ChartRange']
+      }
+      header?: never
+      path: {
+        /** @description The symbol of an instrument the product trades. */
+        symbol: components['schemas']['InstrumentSymbol']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The prices. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            symbol: components['schemas']['InstrumentSymbol']
+            range: components['schemas']['ChartRange']
+            points: components['schemas']['PricePoint'][]
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `PRICE_UNAVAILABLE`: The market data provider gave no price. Nothing was changed. Try again after `retryAfterSeconds`.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
   listOrders: {
     parameters: {
       query?: {
         group?: components['schemas']['OrderGroup']
+        symbol?: components['schemas']['InstrumentSymbol']
         /** @description The `nextCursor` of the page before. */
         cursor?: string
         /** @description Orders per page, up to 100. 20 by default. */
@@ -4763,9 +10999,9 @@ export interface operations {
        *
        *     `ACCOUNT_CLOSED`: This account is closed.
        *
-       *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
+       *     `ACCOUNT_RESTRICTED`: Your account is paused. You can see everything and move nothing. Contact support.
        *
-       *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       *     `IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.
        *
        *     `IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.
        */
@@ -5261,9 +11497,9 @@ export interface operations {
        *
        *     `ACCOUNT_CLOSED`: This account is closed.
        *
-       *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
+       *     `ACCOUNT_RESTRICTED`: Your account is paused. You can see everything and move nothing. Contact support.
        *
-       *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       *     `IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.
        *
        *     `IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.
        */
@@ -5596,9 +11832,9 @@ export interface operations {
        *
        *     `ACCOUNT_CLOSED`: This account is closed.
        *
-       *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
+       *     `ACCOUNT_RESTRICTED`: Your account is paused. You can see everything and move nothing. Contact support.
        *
-       *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       *     `IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.
        *
        *     `IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.
        */
@@ -5616,6 +11852,8 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
+       *
+       *     `LIMIT_REACHED`: The amount is over what is left of a limit for 24 hours or for 30 days. `room` says how much may move now and when more may. Nothing was written.
        */
       409: {
         headers: {
@@ -5768,15 +12006,15 @@ export interface operations {
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.
        *
        *     `ACCOUNT_CLOSED`: This account is closed.
        *
-       *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
+       *     `ACCOUNT_RESTRICTED`: Your account is paused. You can see everything and move nothing. Contact support.
        *
-       *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       *     `IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.
        *
        *     `IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.
        *
@@ -5799,7 +12037,17 @@ export interface operations {
        *
        *     `DESTINATION_COOLING_OFF`: The address was added too recently. `detail` says from when it can be used.
        *
+       *     `DESTINATION_DETAILS_NEEDED`: The address was added before the app asked who receives there. Remove it and add it again.
+       *
        *     `INSUFFICIENT_FUNDS`: The customer does not have the amount available. Nothing was locked.
+       *
+       *     `LIMIT_REACHED`: The amount is over what is left of a limit for 24 hours or for 30 days. `room` says how much may move now and when more may. Nothing was written.
+       *
+       *     `DEPOSIT_NOT_CLEARED`: A bank can still take back a deposit of the last days, and the customer would no longer have the money. `room` says how much may leave now and when more may. Nothing was written.
+       *
+       *     `SALE_NOT_SETTLED`: The broker has not paid yet for shares that were sold. `room` says how much may leave now and when more may. Nothing was written.
+       *
+       *     `RECOVERY_HOLD`: Somebody got back into the account a short while ago. Nothing leaves until that hold is over, and `room` says when. Nothing was written.
        */
       409: {
         headers: {
@@ -5996,6 +12244,8 @@ export interface operations {
           'application/json': {
             transfer: components['schemas']['Transfer']
             timeline: components['schemas']['TimelineEntry'][]
+            /** @description Until when a withdrawal does not go out, because somebody got back into the account a short while ago. It goes out by itself after that. Null for every other transfer, and for one in review, which waits for a decision and not for a time. */
+            waitsUntil: string | null
           }
         }
       }
@@ -6086,7 +12336,14 @@ export interface operations {
         }
         content: {
           'application/json': {
-            destinations: components['schemas']['Destination'][]
+            destinations: components['schemas']['ListedDestination'][]
+            /** @description The providers that can be named for a new address. Null when the list could not be loaded right now. */
+            providers:
+              | {
+                  id: string
+                  name: string
+                }[]
+              | null
             /** @description How long a new address waits before it can be used. */
             coolOffHours: number
           }
@@ -6160,6 +12417,7 @@ export interface operations {
         'application/json': {
           label: string
           address: string
+          details: components['schemas']['DestinationDetails']
         }
       }
     }
@@ -6204,15 +12462,15 @@ export interface operations {
       /**
        * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `CUSTOMER_REQUIRED`: This is for customers, and your sign-in has no access to a customer account.
        *
        *     `ACCOUNT_CLOSED`: This account is closed.
        *
-       *     `ACCOUNT_RESTRICTED`: Your account is restricted for now. Contact support to learn more.
+       *     `ACCOUNT_RESTRICTED`: Your account is paused. You can see everything and move nothing. Contact support.
        *
-       *     `IDENTITY_NOT_VERIFIED`: Verify your identity first. Until then you cannot move money.
+       *     `IDENTITY_NOT_VERIFIED`: Finish verification first. Until then you cannot move money.
        *
        *     `IDENTITY_DECLINED`: We could not verify you and cannot take a new application. Contact support.
        *
@@ -6303,9 +12561,9 @@ export interface operations {
       /**
        * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
        *
-       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *     `SERVICE_UNAVAILABLE`: A provider was named, and the list of providers is not available right now.
        *
-       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        *
        *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
        */
@@ -6532,6 +12790,81 @@ export interface operations {
       }
     }
   }
+  getOpsMoney: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The figures. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OpsMoney']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
   listUsers: {
     parameters: {
       query?: never
@@ -6625,6 +12958,10 @@ export interface operations {
       content: {
         'application/json': {
           roles: ('customer' | 'ops_reviewer' | 'ops_admin' | 'auditor')[]
+          /** @description The roles the page showed. A user has no version. If they hold others by now, the request is refused with STALE_RECORD, so a role somebody else took away does not come back. */
+          expectedRoles?: (
+            'customer' | 'ops_reviewer' | 'ops_admin' | 'auditor'
+          )[]
         }
       }
     }
@@ -6638,6 +12975,22 @@ export interface operations {
           'application/json': {
             userId: string
             roles: components['schemas']['Role'][]
+            /** @description The request that waits for a second person, with 202. */
+            approvalId: string | null
+          }
+        }
+      }
+      /** @description Filed for a second person. The roles are the ones the user still holds. */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            userId: string
+            roles: components['schemas']['Role'][]
+            /** @description The request that waits for a second person, with 202. */
+            approvalId: string | null
           }
         }
       }
@@ -6674,7 +13027,9 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
        */
@@ -6701,6 +13056,297 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `ROLE_CHANGE_OWN_ADMIN`: An admin tried to remove their own admin role.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getCustomerLimits: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description The id of the customer. */
+        customerId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The limits. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CustomerLimits']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no customer with this id, or it is your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  changeCustomerLevel: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the customer. */
+        customerId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          to: components['schemas']['LimitLevel']
+          note: components['schemas']['LevelNote']
+          /** @description The `version` the limits had when they were loaded, 0 when staff never changed them. If it has changed since, the request is refused with STALE_RECORD. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The limits, changed. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CustomerLimits']
+        }
+      }
+      /** @description Filed for a second person. The level is as it was. */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CustomerLimits']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `LEVEL_OWN_CUSTOMER`: They are the caller's own limits. Someone else has to change them.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no customer with this id, or it is your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
+       *
+       *     `LEVEL_UNCHANGED`: The customer is on this level already.
        */
       409: {
         headers: {
@@ -7057,6 +13703,8 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
@@ -7112,6 +13760,413 @@ export interface operations {
         }
       }
       /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listKybApplications: {
+    parameters: {
+      query?: {
+        state?:
+          | 'draft'
+          | 'submitted'
+          | 'checking'
+          | 'in_review'
+          | 'needs_info'
+          | 'approved'
+          | 'rejected'
+          | 'expired'
+          | 'all'
+        /** @description One application, by its exact id. */
+        id?: string
+        cursor?: string
+        /** @description Applications per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of applications. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            applications: components['schemas']['KybApplicationSummary'][]
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getKybApplication: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        applicationId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The application. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['KybApplicationDetail']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no application with this id, or it is your own. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  decideKybApplication: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        applicationId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json':
+          | {
+              /** @constant */
+              decision: 'approve'
+              /** @enum {string} */
+              reason?: 'MATCH_RULED_OUT' | 'DETAILS_CONFIRMED' | 'RISK_ACCEPTED'
+              /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+              expectedVersion: number
+            }
+          | {
+              /** @constant */
+              decision: 'request_changes'
+              /** @enum {string} */
+              reason: 'CHECK_COMPANY' | 'CHECK_PEOPLE' | 'CHECK_AUTHORITY'
+              /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+              expectedVersion: number
+            }
+          | {
+              /** @constant */
+              decision: 'reject'
+              /** @enum {string} */
+              reason:
+                | 'BUSINESS_NOT_CONFIRMED'
+                | 'OWNERSHIP_UNCLEAR'
+                | 'APPLICANT_NOT_AUTHORISED'
+                | 'OUTSIDE_RISK_POLICY'
+                | 'SUSPECTED_FRAUD'
+              /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+              expectedVersion: number
+            }
+      }
+    }
+    responses: {
+      /** @description Decided. Read the application again for the rest. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** Format: uuid */
+            id: string
+            state: components['schemas']['KybApplicationState']
+            /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+            version: number
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no application with this id, or it is your own. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `KYB_APPLICATION_NOT_IN_REVIEW`: The application is not waiting for a reviewer.
+       *
+       *     `KYB_CHECK_FAILED`: A check of the company or of a person failed, so it cannot be approved.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `KYB_APPROVAL_REASON_REQUIRED`: Something was referred or flagged, and the approval gives no reason.
+       */
       422: {
         headers: {
           [name: string]: unknown
@@ -7380,12 +14435,24 @@ export interface operations {
         'application/json': {
           /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
           expectedVersion: number
+          note: components['schemas']['HoldReleaseNote']
+          /** @description Files a request for a second person, also when one person would be enough by now. Send it when the page said that this only asks. */
+          onlyAsk?: boolean
         }
       }
     }
     responses: {
       /** @description The hold, released. */
       200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Hold']
+        }
+      }
+      /** @description Filed for a second person. The hold is still open. */
+      202: {
         headers: {
           [name: string]: unknown
         }
@@ -7426,7 +14493,9 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.
        *
@@ -7457,6 +14526,8 @@ export interface operations {
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `HOLD_DECIDED`: The hold was released or rejected already. A hold is decided once, and loading it again does not change that.
+       *
+       *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
        */
       409: {
         headers: {
@@ -7603,6 +14674,8 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
        *     `HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
@@ -7713,11 +14786,762 @@ export interface operations {
       }
     }
   }
+  listTravelRule: {
+    parameters: {
+      query?: {
+        /** @description One state, or `all`. `in_review` when left out. */
+        state?:
+          | 'recorded'
+          | 'sent'
+          | 'in_review'
+          | 'satisfied'
+          | 'declined'
+          | 'cancelled'
+          | 'all'
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        /** @description Records per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of records. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            records: components['schemas']['TravelRuleSummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getTravelRule: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description The id of the send. */
+        transferId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The record. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TravelRule']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no Travel Rule record for this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  approveTravelRule: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the send. */
+        transferId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+          note: components['schemas']['TravelRuleApproveNote']
+          /** @description Files a request for a second person, also when one person would be enough by now. Send it when the page said that this only asks. */
+          onlyAsk?: boolean
+        }
+      }
+    }
+    responses: {
+      /** @description The record, approved. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TravelRule']
+        }
+      }
+      /** @description Filed for a second person. The record is still in review. */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TravelRule']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no Travel Rule record for this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.
+       *
+       *     `TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.
+       *
+       *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  rejectTravelRule: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the send. */
+        transferId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+          note: components['schemas']['TravelRuleRejectNote']
+        }
+      }
+    }
+    responses: {
+      /** @description The record, rejected. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TravelRule']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no Travel Rule record for this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.
+       *
+       *     `TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  askTravelRuleAgain: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the send. */
+        transferId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The record, under way again. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TravelRule']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no Travel Rule record for this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.
+       *
+       *     `TRAVEL_RULE_NOT_IN_REVIEW`: The record does not wait for a person.
+       *
+       *     `TRAVEL_RULE_NOTHING_TO_ASK`: Another try would give the same answer.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
   listOpsTransfers: {
     parameters: {
       query?: {
         /** @description One state, such as `parked`. Every state when left out. */
         state?: components['schemas']['OpsTransferState']
+        /** @description `stuck`: only those that do not go on without a person, as the home of the console counts them. Parked, behind a dead outbox event, or with an answer of the provider that cannot be read. */
+        view?: 'stuck'
         /** @description `deposit` or `withdrawal`. Both when left out. */
         kind?: 'deposit' | 'withdrawal'
         /** @description The transfers of one customer. */
@@ -7930,12 +15754,23 @@ export interface operations {
           note: components['schemas']['TransferResolveNote']
           /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
           expectedVersion: number
+          /** @description Files a request for a second person, also when one person would be enough by now. Send it when the page said that this only asks. */
+          onlyAsk?: boolean
         }
       }
     }
     responses: {
       /** @description The transfer, resolved. */
       200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OpsTransfer']
+        }
+      }
+      /** @description Filed for a second person. The transfer is still parked. */
+      202: {
         headers: {
           [name: string]: unknown
         }
@@ -7976,7 +15811,9 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `TRANSFER_OWN_CUSTOMER`: The transfer is about the caller's own customer account. Someone else has to resolve it.
        *
@@ -8005,6 +15842,10 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.
+       *
+       *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
        *
        *     `TRANSFER_NOT_PARKED`: The transfer is not parked. Background work moves it, or it has ended.
        *
@@ -8117,6 +15958,8 @@ export interface operations {
         customerId?: string
         /** @description Only the order with this id. */
         orderId?: string
+        /** @description The order with this id, or the orders of the customer with it. */
+        search?: string
         /** @description The `nextCursor` of the page before, for the same view. */
         cursor?: string
         /** @description Orders per page, 25 by default. */
@@ -8368,7 +16211,9 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
@@ -8395,6 +16240,8 @@ export interface operations {
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.
        *
        *     `ORDER_NOT_OPEN`: The order has ended: filled, cancelled, rejected or expired.
        *
@@ -8506,6 +16353,8 @@ export interface operations {
         customerId?: string
         /** @description Only the conversion with this id. */
         conversionId?: string
+        /** @description The conversion with this id, or the conversions of the customer with it. */
+        search?: string
         /** @description The `nextCursor` of the page before, for the same view. */
         cursor?: string
         /** @description Conversions per page, 25 by default. */
@@ -8755,6 +16604,8 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
@@ -8788,6 +16639,2355 @@ export interface operations {
        *     `CONVERSION_CHECK_RUNNING`: An outbox event of the conversion is still being tried. Wait for it to end.
        *
        *     `CONVERSION_STILL_POLLED`: The sweeper still asks the issuer about the conversion. The detail says how long that has left.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listOpsCustomers: {
+    parameters: {
+      query?: {
+        /** @description Only customers with this status. */
+        status?: components['schemas']['CustomerStatus']
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        /** @description Customers per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of customers. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            customers: components['schemas']['OpsCustomerSummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  searchOpsCustomers: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description A whole email address, the start of a name, or a customer id. */
+          search: string
+          /** @description Only customers with this status. */
+          status?: components['schemas']['CustomerStatus']
+          /** @description The most to send, 25 by default. */
+          limit?: number
+        }
+      }
+    }
+    responses: {
+      /** @description The customers that match, by name. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            customers: components['schemas']['OpsCustomerSummary'][]
+            /** @description True when more match than were sent. More letters of the name find fewer. */
+            truncated: boolean
+          }
+        }
+      }
+      /** @description `INVALID_JSON`: The body is not valid JSON. */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getOpsCustomer: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description The id of the customer. */
+        customerId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The customer. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['OpsCustomer']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no customer with this id, or it is your own account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  freezeCustomer: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the customer. */
+        customerId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+          reason: components['schemas']['FreezeReason']
+        }
+      }
+    }
+    responses: {
+      /** @description The account is frozen. `underWay` says what stops, and what had left before. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            customer: components['schemas']['OpsCustomerSummary']
+            /** @description How many sessions of the customer were open. */
+            sessionsEnded: number
+            underWay: components['schemas']['CustomerUnderWay']
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no customer with this id, or it is your own account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `CUSTOMER_CLOSED`: The account is closed, and a closed account stays closed.
+       *
+       *     `CUSTOMER_FROZEN`: The account is frozen already.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  unfreezeCustomer: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the customer. */
+        customerId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+          reason: components['schemas']['UnfreezeReason']
+        }
+      }
+    }
+    responses: {
+      /** @description Filed for a second person. The account is still frozen. */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            customer: components['schemas']['OpsCustomerSummary']
+            /**
+             * Format: uuid
+             * @description The request that waits.
+             */
+            approvalId: string
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no customer with this id, or it is your own account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `CUSTOMER_CLOSED`: The account is closed, and a closed account stays closed.
+       *
+       *     `CUSTOMER_NOT_FROZEN`: The account is not frozen.
+       *
+       *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  removeSecondFactor: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the customer. */
+        customerId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+          checked: components['schemas']['IdentityRecheck']
+        }
+      }
+    }
+    responses: {
+      /** @description Filed for a second person. Nothing has changed yet. */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            customer: components['schemas']['OpsCustomerSummary']
+            /**
+             * Format: uuid
+             * @description The request that waits.
+             */
+            approvalId: string
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no customer with this id, or it is your own account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `CUSTOMER_CLOSED`: The account is closed, and a closed account stays closed.
+       *
+       *     `NO_SECOND_FACTOR`: The customer has no second factor.
+       *
+       *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listReconStatements: {
+    parameters: {
+      query?: {
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        /** @description Statements per page, 14 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of statements. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            import: components['schemas']['ReconImport']
+            statements: components['schemas']['ReconStatementSummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getReconStatement: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        statementId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The statement. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReconStatement']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no statement with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listReconBreaks: {
+    parameters: {
+      query?: {
+        state?: components['schemas']['ReconBreakState']
+        type?: components['schemas']['ReconBreakType']
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        /** @description Breaks per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of breaks. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            breaks: components['schemas']['ReconBreakSummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getReconBreak: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        breakId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The break. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReconBreak']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no break with this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  resolveReconBreak: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        breakId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          reason: components['schemas']['ReconResolveReason']
+          /** Format: uuid */
+          offsetLineId?: string
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The break, ended. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReconBreak']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `RECON_OWN_CUSTOMER`: The break is about the caller's own customer account. Someone else has to end it.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no break with this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `RECON_BREAK_NOT_OPEN`: The break has ended already.
+       *
+       *     `RECON_REASON_NOT_ALLOWED`: The reason is not one of the `reasons` of the break.
+       *
+       *     `RECON_NO_OFFSET_LINE`: No unused line of the same amount goes the other way, or the one named is not one of the `offsets` any more.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listApprovals: {
+    parameters: {
+      query?: {
+        /** @description `pending` when left out. */
+        state?: 'pending' | 'closed'
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        /** @description Requests per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of requests. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            approvals: components['schemas']['ApprovalSummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getApproval: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description The id of the request. */
+        approvalId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The request. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Approval']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no request with this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  approveApproval: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the request. */
+        approvalId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The request, approved, and its action done. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Approval']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `APPROVAL_OWN_REQUEST`: The caller asked for it.
+       *
+       *     `APPROVAL_OWN_ACCOUNT`: It is about the caller's own roles.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no request with this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.
+       *
+       *     `APPROVAL_CLOSED`: The request has ended already.
+       *
+       *     `APPROVAL_EXPIRED`: The request ran out of time.
+       *
+       *     `APPROVAL_SUBJECT_CHANGED`: The record changed after the request was made.
+       *
+       *     `APPROVAL_REQUESTER_NOT_PERMITTED`: The person who asked no longer has the role for it.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  declineApproval: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the request. */
+        approvalId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The request, ended. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Approval']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no request with this id, or it is about your own customer account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `APPROVAL_CLOSED`: The request has ended already.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listAlerts: {
+    parameters: {
+      query?: {
+        /** @description `open` when left out. */
+        view?: 'open' | 'past'
+        /** @description The `nextCursor` of the page before. For `view=past`. */
+        cursor?: string
+        /** @description Past alerts per page, 25 by default. */
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description One page of alerts. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            alerts: components['schemas']['Alert'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getAlertWatch: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The watch. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AlertWatch']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  takeAlert: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the alert. */
+        alertId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The alert, taken by you. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Alert']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no alert with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `ALERT_OVER`: Its problem is gone already.
+       *
+       *     `ALERT_ALREADY_YOURS`: You have taken it.
        */
       409: {
         headers: {
@@ -9207,7 +19407,9 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
@@ -9465,7 +19667,9 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
-       *     `STEP_UP_REQUIRED`: There is no usable step-up grant. Verify for `scope`, then send the request again with the same key.
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        */
       403: {
         headers: {
@@ -9858,19 +20062,28 @@ export interface operations {
         action?: string
         /** @description The kind of record, such as transfer. */
         targetType?:
+          | 'alert'
+          | 'api_key'
           | 'api_operation'
+          | 'approval_request'
           | 'conversion'
           | 'customer'
+          | 'kyb_application'
           | 'kyc_application'
           | 'ledger_account'
           | 'ledger_journal'
           | 'order'
           | 'outbox_event'
+          | 'passkey'
+          | 'recon_break'
+          | 'recon_source'
           | 'screening_hold'
           | 'step_up_grant'
           | 'system_switch'
           | 'transfer'
           | 'user'
+          | 'webhook_delivery'
+          | 'webhook_endpoint'
           | 'withdrawal_destination'
         /** @description The id of one record, in full. */
         targetId?: string
@@ -10066,6 +20279,2177 @@ export interface operations {
       }
     }
   }
+  listApiKeys: {
+    parameters: {
+      query?: {
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description A page of keys. Never a secret. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            keys: components['schemas']['ApiKey'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  createApiKey: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description Which system uses it. */
+          name: string
+          scopes: ('transfers:read' | 'events:read')[]
+          /** @description The life of the key in days, or null. */
+          expiresInDays: (30 | 90 | 365) | null
+        }
+      }
+    }
+    responses: {
+      /** @description The key was made. */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            key: {
+              /** Format: uuid */
+              id: string
+              name: string
+              /** @description The start of the key, shown so a person can tell keys apart. It opens nothing. */
+              prefix: string
+              scopes: ('transfers:read' | 'events:read')[]
+              /** @enum {string} */
+              state: 'active' | 'expired' | 'revoked'
+              createdBy: {
+                id: string
+                name: string | null
+              }
+              /** Format: date-time */
+              createdAt: string
+              expiresAt: string | null
+              revokedAt: string | null
+              /** @description Within a minute: it is written at most once a minute. */
+              lastUsedAt: string | null
+              /** @description While a rotation overlaps: when the secret before the last rotation stops working. */
+              previousValidUntil: string | null
+              /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+              version: number
+            }
+            /** @description The new secret, in the answer of the request that made it and nowhere else. Null when the request is answered again from its idempotency record: the secret is never kept. */
+            secret: string | null
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `DEMO_LABEL_NOT_OFFERED`: Demo mode only: a field goes past what the demo allows. `errors` says which.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getApiKey: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        keyId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The key and its audit trail. Never a secret. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** Format: uuid */
+            id: string
+            name: string
+            /** @description The start of the key, shown so a person can tell keys apart. It opens nothing. */
+            prefix: string
+            scopes: ('transfers:read' | 'events:read')[]
+            /** @enum {string} */
+            state: 'active' | 'expired' | 'revoked'
+            createdBy: {
+              id: string
+              name: string | null
+            }
+            /** Format: date-time */
+            createdAt: string
+            expiresAt: string | null
+            revokedAt: string | null
+            /** @description Within a minute: it is written at most once a minute. */
+            lastUsedAt: string | null
+            /** @description While a rotation overlaps: when the secret before the last rotation stops working. */
+            previousValidUntil: string | null
+            /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+            version: number
+            actions: components['schemas']['ApiKeyActions']
+            auditTrail: components['schemas']['AuditTrail'] | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no API key with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  rotateApiKey: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        keyId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+          /**
+           * @description How long the old secret keeps working: `none` for a secret that leaked, or 1 or 24 hours for a system to move over.
+           * @enum {string}
+           */
+          overlap: 'none' | '1h' | '24h'
+        }
+      }
+    }
+    responses: {
+      /** @description The key has a new secret. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            key: components['schemas']['ApiKey']
+            /** @description The new secret, in the answer of the request that made it and nowhere else. Null when the request is answered again from its idempotency record: the secret is never kept. */
+            secret: string | null
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no API key with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `API_KEY_NOT_ACTIVE`: The key is revoked or expired.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  revokeApiKey: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        keyId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The key opens nothing from now on, with either of its secrets. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ApiKey']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no API key with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `API_KEY_NOT_ACTIVE`: The key is revoked or expired already.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listWebhookEndpoints: {
+    parameters: {
+      query?: {
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description A page of endpoints. Never a secret. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            endpoints: components['schemas']['WebhookEndpoint'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  createWebhookEndpoint: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description An https URL with no user name, password or fragment. Where it leads is checked at each delivery. */
+          url: string
+          eventTypes: (
+            'transfer.settled' | 'transfer.failed' | 'transfer.returned'
+          )[]
+        }
+      }
+    }
+    responses: {
+      /** @description The endpoint was added, and is active. */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            endpoint: {
+              /** Format: uuid */
+              id: string
+              /** @description The whole URL for a viewer who manages integrations. For one who only reads them, its path and query are shown as `/…`, since either can hold a token. */
+              url: string
+              eventTypes: (
+                'transfer.settled' | 'transfer.failed' | 'transfer.returned'
+              )[]
+              /** @enum {string} */
+              status: 'active' | 'paused'
+              createdBy: {
+                id: string
+                name: string | null
+              }
+              /** Format: date-time */
+              createdAt: string
+              /** @description While a rotation overlaps: until when every webhook is signed with the old secret too. */
+              previousSecretUntil: string | null
+              deliveries: {
+                waiting: number
+                failed: number
+              }
+              /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+              version: number
+            }
+            /** @description The new secret, in the answer of the request that made it and nowhere else. Null when the request is answered again from its idempotency record: the secret is never kept. */
+            secret: string | null
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `WEBHOOK_ENDPOINT_LIMIT`: As many endpoints are active as can be at once. Pause one first.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `DEMO_WEBHOOK_URL_FIXED`: Demo mode only: a field goes past what the demo allows. `errors` says which.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getWebhookEndpoint: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        endpointId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The endpoint and its audit trail. Never a secret. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** Format: uuid */
+            id: string
+            /** @description The whole URL for a viewer who manages integrations. For one who only reads them, its path and query are shown as `/…`, since either can hold a token. */
+            url: string
+            eventTypes: (
+              'transfer.settled' | 'transfer.failed' | 'transfer.returned'
+            )[]
+            /** @enum {string} */
+            status: 'active' | 'paused'
+            createdBy: {
+              id: string
+              name: string | null
+            }
+            /** Format: date-time */
+            createdAt: string
+            /** @description While a rotation overlaps: until when every webhook is signed with the old secret too. */
+            previousSecretUntil: string | null
+            deliveries: {
+              waiting: number
+              failed: number
+            }
+            /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
+            version: number
+            actions: components['schemas']['WebhookEndpointActions']
+            auditTrail: components['schemas']['AuditTrail'] | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no webhook endpoint with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  rotateWebhookSecret: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        endpointId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+          /**
+           * @description How long the old secret keeps working: `none` for a secret that leaked, or 1 or 24 hours for a system to move over.
+           * @enum {string}
+           */
+          overlap: 'none' | '1h' | '24h'
+        }
+      }
+    }
+    responses: {
+      /** @description The endpoint has a new secret. During the overlap every webhook carries a signature for each. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            endpoint: components['schemas']['WebhookEndpoint']
+            /** @description The new secret, in the answer of the request that made it and nowhere else. Null when the request is answered again from its idempotency record: the secret is never kept. */
+            secret: string | null
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no webhook endpoint with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  setWebhookEndpointStatus: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        endpointId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+          /** @enum {string} */
+          status: 'active' | 'paused'
+        }
+      }
+    }
+    responses: {
+      /** @description Paused: nothing is sent, and events from the pause make no deliveries. Resumed: the deliveries that waited go out. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WebhookEndpoint']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no webhook endpoint with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `WEBHOOK_ENDPOINT_ACTIVE`: The endpoint is active already.
+       *
+       *     `WEBHOOK_ENDPOINT_PAUSED`: The endpoint is paused already.
+       *
+       *     `WEBHOOK_ENDPOINT_LIMIT`: As many endpoints are active as can be at once. Pause one first.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listWebhookDeliveries: {
+    parameters: {
+      query?: {
+        state?: 'waiting' | 'delivered' | 'failed'
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        limit?: number
+      }
+      header?: never
+      path: {
+        endpointId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description A page of deliveries. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            deliveries: components['schemas']['WebhookDeliverySummary'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no webhook endpoint with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getWebhookDelivery: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        deliveryId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The delivery. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WebhookDelivery']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no delivery with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  sendWebhookAgain: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        deliveryId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+        }
+      }
+    }
+    responses: {
+      /** @description The delivery waits for its first try of a new round, with the same `webhook-id`. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['WebhookDelivery']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no delivery with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `WEBHOOK_DELIVERY_WAITING`: The delivery is waiting to be sent already.
+       *
+       *     `WEBHOOK_ENDPOINT_PAUSED`: The endpoint is paused. Resume it first.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listPartnerTransfers: {
+    parameters: {
+      query?: {
+        /** @description The `nextCursor` of the page before. */
+        cursor?: string
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description A page of transfers. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            transfers: components['schemas']['PartnerTransfer'][]
+            /** @description Null on the last page. */
+            nextCursor: string | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: The API key is missing, unknown, revoked or expired. Every one of these reads the same. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The API key does not hold the scope this route needs. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getPartnerTransfer: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        transferId: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The transfer. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PartnerTransfer']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: The API key is missing, unknown, revoked or expired. Every one of these reads the same. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The API key does not hold the scope this route needs. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no transfer with this id. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  listPartnerEvents: {
+    parameters: {
+      query?: {
+        /** @description A `nextCursor` from before. Left out, the list starts at the first event. */
+        after?: string
+        limit?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The events after the cursor. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            events: components['schemas']['PartnerEvent'][]
+            /** @description Where to go on from: after the last event of this page, or the cursor sent when there was nothing new. Null only when there are no events yet. */
+            nextCursor: string | null
+            /** @description Whether more events are waiting now. */
+            hasMore: boolean
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: The API key is missing, unknown, revoked or expired. Every one of these reads the same. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `FORBIDDEN`: The API key does not hold the scope this route needs. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
   runCronTick: {
     parameters: {
       query?: never
@@ -10151,6 +22535,14 @@ export interface operations {
               rateLimitBuckets: number
               /** @description Idempotency records whose key is free again. */
               idempotencyRecords: number
+              /** @description Passkey challenges nobody answered in time. */
+              passkeyChallenges: number
+              /** @description Links to a new password that ran out, and requests for one that led to none. */
+              passwordLinks: number
+              /** @description Business applications that ended unverified, whose names were removed. */
+              businessApplications: number
+              /** @description Travel Rule records and removed addresses whose names were deleted. */
+              travelRuleNames: number
             }
             work: components['schemas']['BackgroundWork']
           }
@@ -10223,6 +22615,14 @@ export interface operations {
               rateLimitBuckets: number
               /** @description Idempotency records whose key is free again. */
               idempotencyRecords: number
+              /** @description Passkey challenges nobody answered in time. */
+              passkeyChallenges: number
+              /** @description Links to a new password that ran out, and requests for one that led to none. */
+              passwordLinks: number
+              /** @description Business applications that ended unverified, whose names were removed. */
+              businessApplications: number
+              /** @description Travel Rule records and removed addresses whose names were deleted. */
+              travelRuleNames: number
             }
             work: components['schemas']['BackgroundWork']
           }
@@ -10359,7 +22759,7 @@ export interface operations {
   runCronDemoReset: {
     parameters: {
       query?: {
-        /** @description `true` resets even when the world is less than 6 hours old. */
+        /** @description `true` resets even when this night has had its reset. */
         force?: 'true' | 'false'
       }
       header?: never
@@ -10466,7 +22866,8 @@ export interface operations {
            * @description The short name of a demo person.
            * @enum {string}
            */
-          persona: 'jordan' | 'sam' | 'riley' | 'morgan' | 'avery'
+          persona:
+            'jordan' | 'sam' | 'dana' | 'casey' | 'riley' | 'morgan' | 'avery'
         }
       }
     }
@@ -10482,8 +22883,14 @@ export interface operations {
              * @description The short name of a demo person.
              * @enum {string}
              */
-            persona: 'jordan' | 'sam' | 'riley' | 'morgan' | 'avery'
+            persona:
+              'jordan' | 'sam' | 'dana' | 'casey' | 'riley' | 'morgan' | 'avery'
             name: string
+            /**
+             * Format: date-time
+             * @description By the server's clock. A tour that starts here follows the payments made after it.
+             */
+            signedInAt: string
           }
         }
       }
@@ -10669,7 +23076,7 @@ export interface operations {
         }
       }
       /**
-       * @description `SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet.
+       * @description `SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet. Or the nightly reset took the new customer away in the same moment.
        *
        *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        */
@@ -10704,6 +23111,8 @@ export interface operations {
             secondsLeft: number
             /** @description How long each code is shown, in seconds. */
             period: number
+            /** @description Whether this session has used this code. A code works once, so the next one is needed. */
+            used: boolean
           }
         }
       }
@@ -10717,6 +23126,145 @@ export interface operations {
         }
       }
       /** @description `NOT_FOUND`: This deployment is not the demo, or the caller is not a demo person with an authenticator app. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getDemoTour: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The tour, or null when none is on. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            tour: {
+              payment: {
+                /** Format: uuid */
+                transferId: string
+                /** @description The hold that stopped it, or null. */
+                holdId: string | null
+                /** @enum {string} */
+                stage:
+                  | 'checking'
+                  | 'unstopped'
+                  | 'held'
+                  | 'telling'
+                  | 'leaving'
+                  | 'left'
+                  | 'refused'
+                  | 'failed'
+                  | 'parked'
+                /** @description Whether an exchange receives it, which has to be told who pays. */
+                toExchange: boolean
+                /** @description Whether it is large enough that two people decide. */
+                twoPeople: boolean
+                /** @description The open request for the second person. */
+                request: {
+                  /** Format: uuid */
+                  approvalId: string
+                  askedBy:
+                    | (
+                        | 'jordan'
+                        | 'sam'
+                        | 'dana'
+                        | 'casey'
+                        | 'riley'
+                        | 'morgan'
+                        | 'avery'
+                      )
+                    | null
+                } | null
+                /**
+                 * Format: date-time
+                 * @description When it last moved.
+                 */
+                changedAt: string
+                /** @description Whether background work should have moved it by now. */
+                late: boolean
+              } | null
+              /** @description The demo person who is signed in, or null for anyone else. */
+              viewer:
+                | (
+                    | 'jordan'
+                    | 'sam'
+                    | 'dana'
+                    | 'casey'
+                    | 'riley'
+                    | 'morgan'
+                    | 'avery'
+                  )
+                | null
+              /**
+               * @description The furthest step the visitor has opened.
+               * @enum {string}
+               */
+              reached: 'send' | 'decide' | 'tell' | 'book'
+              /** @description Whether somebody has paused the work the payment waits for: with the emergency stop, or for that kind of event alone. */
+              paused: boolean
+              /** @description What keeps Jordan from sending the 25.00 ACUSD of the tour. `balance` is less than that, and signing in as Jordan adds some. `limit` is that this browser has sent as much as Jordan may. Null when nothing does, and when sending is not next. */
+              obstacle: ('balance' | 'limit') | null
+            } | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: This deployment is not the demo. */
       404: {
         headers: {
           [name: string]: unknown
@@ -10854,7 +23402,7 @@ export interface operations {
         }
       }
       /**
-       * @description `SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet.
+       * @description `SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet. Or the nightly reset took the new customer away in the same moment.
        *
        *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        *

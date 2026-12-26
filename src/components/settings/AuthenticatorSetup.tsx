@@ -5,15 +5,28 @@ import { useRouter } from 'next/navigation'
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 
-import { Button, Field, OTPInput, PasswordInput } from '@acme/ui'
+import { Button, cn, Field, OTPInput, PasswordInput } from '@acme/ui'
 import { QrCode } from '~components/app/QrCode'
+import { api } from '~lib/api/client'
+import { errorMessage, isApiError } from '~lib/api/errors'
 import { authClient, type AuthenticatorSetup } from '~lib/auth/auth-client'
 import { stepUpStore } from '~lib/auth/step-up-store'
+import { siteConfig } from '~lib/site'
+
+import { BackupCodeList } from './BackupCodeList'
+import { LostCodes } from './LostCodes'
 
 type Step =
   | { name: 'idle' }
   | { name: 'password' }
   | ({ name: 'scan' } & AuthenticatorSetup)
+  | { name: 'codes'; codes: readonly string[] }
+  /** The app is on, and the answer with its codes got lost on the way. */
+  | { name: 'lost_codes' }
+
+/** Whether an earlier code has turned the app on, and nobody here heard so. */
+const isOnAlready = (error: unknown) =>
+  isApiError(error) && error.code === 'AUTHENTICATOR_ALREADY_ON'
 
 /** A key in groups of four is easier to type into an app by hand. */
 const grouped = (key: string) => key.replace(/(.{4})(?=.)/g, '$1 ')
@@ -64,18 +77,49 @@ export type StartWithoutPassword = () => Promise<
 >
 
 /**
+ * How somebody starts who came in with a backup code. They have given the
+ * password and a code a moment ago, and the app they had works until this
+ * one does.
+ */
+export const startOtherApp: StartWithoutPassword = async () => {
+  try {
+    const { data } = await api.POST('/api/v1/me/authenticator/other')
+    if (!data) throw new Error('No answer')
+    return { ok: true, uri: data.uri, manualKey: data.manualKey }
+  } catch (error) {
+    return { ok: false, message: errorMessage(error) }
+  }
+}
+
+/**
  * Sets up an authenticator app: confirm the password, scan the code or
- * type the key, then prove the app works with its first code. The
- * second factor only counts once that code has been accepted.
+ * type the key, prove the app works with its first code, then save the
+ * backup codes that come with it. The second factor only counts once that
+ * code has been accepted.
  *
  * `startWithoutPassword` replaces the password step, for someone who
  * has no password to type: a visitor of the demo who started as a new
- * customer (src/components/demo/DemoAuthenticatorSetup.tsx).
+ * customer (src/components/demo/DemoAuthenticatorSetup.tsx), and somebody
+ * who came in with a backup code (startOtherApp).
  */
 export function AuthenticatorSetupFlow({
   startWithoutPassword,
+  startLabel = 'Set up an authenticator app',
+  onAppOn,
+  onDone,
+  onSkip,
 }: {
   startWithoutPassword?: StartWithoutPassword
+  startLabel?: string
+  /** As soon as the app is on, with its codes still to be saved. */
+  onAppOn?: () => void
+  /** Once the codes are saved. The page reads its state again by default. */
+  onDone?: () => void
+  /**
+   * Offers to leave it for later, on a page that is about nothing else. Only
+   * before it starts: codes that were made have to be saved.
+   */
+  onSkip?: () => void
 } = {}) {
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -103,19 +147,34 @@ export function AuthenticatorSetupFlow({
     if (pending || value.length !== 6) return
     setPending(true)
     setError(null)
-    const result = await authClient.authenticator.confirm(value)
-    if (!result.ok) {
-      setPending(false)
+    try {
+      const { data } = await api.POST('/api/v1/me/authenticator/confirm', {
+        body: { code: value },
+      })
+      if (!data) throw new Error('No answer')
+      setStep({ name: 'codes', codes: data.backupCodes })
+    } catch (failure) {
       setCode('')
-      setError(result.message)
-      requestAnimationFrame(() => codeInput.current?.focus())
-      return
+      if (!isOnAlready(failure)) {
+        setError(errorMessage(failure))
+        requestAnimationFrame(() => codeInput.current?.focus())
+        return
+      }
+      setStep({ name: 'lost_codes' })
+    } finally {
+      setPending(false)
     }
-    // Confirming replaces the session, so what this tab knew about
-    // step-up belonged to the old one. What it had cached about the
-    // person is out of date too: they have a second factor now.
+    onAppOn?.()
+    // What this tab knew about step-up may be of the app from before, and
+    // what it had cached about the person is out of date: they have another
+    // second factor now
     stepUpStore.clear()
     await queryClient.invalidateQueries()
+  }
+
+  // Not before the codes are saved: the page would take them off the screen
+  const finish = () => {
+    if (onDone) return onDone()
     // The page reads the new state from the server
     router.refresh()
   }
@@ -139,8 +198,9 @@ export function AuthenticatorSetupFlow({
 
   if (step.name === 'idle') {
     return (
-      <div className="flex flex-col items-start gap-2">
+      <div className={cn('flex flex-col gap-2', onSkip ? '' : 'items-start')}>
         <Button
+          size={onSkip ? 'lg' : undefined}
           loading={pending}
           onClick={() => {
             if (startWithoutPassword) {
@@ -152,14 +212,32 @@ export function AuthenticatorSetupFlow({
             requestAnimationFrame(() => passwordInput.current?.focus())
           }}
         >
-          Set up an authenticator app
+          {startLabel}
         </Button>
+        {onSkip && (
+          <Button variant="ghost" disabled={pending} onClick={onSkip}>
+            Not now
+          </Button>
+        )}
         {error && (
           <p role="alert" className="text-body-sm text-danger-100">
             {error}
           </p>
         )}
       </div>
+    )
+  }
+
+  if (step.name === 'codes') {
+    return <BackupCodeList codes={step.codes} onSaved={finish} />
+  }
+
+  if (step.name === 'lost_codes') {
+    return (
+      <LostCodes
+        onMade={(codes) => setStep({ name: 'codes', codes })}
+        onSkip={finish}
+      />
     )
   }
 
@@ -216,11 +294,13 @@ export function AuthenticatorSetupFlow({
     >
       <ol className="flex flex-col gap-6">
         <li className="flex flex-col gap-3">
-          <p className="text-label">1. Add Acme to your authenticator app</p>
+          <p className="text-label">
+            1. Add {siteConfig.brand} to your authenticator app
+          </p>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
             <QrCode
               value={step.uri}
-              label="QR code to add Acme to your authenticator app"
+              label={`QR code to add ${siteConfig.brand} to your authenticator app`}
             />
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               <p className="text-body-sm text-fg-muted">

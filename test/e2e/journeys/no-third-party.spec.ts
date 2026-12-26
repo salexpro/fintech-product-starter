@@ -22,14 +22,18 @@ const CUSTOMER_PAGES = [
   '/app/orders',
   '/app/convert',
   '/app/onboarding',
+  '/app/business',
   '/app/settings/security',
 ]
 
 const OPS_PAGES = [
   '/ops',
   '/ops/kyc',
+  '/ops/kyb',
   '/ops/holds',
+  '/ops/travel-rule',
   '/ops/transfers',
+  '/ops/reconciliation',
   '/ops/orders',
   '/ops/conversions',
   '/ops/outbox',

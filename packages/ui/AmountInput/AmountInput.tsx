@@ -2,8 +2,10 @@
 
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
+  useState,
   type ChangeEvent,
   type ComponentProps,
   type ReactNode,
@@ -18,13 +20,18 @@ import {
   deleteAmount,
   finishAmount,
   formatAmount,
+  formatAmountInFull,
   formatAmountInput,
   isAmountInputValue,
   readPastedAmount,
+  startTyping,
   truncateDecimals,
   typeAmount,
+  type TypedAmount,
+  type TypingOptions,
 } from '../lib/amount'
 import { cn } from '../lib/cn'
+import { useAnnounce } from '../LiveRegion'
 
 export const amountInputVariants = cva(
   [
@@ -70,8 +77,8 @@ export interface AmountInputProps
   onValueChange: (value: string) => void
   /**
    * BCP 47 locale for what the field and the balance show: the grouping
-   * and the decimal mark. The digits stay 0 to 9. Defaults to en-US.
-   * Typing does not depend on it: "," and "." both mean the point.
+   * and the decimal mark. The digits stay 0 to 9. Defaults to en-US. Its
+   * marks also decide what a typed "1,500" is where it can be two amounts.
    */
   locale?: string
   /**
@@ -94,6 +101,11 @@ export interface AmountInputProps
    * a Max button that fills it in.
    */
   available?: string
+  /**
+   * What Max fills in, where that is less than the balance: not all of it
+   * may move now. A decimal string.
+   */
+  maxAmount?: string
   /** Replaces the default text before the balance. */
   availableLabel?: ReactNode
   /** Classes for the outer block. className goes to the input element. */
@@ -249,35 +261,39 @@ function compareTexts(
 }
 
 type Outcome =
-  { value: string } | { value: null; refusal?: PasteRefusal; text?: string }
+  | { typed: TypedAmount }
+  | { typed: null; refusal?: PasteRefusal; text?: string }
 
 /**
- * The value after an edit. One character is typing, more is a paste,
- * a drop or autofill. A paste that replaces every significant character
- * of the value, or goes into an empty field, is read as an amount in any
- * common style; into part of the value it may only be digits.
+ * What the field holds after an edit. One character is typing, more is a
+ * paste, a drop or autofill. A paste that replaces every significant
+ * character of the value, or goes into an empty field, is read as an
+ * amount in any common style; into part of the value it may only be
+ * digits.
  */
 function applyEdit(
-  value: string,
+  typed: TypedAmount,
   { inserted, start, end }: Edit,
-  maxDecimals: number,
+  options: TypingOptions,
   currency: string
 ): Outcome {
-  if (inserted === '') return { value: deleteAmount(value, start, end) }
+  if (inserted === '') {
+    return { typed: deleteAmount(typed, start, end, options) }
+  }
   // One character, counted in code points so an emoji is typing too
   if ([...inserted].length === 1) {
-    return { value: typeAmount(value, start, end, inserted, maxDecimals) }
+    return { typed: typeAmount(typed, start, end, inserted, options) }
   }
-  if (start === 0 && end === value.length) {
-    const pasted = readPastedAmount(inserted, maxDecimals, { currency })
+  if (start === 0 && end === typed.value.length) {
+    const pasted = readPastedAmount(inserted, options.maxDecimals, { currency })
     return pasted.ok
-      ? { value: pasted.value }
-      : { value: null, refusal: pasted.reason, text: inserted }
+      ? { typed: startTyping(pasted.value) }
+      : { typed: null, refusal: pasted.reason, text: inserted }
   }
   if (/^\d+$/.test(inserted)) {
-    return { value: typeAmount(value, start, end, inserted, maxDecimals) }
+    return { typed: typeAmount(typed, start, end, inserted, options) }
   }
-  return { value: null, refusal: 'partial', text: inserted }
+  return { typed: null, refusal: 'partial', text: inserted }
 }
 
 /**
@@ -305,12 +321,12 @@ function caretFromEnd(text: string, caret: number, next: string) {
 }
 
 const isPartialRefusal = (outcome: Outcome) =>
-  outcome.value === null && outcome.refusal === 'partial'
+  outcome.typed === null && outcome.refusal === 'partial'
 
 /** The whole text of the field read as a paste, or null if it is not one. */
 function readAnew(text: string, maxDecimals: number, currency: string) {
   const read = readPastedAmount(text, maxDecimals, { currency })
-  return read.ok ? read.value : null
+  return read.ok ? startTyping(read.value) : null
 }
 
 /**
@@ -318,18 +334,17 @@ function readAnew(text: string, maxDecimals: number, currency: string) {
  * first keystroke to the request body, so nothing passes through the
  * number type.
  *
- * - A typed "," or "." is the decimal point, whatever the locale, so a
- *   phone keypad with either key works. A typed mark is never taken as
- *   grouping; the field groups the digits itself.
- * - That rule has a price. Someone who types a thousands separator by
- *   hand gets a decimal point: with six decimals, "1,000" typed in en-US
- *   is the value 1, shown as "1.000", while the same text pasted is
- *   refused as ambiguous. The amount can only come out smaller, never
- *   larger, and the field shows the point at once. So set `locale` to
- *   the reader's, for the point to read as one, and show the amount
- *   again in full before money moves.
- * - A second point, a digit past `maxDecimals` and any other character
- *   are refused. Digits already typed are never cut.
+ * - What is typed is read as a person reads it. "12,5" is 12.5, since a
+ *   phone keypad may have only one of the two marks. A mark before three
+ *   digits stands between groups, so "1,500.00" and "1.500,00" are both
+ *   1500. In a field with more than two decimals "1,500" could also be
+ *   1.5: the marks of `locale` decide. The rules are in typeAmount.
+ * - Whenever a typed mark was taken for grouping, or could have been, the
+ *   field says under itself what it read, in full: "Read as 1,500.00
+ *   USD". The field groups the digits itself, so nobody has to type a
+ *   group mark. Show the amount again before money moves all the same.
+ * - A digit past `maxDecimals` and any other character are refused. Digits
+ *   already typed are never cut.
  * - A paste over the whole value may be in any common style, such as
  *   "1.234,56" or "1 234,56". One that could be read two ways, such as
  *   "1,234", is refused and reported through `onPasteRefused`.
@@ -348,6 +363,7 @@ export function AmountInput({
   currencySymbol,
   currencyKind,
   available,
+  maxAmount = available,
   availableLabel = 'Available:',
   size,
   className,
@@ -394,6 +410,18 @@ export function AmountInput({
   const { decimal } = amountLocale(locale)
   const display = formatAmountInput(value, locale)
 
+  // What the person typed to get the value. It counts for that value only:
+  // one from the form, such as an empty one after a submit, begins anew
+  const [lastTyped, setLastTyped] = useState(() => startTyping(value))
+  const typed = lastTyped.value === value ? lastTyped : startTyping(value)
+  const announce = useAnnounce()
+  const readingId = useId()
+  const readingOf = (amount: TypedAmount) =>
+    amount.twoWays
+      ? `${formatAmountInFull(amount.value, { maxDecimals, locale })} ${currency}`
+      : null
+  const reading = readingOf(typed)
+
   useLayoutEffect(() => {
     const input = inputRef.current
     if (caret.current === null || !input) return
@@ -424,8 +452,8 @@ export function AmountInput({
     // cannot be mapped to what is shown, so the whole text is read anew
     const ownValue = isAmountInputValue(value)
     let outcome: Outcome = ownValue
-      ? applyEdit(value, edit, maxDecimals, currency)
-      : { value: readAnew(text, maxDecimals, currency) }
+      ? applyEdit(typed, edit, { maxDecimals, locale }, currency)
+      : { typed: readAnew(text, maxDecimals, currency) }
     // Without beforeinput the comparison cannot tell a value that was
     // replaced by text starting like it from an insertion into it. The
     // text now in the field is all there is to go on, so it is read
@@ -434,18 +462,24 @@ export function AmountInput({
     if (ownValue && !known && isPartialRefusal(outcome)) {
       const whole = readPastedAmount(text, maxDecimals, { currency })
       outcome = whole.ok
-        ? { value: whole.value }
-        : { value: null, refusal: whole.reason, text }
+        ? { typed: startTyping(whole.value) }
+        : { typed: null, refusal: whole.reason, text }
       readWhole = whole.ok
     }
 
-    if (outcome.value === null || outcome.value === value) {
+    const next = outcome.typed
+    if (next) {
+      setLastTyped(next)
+      const said = readingOf(next)
+      if (said && said !== reading) announce(`Read as ${said}.`)
+    }
+    if (next === null || next.value === value) {
       // Nothing to report (a refused character, for example), but React
       // still resets the text, so the caret has to be restored by hand.
       const position = caretAfter(display, edit.start, decimal)
       input.value = display
       input.setSelectionRange(position, position)
-      if (outcome.value === null && outcome.refusal) {
+      if (outcome.typed === null && outcome.refusal) {
         onPasteRefused?.(outcome.refusal, outcome.text ?? '')
       }
       return
@@ -455,15 +489,16 @@ export function AmountInput({
     // When the browser gives no caret, it goes to the end.
     caret.current =
       ownValue && !readWhole
-        ? Math.max(0, outcome.value.length - (value.length - edit.end))
-        : caretFromEnd(text, input.selectionEnd ?? text.length, outcome.value)
-    onValueChange(outcome.value)
+        ? Math.max(0, next.value.length - (value.length - edit.end))
+        : caretFromEnd(text, input.selectionEnd ?? text.length, next.value)
+    onValueChange(next.value)
   }
 
   const balance =
     available === undefined
       ? null
       : formatAmount(available, { minDecimals: 2, locale })
+  const most = maxAmount === undefined ? null : formatAmount(maxAmount)
 
   return (
     <div className={cn('flex flex-col gap-1.5', wrapperClassName)}>
@@ -474,6 +509,11 @@ export function AmountInput({
       >
         <input
           {...props}
+          aria-describedby={
+            [props['aria-describedby'], reading && readingId]
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
           ref={(node) => {
             inputRef.current = node
             if (typeof ref === 'function') ref(node)
@@ -488,6 +528,9 @@ export function AmountInput({
           onChange={handleChange}
           onBlur={(event) => {
             const finished = finishAmount(value)
+            // From here on the marks are the field's own: a digit added to
+            // "10.50" later does not make it 10,500
+            setLastTyped(startTyping(finished, typed.twoWays))
             if (finished !== value) onValueChange(finished)
             props.onBlur?.(event)
           }}
@@ -503,7 +546,13 @@ export function AmountInput({
           size={size === 'md' ? 'sm' : 'md'}
         />
       </div>
-      {balance && available !== undefined && (
+      {reading && (
+        <p id={readingId} className="text-caption text-fg-muted">
+          Read as{' '}
+          <span className="font-medium text-fg tabular-nums">{reading}</span>
+        </p>
+      )}
+      {balance && maxAmount !== undefined && (
         <p className="flex items-center gap-2 text-caption text-fg-muted">
           <span>
             {availableLabel}{' '}
@@ -514,12 +563,13 @@ export function AmountInput({
           </span>
           <button
             type="button"
-            disabled={props.disabled || balance.sign <= 0}
+            disabled={props.disabled || !most || most.sign <= 0}
             onClick={() => {
-              onValueChange(truncateDecimals(available, maxDecimals))
+              onValueChange(truncateDecimals(maxAmount, maxDecimals))
               inputRef.current?.focus()
             }}
-            className="cursor-pointer rounded-sm font-medium text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-fg-disabled disabled:no-underline"
+            // The padding makes it 24 px high, and moves nothing
+            className="-m-1 cursor-pointer rounded-sm p-1 font-medium text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-fg-disabled disabled:no-underline"
           >
             Max
           </button>

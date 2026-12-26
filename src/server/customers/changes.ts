@@ -1,10 +1,13 @@
 import 'server-only'
 
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 
+import type { ApprovedRequest } from '~domain/approvals/request'
 import type { AuditActorType, AuditTrigger } from '~domain/audit/types'
 import {
   CUSTOMER_AGGREGATE_TYPE,
+  CUSTOMER_ERROR_CODES,
+  isVerified,
   type CustomerStatus,
 } from '~domain/customers/customer'
 import {
@@ -15,7 +18,8 @@ import { isReasonCode } from '~domain/shared/reason-code'
 import { isUuid } from '~domain/shared/uuid'
 import { writeAudit } from '~server/audit/write'
 import type { Tx } from '~server/db/client'
-import { customers } from '~server/db/schema'
+import { customers, kycApplications } from '~server/db/schema'
+import { ApiProblem } from '~server/http/problem'
 import { recordTransition } from '~server/transitions/record'
 
 import type { Customer } from './customers'
@@ -69,13 +73,25 @@ function assertCustomerId(customerId: string) {
   if (!isUuid(customerId)) throw new CustomerNotFoundError(customerId)
 }
 
-async function lockCustomer(tx: Tx, customerId: string): Promise<Customer> {
+/**
+ * The customer, locked until the transaction ends. Nothing goes out meanwhile.
+ *
+ * The row is taken as everybody takes it (lockCustomerMoney), so a freeze
+ * does not wait for a row of another table that only points at the customer.
+ * A change of kind is the exception: other tables point at the kind, and
+ * nobody may write such a row meanwhile.
+ */
+export async function lockCustomer(
+  tx: Tx,
+  customerId: string,
+  { changesKind = false } = {}
+): Promise<Customer> {
   assertCustomerId(customerId)
   const [customer] = await tx
     .select()
     .from(customers)
     .where(eq(customers.id, customerId))
-    .for('update')
+    .for(changesKind ? 'update' : 'no key update')
   if (!customer) throw new CustomerNotFoundError(customerId)
   return customer
 }
@@ -144,6 +160,57 @@ export async function verifyCustomer(
   return verified
 }
 
+/**
+ * Makes a customer a business, for the first draft of a business
+ * application, and writes the audit row with it. A customer who is a
+ * business already is returned as they are.
+ *
+ * Only someone who has not been verified and has no identity
+ * application can change: a person who wants both needs two sign-ins.
+ * Anyone else is answered 409 CUSTOMER_IS_PERSON. The database holds to
+ * the same through the foreign keys of the two kinds of application.
+ *
+ * The customer row is locked until the commit, whichever way it goes.
+ */
+export async function becomeBusiness(
+  tx: Tx,
+  input: { customerId: string; actor: CustomerActor; requestId?: string }
+): Promise<Customer> {
+  const current = await lockCustomer(tx, input.customerId, {
+    changesKind: true,
+  })
+  if (current.kind === 'business') return current
+  const [application] = await tx
+    .select({ id: kycApplications.id })
+    .from(kycApplications)
+    .where(eq(kycApplications.customerId, current.id))
+    .limit(1)
+  if (isVerified(current) || application) {
+    throw new ApiProblem({
+      status: 409,
+      code: CUSTOMER_ERROR_CODES.is_person,
+      detail:
+        'This account is for you as a person. A business needs an account of its own.',
+    })
+  }
+  const [changed] = await tx
+    .update(customers)
+    .set({ kind: 'business' })
+    .where(eq(customers.id, current.id))
+    .returning()
+  await writeAudit(tx, {
+    actor: input.actor,
+    action: 'customers.customer.kind_changed',
+    entity: { type: 'customer', id: current.id },
+    severity: 'medium',
+    trigger: triggerFor(input.actor),
+    requestId: input.requestId,
+    before: { kind: current.kind },
+    after: { kind: changed.kind },
+  })
+  return changed
+}
+
 export interface SetCustomerStatusInput {
   customerId: string
   status: CustomerStatus
@@ -156,6 +223,8 @@ export interface SetCustomerStatusInput {
   requestId?: string
   /** Defaults to `system` for a system actor and to `api` for a person. */
   trigger?: AuditTrigger
+  /** The request this carries out, when a second person approved it. */
+  approved?: ApprovedRequest
 }
 
 /**
@@ -163,16 +232,22 @@ export interface SetCustomerStatusInput {
  * restriction, or closes it. The rules are in
  * src/domain/customers/status-change.ts.
  *
+ * It changes the row and nothing around it. To freeze an account, or to
+ * let one go on, call freezeAccount or unfreezeAccount (freeze.ts): they
+ * also end the sessions and stop what is at the broker.
+ *
  * - A closed account stays closed. Asking to reopen or restrict one
  *   throws CustomerStatusChangeError with the code CUSTOMER_CLOSED.
  * - Asking for the status the customer already has changes nothing and
  *   writes nothing, so the same call can be made again.
+ * - A restriction counts one more freeze on the row. What was asked for
+ *   before it is told apart by that count for good (standing.ts).
  * - The change, its audit row with the status before and after, and
  *   its row in the transitions log are written together in the
  *   caller's transaction.
  *
  * The customer row is locked first. A write that has already passed
- * requireCapability holds the row shared until it commits, so a
+ * requireCapability holds the row until it commits, so a
  * restriction waits for that write and applies from the next one on.
  */
 export async function setCustomerStatus(
@@ -200,7 +275,12 @@ export async function setCustomerStatus(
 
   const [changed] = await tx
     .update(customers)
-    .set({ status })
+    .set({
+      status,
+      ...(status === 'restricted' && {
+        freezes: sql`${customers.freezes} + 1`,
+      }),
+    })
     .where(eq(customers.id, current.id))
     .returning()
 
@@ -210,11 +290,12 @@ export async function setCustomerStatus(
     // The row's own id: the caller's may be in capitals, and the log
     // and the timeline are read by the id as it is stored
     entity: { type: 'customer', id: current.id },
-    severity: 'high',
+    // Somebody may be in the account, or the money may leave it again
+    severity: status === 'closed' ? 'high' : 'critical',
     trigger: input.trigger ?? triggerFor(actor),
     requestId: input.requestId,
     before: { status: current.status },
-    after: { status, reason: input.reason ?? null },
+    after: { status, reason: input.reason ?? null, ...input.approved },
   })
   await recordTransition(tx, {
     aggregateType: CUSTOMER_AGGREGATE_TYPE,
@@ -222,6 +303,7 @@ export async function setCustomerStatus(
     from: current.status,
     to: status,
     reason: input.reason ?? null,
+    detail: { ...input.approved },
     actor,
     requestId: input.requestId,
   })

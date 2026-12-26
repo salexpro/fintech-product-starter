@@ -23,7 +23,10 @@ interface ScreeningPort {
 
 The request carries the subject (a transfer and its id), the customer,
 the direction, the asset, the amount in minor units and the other side
-of the movement with its whole reference. It also carries a `key`.
+of the movement with its whole reference. It also carries a `key`, and
+the name of the person who receives a send when it is not the customer.
+The mock does not read that name. The app does not store it, and takes it
+out of what the provider says back before it keeps that.
 
 The answer is one of two:
 

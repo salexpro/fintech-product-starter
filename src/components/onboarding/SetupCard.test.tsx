@@ -41,4 +41,13 @@ describe('SetupCard', () => {
       screen.getByRole('link', { name: /See where it stands/ })
     ).toHaveAttribute('href', '/app/onboarding')
   })
+
+  it('speaks of the business to a business, and leads to its page', () => {
+    for (const status of ONBOARDING_STATUSES) {
+      const { unmount } = render(<SetupCard status={status} kind="business" />)
+      expect(document.body).not.toHaveTextContent(/identity/)
+      expect(screen.getByRole('link')).toHaveAttribute('href', '/app/business')
+      unmount()
+    }
+  })
 })

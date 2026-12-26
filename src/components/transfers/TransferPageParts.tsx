@@ -1,43 +1,7 @@
-import Link from 'next/link'
-import { ArrowLeft, UserRound } from 'lucide-react'
+import { UserRound } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-import { Button, Card, EmptyState, Typography } from '@acme/ui'
-
-/** The heading of a transfers page, with a way back to the list. */
-export function TransferPageHeader({
-  title,
-  description,
-  back = true,
-  actions,
-}: {
-  title: string
-  description: string
-  back?: boolean
-  actions?: ReactNode
-}) {
-  return (
-    <div className="flex flex-col gap-3">
-      {back && (
-        <Button asChild variant="ghost" size="sm" className="-ml-2 self-start">
-          <Link href="/app/transfers">
-            <ArrowLeft aria-hidden />
-            Transfers
-          </Link>
-        </Button>
-      )}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-2">
-          <Typography variant="h2" as="h1">
-            {title}
-          </Typography>
-          <Typography tone="muted">{description}</Typography>
-        </div>
-        {actions}
-      </div>
-    </div>
-  )
-}
+import { Card, EmptyState } from '@acme/ui'
 
 /** Where a person asks about an account they had, as the failure cards do. */
 const SUPPORT_HREF = 'mailto:support@example.org'

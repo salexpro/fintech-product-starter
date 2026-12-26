@@ -59,6 +59,8 @@ export const TRANSFER_ERROR_CODES = {
   destination_cooling_off: 'DESTINATION_COOLING_OFF',
   /** The customer already has this address on their list. */
   destination_exists: 'DESTINATION_EXISTS',
+  /** The address was added before the app asked who receives there. */
+  destination_details_needed: 'DESTINATION_DETAILS_NEEDED',
 } as const
 
 export type TransferErrorCode =

@@ -47,7 +47,12 @@ const dialog = () => screen.getByRole('dialog', { name: 'Verify it is you' })
 
 beforeEach(() => {
   read.mockReset()
-  read.mockResolvedValue({ code: '482913', secondsLeft: 17, period: 30 })
+  read.mockResolvedValue({
+    code: '482913',
+    secondsLeft: 17,
+    period: 30,
+    used: false,
+  })
   methods.mockReset()
   methods.mockResolvedValue({ methods: ['totp'] })
   post.mockReset()
@@ -61,9 +66,29 @@ describe('DemoCodeHelp, inside the step-up dialog', () => {
     })
     expect(await within(help).findByText('482 913')).toBeVisible()
     expect(help).toHaveTextContent('17 s left')
+    // The dialog covers everything else on the page, the tour's bar too, so
+    // it says itself what to press
     expect(help).toHaveTextContent(
-      'A real product would ask your own authenticator app.'
+      'Press Use this code, then Verify. A real product would ask your own authenticator app.'
     )
+  })
+
+  it('does not offer a code this session has used, and says when the next one comes', async () => {
+    read.mockResolvedValue({
+      code: '482913',
+      secondsLeft: 12,
+      period: 30,
+      used: true,
+    })
+    render(<Dialog onVerify={async () => undefined} />)
+    expect(
+      await screen.findByRole('button', { name: 'Use this code' })
+    ).toBeDisabled()
+    expect(
+      screen.getByText(
+        /You used this code already.*The next one comes in 12 s\./
+      )
+    ).toBeVisible()
   })
 
   it('puts the code in the field by mouse, says so inside the dialog, and leaves Verify to the person', async () => {

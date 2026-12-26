@@ -38,7 +38,7 @@ stateDiagram-v2
 | `created`   | The customer asked. Nothing was sent yet            | Nothing                                 |
 | `submitted` | The bank took the instruction                       | `deposit.initiated`: pending on both    |
 | `pending`   | The bank says the money is on its way               | As before                               |
-| `settled`   | The money arrived and can be spent                  | `deposit.settled`: pending to available |
+| `settled`   | The money arrived. It cannot leave for some days    | `deposit.settled`: pending to available |
 | `returned`  | The bank sent it back. An end                       | Both journals reverted                  |
 | `failed`    | The bank refused it or reported it failed. An end   | Whatever was posted is reverted         |
 | `parked`    | Background work stopped. A person decides what next | Left as it was                          |
@@ -100,11 +100,15 @@ of a linked account. In one transaction it:
 1. asks `requireCapability(db, session, 'deposit')`, which also locks
    the customer row against a change of status at the same moment,
 2. checks the amount against the fixed limits, 1.00 to 25,000.00
-   dollars, and the account against the list,
+   dollars, then whether the customer's limits for 24 hours and for 30 days
+   have room for it, and the account against the list,
 3. writes the row as `created`, under the request's idempotency key,
 4. records the first transition, an audit row and the
    `transfer.created` event,
 5. answers 201 with the transfer, which is `processing`.
+
+Without room it answers 409 `LIMIT_REACHED`, with how much may come in now
+and when more may. [What may leave](../limits.md) has the limits.
 
 After the answer, `kickBackgroundWork()` runs a short drain, so the
 bank usually has the deposit a moment later. The ledger is not touched
@@ -114,10 +118,10 @@ The route is idempotent and names the transfer as its resource. A
 replay under the same key answers the stored 201 while the transfer is
 under way, and 409 `IDEMPOTENCY_RESOURCE_CLOSED` once it failed or was
 returned, so an old success is never sent for money that did not come.
-The transfer keeps the key under the unique index
-`transfers_idempotency_key`, so the same key after its idempotency
-record was purged fails there, and the route answers 409
-`IDEMPOTENCY_CONFLICT`: the key is spent.
+The transfer's id is made from the customer and the key, and the row
+keeps the key under the unique index `transfers_idempotency_key`. So the
+same key after its idempotency record was purged fails there, and the
+route answers 409 `IDEMPOTENCY_CONFLICT`: the key is spent.
 
 ## Background work
 
@@ -148,7 +152,7 @@ watching, then the wait doubles up to a minute (`statusCheckDelaySeconds`).
 ### When the bank sends it back
 
 A return reverts what the ledger holds for the transfer, last journal
-first, in one savepoint. What was posted is read from the ledger, not
+first, in one post. What was posted is read from the ledger, not
 guessed from the state.
 
 The bank's reason is mapped to a code the app knows before it is
@@ -162,7 +166,9 @@ balance. If the customer has spent it, the ledger refuses: a customer
 balance never goes below zero. Then the transfer is parked with the
 reason `LATE_RETURN_UNCOVERED`, the ledger stays as it was, and an audit
 row at `high` severity tells staff. The app never forces a negative
-balance. The customer sees the deposit as in review.
+balance. The customer sees the deposit as in review. A person marks it
+returned once the customer has the money again, or keeps it settled. Then
+the platform bears the loss, and the bank is not asked about it any more.
 
 ## The return window
 
@@ -207,14 +213,17 @@ park, has nobody to ask and starts no watch.
 
 A return within the window takes the amount back out of the customer's
 available balance. If they spent it, the ledger refuses and the
-transfer is parked (above). A product can avoid that case by holding
-deposited money from withdrawal until the window has passed, and
-letting it be spent inside the platform meanwhile. The starter does not
-do that by default: with a window of 60 days it would keep a new
-customer's first deposit out of reach for two months, and which money
-to hold, for how long and for whom is a decision about risk that each
-product makes for itself. The parked late return is the place where
-such a rule would show its worth.
+transfer is parked (above).
+
+To make that rare, a deposit cannot leave for the first
+`DEPOSIT_HOLD_DAYS` days, 5 unless you set it. It can be traded and
+converted meanwhile. A return in those days finds the value on the platform,
+unless the customer bought shares with it. As dollars it is booked at once,
+and as ACUSD it is parked for a person. The hold is much shorter than the
+window: 60 days would keep a new customer's first deposit out of reach for
+two months. So a return after the hold can still find the money gone. How long to hold,
+and for whom, is a decision about risk that each product makes for itself
+([what may leave](../limits.md#money-the-bank-can-still-take-back)).
 
 ## The retry lane
 
@@ -237,6 +246,10 @@ keep a customer waiting with no one watching. The lane has four exits:
    person asks it before the deposit is ended.
 4. **After 40 status checks without an answer** the transfer is parked
    with `STATUS_CHECKS_EXHAUSTED`.
+5. **A deposit of a frozen account fails** with `ACCOUNT_FROZEN` when the
+   bank was never asked for it. One that an earlier try may have handed over
+   goes on, under the same key: the bank may have it, and the money stays in
+   the account ([freezing an account](account-freeze.md)).
 
 Under those, a transfer whose event died for any other reason stays
 where it is. The status sweeper leaves a transfer alone while an event
@@ -283,7 +296,11 @@ return for this. The stored reason code stays on the server.
 
 The timeline comes from the transitions log through `toTimeline`. A
 move the customer should not read, such as a hand-over or a parked
-transfer in the lane, is left out.
+transfer in the lane, is left out. While the transfer is on its way, the
+page adds the step still to come in grey, "Money arrives"
+(`transferSteps`), and says how long that usually takes
+(`usualSeconds`). One that takes far longer reads "Later than usual".
+One in review promises nothing: how that ends is not known.
 
 `/app/transfers/{id}` asks again until the transfer is final, and each
 ask also starts a short run of background work. It asks every two
@@ -292,8 +309,14 @@ and from ten minutes on once a minute, so a transfer in review for days
 costs little; coming back to the tab asks at once (`pollInterval`). A
 4xx answer stops the asking. A check that fails leaves the transfer on
 screen with a line that says so. Once it is final the page stops asking
-and reads the balances again. `/app/transfers` asks again for its first
-page only, while a transfer on it is under way.
+and reads the balances and the total again. `/app/transfers` asks again
+for its first page only, while a transfer on it is under way.
+
+The home page follows along. The deposit is on its list of latest
+activity, and the dollars under "What you hold" say "more on its way".
+That amount is not in the total before it has arrived. When it has, the
+total and its chart are read again, so it counts as money in and never as
+a gain (`usePortfolioHistory`).
 
 A completed deposit can still be sent back while its return window
 lasts, and only a run of background work books the return. So reading
@@ -308,9 +331,9 @@ pnpm dev
 ```
 
 Sign in as Jordan Lee, open `/app/deposit`, and deposit `120.00`. The
-page shows "Processing", and the balance shows the amount as pending.
-About 20 seconds later (`MOCK_SETTLE_SECONDS`) the deposit is
-completed and the amount is available.
+page shows "Processing", and the home page shows the amount as more on
+its way. About 20 seconds later (`MOCK_SETTLE_SECONDS`) the deposit is
+completed and the amount is in the total.
 
 Amounts ending in certain cents take the rare paths. See the table in
 [docs/providers/rails.md](../providers/rails.md#magic-amounts): `120.13`

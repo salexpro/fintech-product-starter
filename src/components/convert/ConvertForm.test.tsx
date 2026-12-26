@@ -37,6 +37,8 @@ function renderForm(
   options: {
     facts?: EligibilityFacts
     onCreated?: () => void
+    /** What they have in dollars, where the test is about that. */
+    dollars?: string
     /** Leave the balances out of the cache, for the form to load. */
     noBalances?: boolean
     /** As the customer area renders it in demo mode. */
@@ -49,7 +51,16 @@ function renderForm(
   client.setQueryData(capabilitiesQueryKey, {
     capabilities: capabilitiesFor(options.facts ?? verified),
   })
-  if (!options.noBalances) client.setQueryData(balancesQueryKey, balances)
+  if (!options.noBalances) {
+    const { dollars } = options
+    client.setQueryData(balancesQueryKey, {
+      balances: balances.balances.map((balance) =>
+        dollars && balance.asset.code === 'USD'
+          ? { ...balance, available: dollars }
+          : balance
+      ),
+    })
+  }
   return render(
     <QueryClientProvider client={client}>
       <DemoCapsProvider on={options.demoCaps ?? false}>
@@ -82,8 +93,9 @@ const balances = {
 }
 
 const amount = () => screen.getByRole('textbox', { name: 'Amount' })
-const button = () =>
-  screen.getByRole('button', { name: /^(Convert|Enter|Converting)/ })
+const button = () => screen.getByRole('button', { name: /^Convert/ })
+/** What the form says is wrong. Each of these is said once. */
+const alerts = () => screen.queryAllByRole('alert').map((a) => a.textContent)
 
 /** Every tab points at a panel that exists, and the active one holds the form. */
 function expectTabsWithPanels() {
@@ -94,9 +106,7 @@ function expectTabsWithPanels() {
   }
   const active = screen.getByRole('tabpanel')
   expect(within(active).getByRole('textbox')).toBeVisible()
-  expect(
-    within(active).getByRole('button', { name: /^(Buy|Sell|Enter|Convert)/ })
-  ).toBeVisible()
+  expect(within(active).getByRole('button', { name: /^Convert/ })).toBeVisible()
 }
 
 describe('ConvertForm', () => {
@@ -112,6 +122,38 @@ describe('ConvertForm', () => {
     )
   })
 
+  it.each(['5000', '999999'])(
+    'names one largest amount in demo mode, the cap, for %s dollars',
+    async (typed) => {
+      renderForm({ demoCaps: true })
+      await userEvent.type(amount(), typed)
+      expect(button()).toHaveTextContent(/^Convert$/)
+      await userEvent.click(button())
+      expect(alerts()).toEqual([
+        'In the demo, a conversion is at most $2,000.00.',
+      ])
+      expect(posts()).toEqual([])
+    }
+  )
+
+  it('fills in with Max all they have, and in demo mode no more than the cap', async () => {
+    const max = async (demoCaps: boolean) => {
+      const { unmount } = renderForm({ demoCaps, dollars: '7719.79' })
+      await userEvent.click(screen.getByRole('button', { name: 'Max' }))
+      const value = (amount() as HTMLInputElement).value
+      unmount()
+      return value
+    }
+    expect(await max(false)).toBe('7,719.79')
+    expect(await max(true)).toBe('2,000.00')
+  })
+
+  it('leaves an amount within the cap to the usual checks in demo mode', async () => {
+    renderForm({ demoCaps: true })
+    await userEvent.type(amount(), '50')
+    expect(button()).toHaveTextContent('Convert $50.00')
+  })
+
   it('renders the panel of each direction under its tab', async () => {
     renderForm()
     expectTabsWithPanels()
@@ -119,29 +161,39 @@ describe('ConvertForm', () => {
     expectTabsWithPanels()
   })
 
-  it('asks for an amount, then offers the conversion with what it gives', async () => {
+  it('says under the field what is missing after a press, then offers the conversion with what it gives', async () => {
     renderForm()
-    expect(button()).toHaveTextContent('Enter an amount')
-    await userEvent.type(amount(), '40')
-    expect(button()).toHaveTextContent('Convert to ACUSD')
+    expect(button()).toHaveTextContent(/^Convert$/)
     expect(button()).toBeEnabled()
+    expect(button()).toHaveClass('h-12', 'w-full')
+    expect(alerts()).toEqual([])
+
+    await userEvent.click(button())
+    expect(alerts()).toEqual(['Enter an amount.'])
+    await waitFor(() => expect(amount()).toHaveFocus())
+    expect(posts()).toEqual([])
+
+    await userEvent.type(amount(), '40')
+    expect(alerts()).toEqual([])
+    expect(button()).toHaveTextContent('Convert $40.00')
     expect(screen.getByText('You get').parentElement).toHaveTextContent(
       '40.00 ACUSD'
     )
   })
 
-  it('checks a burn against the ACUSD held', async () => {
+  it('checks a burn against the ACUSD held, and names what it takes', async () => {
     renderForm()
     await userEvent.click(screen.getByRole('tab', { name: 'To dollars' }))
     await userEvent.type(amount(), '12.51')
-    expect(button()).toBeDisabled()
-    expect(button()).toHaveAccessibleDescription(
-      'You do not have enough ACUSD for this.'
-    )
+    expect(button()).toHaveTextContent(/^Convert$/)
+    await userEvent.click(button())
+    expect(alerts()).toEqual(['You do not have enough ACUSD for this.'])
+    expect(posts()).toEqual([])
+
     await userEvent.clear(amount())
     await userEvent.type(amount(), '12.50')
-    expect(button()).toHaveTextContent('Convert to dollars')
-    expect(button()).toBeEnabled()
+    expect(alerts()).toEqual([])
+    expect(button()).toHaveTextContent('Convert 12.50 ACUSD')
   })
 
   it('says when the balance did not load, and loads it again on request', async () => {
@@ -178,7 +230,7 @@ describe('ConvertForm', () => {
     expect(button()).toBeDisabled()
 
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    await waitFor(() => expect(button()).toHaveTextContent('Enter an amount'))
+    await waitFor(() => expect(button()).toBeEnabled())
     expect(reads).toBe(2)
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
@@ -206,9 +258,9 @@ describe('ConvertForm', () => {
   it('tells the smallest conversion', async () => {
     renderForm()
     await userEvent.type(amount(), '0.5')
-    expect(button()).toHaveAccessibleDescription(
-      'The smallest conversion is $1.00.'
-    )
+    await userEvent.click(button())
+    expect(alerts()).toEqual(['The smallest conversion is $1.00.'])
+    expect(posts()).toEqual([])
   })
 
   it('is closed for an account that may not convert', () => {
@@ -220,11 +272,11 @@ describe('ConvertForm', () => {
     })
     expect(button()).toBeDisabled()
     expect(button()).toHaveAccessibleDescription(
-      'Your account is restricted for now. Contact support to learn more.'
+      'Your account is paused. You can see everything and move nothing. Contact support.'
     )
   })
 
-  it('loads the balances again after a 409 for missing money, and closes the button', async () => {
+  it('loads the balances again after a 409 for missing money, and says it once', async () => {
     let balanceReads = 0
     fetchMock.mockImplementation(async (input) => {
       const request = input as Request
@@ -271,13 +323,17 @@ describe('ConvertForm', () => {
     await userEvent.type(amount(), '40')
     await userEvent.click(button())
 
+    // Under the amount, in the words of the server, and nowhere else
+    const refusal = 'You do not have that much available.'
+    await waitFor(() => expect(alerts()).toEqual([refusal]))
+    await waitFor(() => expect(amount()).toHaveFocus())
     await waitFor(() => expect(balanceReads).toBe(1))
-    await waitFor(() => expect(button()).toBeDisabled())
-    expect(button()).toHaveAccessibleDescription(
-      'You do not have enough dollars for this.'
-    )
+    // Checked against the balance the ledger has now: nothing more is
+    // sent, and it still says it once
+    await waitFor(() => expect(button()).not.toHaveTextContent('40'))
     await userEvent.click(button())
     expect(posts()).toHaveLength(1)
+    expect(alerts()).toEqual([refusal])
   })
 
   it('moves focus to the field the server refused, with its error', async () => {

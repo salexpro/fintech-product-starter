@@ -2,6 +2,7 @@ import 'server-only'
 
 import { z } from 'zod'
 
+import { CHART_RANGES } from '~domain/market/history'
 import { MARKET_ERROR_CODES } from '~domain/market/quote'
 import { INSTRUMENTS, type InstrumentSymbol } from '~domain/money/assets'
 
@@ -54,6 +55,12 @@ export const instrumentSchema = z
   })
   .meta({ id: 'Instrument' })
 
+export const chartRangeSchema = z.enum(CHART_RANGES).meta({
+  id: 'ChartRange',
+  description:
+    'How far back a chart goes: a day, a week, 30 days or 90 days. A day here is the last 24 hours.',
+})
+
 /** For the `problems` of a route that needs a price. */
 export const priceUnavailableProblem: RouteProblem = {
   status: 503,
@@ -105,6 +112,41 @@ export const getQuoteContract = defineContract({
   },
   responses: {
     200: { description: 'The quote.', body: quoteSchema },
+  },
+  problems: [priceUnavailableProblem],
+})
+
+export const getPriceHistoryContract = defineContract({
+  operationId: 'getPriceHistory',
+  method: 'GET',
+  path: '/api/v1/instruments/{symbol}/history',
+  summary: 'What one instrument cost over time',
+  description:
+    'Prices for a chart, oldest first. They fall on whole steps of the clock, such as every hour for a week, so the past keeps its shape between two calls. The first is a full range old or a little more. The last is the quote of now. A quote, a fill and this list never disagree about the price of a moment.',
+  tag: 'Trading',
+  auth: 'session',
+  permission: null,
+  stepUp: null,
+  idempotent: false,
+  resource: null,
+  rateLimit: { limit: 120, windowSeconds: 60 },
+  request: {
+    params: z.object({ symbol: instrumentSymbolSchema }),
+    query: z.object({ range: chartRangeSchema }),
+  },
+  responses: {
+    200: {
+      description: 'The prices.',
+      body: z.object({
+        symbol: instrumentSymbolSchema,
+        range: chartRangeSchema,
+        points: z.array(
+          z
+            .object({ at: z.iso.datetime(), price: decimalAmountSchema })
+            .meta({ id: 'PricePoint' })
+        ),
+      }),
+    },
   },
   problems: [priceUnavailableProblem],
 })

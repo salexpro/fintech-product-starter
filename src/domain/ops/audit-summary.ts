@@ -23,6 +23,7 @@ import type { Json } from '../shared/json'
 export const AUDIT_SUMMARY_FIELDS = {
   state: 'State',
   status: 'Status',
+  level: 'Level',
   reason: 'Reason',
   note: 'Note',
   outcome: 'Outcome',
@@ -36,16 +37,30 @@ export const AUDIT_SUMMARY_FIELDS = {
   type: 'Type',
   asset: 'Asset',
   amount: 'Amount',
+  requestedBy: 'Asked for by',
+  approvalId: 'Approval request',
+  request: 'Asked for',
   scope: 'Scope',
   method: 'Method',
   singleUse: 'Single use',
   retryAllowed: 'Can try again',
   parkedFrom: 'State before parking',
+  customerFreezes: 'Freezes of the account',
   aggregateType: 'Record type',
   aggregateId: 'Record',
   attempts: 'Attempts',
   revoked: 'Sessions ended',
   customerId: 'Customer',
+  keyName: 'Key',
+  passkeyName: 'Passkey',
+  prefix: 'Prefix',
+  scopes: 'Scopes',
+  overlap: 'Old secret',
+  host: 'Host',
+  eventTypes: 'Events',
+  check: 'Check',
+  subject: 'Subject',
+  takenBy: 'Taken by',
 } as const satisfies Record<string, string>
 
 export type AuditSummaryField = keyof typeof AUDIT_SUMMARY_FIELDS
@@ -57,6 +72,25 @@ export interface AuditChange {
   before: string | null
   after: string | null
 }
+
+/** The fields that hold the user id of somebody besides who acted. */
+const PERSON_FIELDS: ReadonlySet<AuditSummaryField> = new Set([
+  'requestedBy',
+  'takenBy',
+])
+
+/**
+ * The user ids the changes of a row hold, so that a screen can say who they
+ * are: a row keeps ids, and a person reads names.
+ */
+export const peopleIn = (changes: readonly AuditChange[]): string[] => [
+  ...new Set(
+    changes
+      .filter(({ field }) => PERSON_FIELDS.has(field))
+      .flatMap(({ before, after }) => [before, after])
+      .filter((id) => id !== null)
+  ),
+]
 
 /** The longest text a summary shows of one value. */
 const MAX_TEXT = 120

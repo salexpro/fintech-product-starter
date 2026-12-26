@@ -7,7 +7,10 @@ import {
 import { randomUUID } from 'node:crypto'
 
 import type { PersonaKey } from '~domain/demo/personas'
+import { eventTypeWords } from '~domain/outbox/words'
 
+import { endCoolOffs, endDepositHolds } from './database'
+import { dollars } from './money'
 import { freshCode } from './personas'
 
 /**
@@ -27,6 +30,25 @@ export function statusOf(page: Page) {
 }
 
 /**
+ * Answers the dialog that asks for a code. Where the code is for one
+ * payment, the dialog is named after it: "Withdraw $57.66".
+ */
+export async function enterFreshCode(
+  page: Page,
+  who: PersonaKey,
+  title = 'Verify it is you',
+  /** Called while the dialog asks, before the code is typed. */
+  whileAsked?: (dialog: Locator) => Promise<void>
+) {
+  const dialog = page.getByRole('dialog', { name: title, exact: true })
+  await expect(dialog).toBeVisible()
+  await whileAsked?.(dialog)
+  await dialog
+    .getByRole('textbox', { name: 'Authenticator code' })
+    .fill(await freshCode(who))
+}
+
+/**
  * Asks for a deposit from the first linked account and ends on the
  * transfer's own page. Returns the transfer's id.
  */
@@ -35,15 +57,21 @@ export async function requestDeposit(page: Page, amount: string) {
   await page.getByRole('textbox', { name: 'Amount' }).fill(amount)
   await page.getByRole('combobox', { name: 'From' }).click()
   await page.getByRole('option', { name: /^Everyday checking/ }).click()
-  await page.getByRole('button', { name: 'Deposit', exact: true }).click()
+  await page
+    .getByRole('button', { name: `Deposit ${dollars(amount)}`, exact: true })
+    .click()
   await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
   return page.url().split('/').pop() as string
 }
 
-/** A deposit that has arrived: asked for, and waited for on its page. */
+/**
+ * A deposit that has arrived: asked for, and waited for on its page. It can
+ * leave as well, since the days in which it could not are over.
+ */
 export async function depositAndWait(page: Page, amount: string) {
   const id = await requestDeposit(page, amount)
   await expect(statusOf(page)).toHaveText('Completed', BACKGROUND)
+  await endDepositHolds()
   return id
 }
 
@@ -65,6 +93,17 @@ async function newestTransfer(page: Page) {
     transfers: { id: string }[]
   }
   return transfers[0]?.id
+}
+
+/**
+ * The window that asks for a code for one payment or one address. It is
+ * named after what the code approves, and says who gets it.
+ */
+async function codeFor(page: Page, title: string, to: string) {
+  const dialog = page.getByRole('dialog', { name: title, exact: true })
+  await expect(dialog.getByRole('definition').last()).toContainText(to)
+  await expect(dialog.getByText('approve this and nothing else')).toBeVisible()
+  return dialog
 }
 
 /**
@@ -105,14 +144,14 @@ export async function requestWithdrawal(
   await page.getByRole('textbox', { name: 'Amount' }).fill(amount)
   await page.getByRole('combobox', { name: 'To' }).click()
   await page.getByRole('option', { name: /^Everyday checking/ }).click()
-  await page.getByRole('button', { name: 'Withdraw', exact: true }).click()
+  const action = `Withdraw ${dollars(amount)}`
+  await page.getByRole('button', { name: action, exact: true }).click()
 
-  const dialog = page.getByRole('dialog', { name: 'Verify it is you' })
-  await expect(dialog.getByText('to send a withdrawal')).toBeVisible()
-  await whileAsked?.(dialog)
-  await dialog
-    .getByRole('textbox', { name: 'Authenticator code' })
-    .fill(await freshCode(who))
+  // The code is for this amount to this account, and the dialog says so
+  await enterFreshCode(page, who, action, async (dialog) => {
+    await expect(dialog.getByText(/^Everyday checking, /)).toBeVisible()
+    await whileAsked?.(dialog)
+  })
   await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
   return page.url().split('/').pop() as string
 }
@@ -124,7 +163,9 @@ export async function requestWithdrawal(
 export async function buyAtMarket(page: Page, symbol: string, shares: string) {
   await page.goto(`/app/trade/${symbol}`)
   await page.getByRole('textbox', { name: 'Shares' }).fill(shares)
-  await page.getByRole('button', { name: `Buy ${symbol}` }).click()
+  await page
+    .getByRole('button', { name: `Buy ${shares} ${symbol}`, exact: true })
+    .click()
   await expect(page).toHaveURL(/\/app\/orders\/[\w-]+$/)
   return page.url().split('/').pop() as string
 }
@@ -138,14 +179,43 @@ export async function convertToAcusd(page: Page, amount: string) {
   await page.getByRole('textbox', { name: 'Amount' }).fill(amount)
   // The form says what it gives before anything is sent
   await expect(page.getByText(`${amount} ACUSD`)).toBeVisible()
-  await page.getByRole('button', { name: 'Convert to ACUSD' }).click()
+  await page
+    .getByRole('button', { name: `Convert ${dollars(amount)}`, exact: true })
+    .click()
   await expect(page).toHaveURL(/[?&]conversion=[\w-]+/)
   return new URL(page.url()).searchParams.get('conversion') as string
 }
 
-async function choose(page: Page, question: string, answer: string) {
+export async function choose(page: Page, question: string, answer: string) {
   await page.getByRole('combobox', { name: question }).click()
   await page.getByRole('option', { name: answer, exact: true }).click()
+}
+
+/**
+ * Releases a hold, or asks a second person to: the button, a reason in the
+ * dialog that says what it is about, then a code for that and no other.
+ */
+export async function releaseHold(
+  page: Page,
+  who: PersonaKey,
+  options: {
+    label: 'Release' | 'Ask to release'
+    /** As the page writes it: "$57.66". */
+    amount: string
+    reason: string
+    /** Called with the dialog that asks for the reason. */
+    whileAsked?: (dialog: Locator) => Promise<void>
+  }
+) {
+  const { label, amount, reason } = options
+  await page.getByRole('button', { name: label, exact: true }).click()
+  const confirm = page.getByRole('dialog', { name: `${label} ${amount}?` })
+  await options.whileAsked?.(confirm)
+  await choose(page, 'Why it is released', reason)
+  await confirm.getByRole('button', { name: label, exact: true }).click()
+  await enterFreshCode(page, who, `${label} ${amount}`, async (dialog) => {
+    await expect(dialog.getByText(reason, { exact: true })).toBeVisible()
+  })
 }
 
 /**
@@ -157,6 +227,7 @@ async function choose(page: Page, question: string, answer: string) {
 async function setPause(
   page: Page,
   who: PersonaKey,
+  /** In words, as the buttons say it (src/domain/outbox/words.ts). */
   type: string,
   turn: { label: 'Pause' | 'Run again'; title: string; reason: string }
 ) {
@@ -192,15 +263,16 @@ export async function pauseEventType(
   type: string
 ) {
   await page.goto('/ops/outbox')
-  await setPause(page, who, type, {
+  const words = eventTypeWords(type)
+  await setPause(page, who, words, {
     label: 'Pause',
-    title: `Pause ${type}?`,
+    title: `Pause "${words}"?`,
     reason: 'Planned work on the system',
   })
   return () =>
-    setPause(page, who, type, {
+    setPause(page, who, words, {
       label: 'Run again',
-      title: `Let ${type} run again?`,
+      title: `Let "${words}" run again?`,
       reason: 'The planned work is done',
     })
 }
@@ -212,6 +284,7 @@ export async function pauseEventType(
  */
 export async function sendOnboardingToReviewer(page: Page) {
   await page.goto('/app/onboarding')
+  await page.getByRole('button', { name: 'For myself' }).click()
   await expect(page.getByText('Not started').first()).toBeVisible()
   await choose(page, 'Country you live in', 'Portugal')
   await choose(page, 'Employment status', 'Employed')
@@ -275,4 +348,81 @@ export async function transferOf(page: Page, id: string) {
     transfer: { state: string; final: boolean }
   }
   return transfer
+}
+
+/** What a person answers about a new address, as the form's lists say it. */
+export interface AddressAnswers {
+  label: string
+  address: string
+  /** The provider that holds it, or null for a wallet of one's own keys. */
+  provider: string | null
+  /** The name of another person who receives there. */
+  recipient?: string
+}
+
+/**
+ * Adds an address to the list on the withdraw page, behind a code, and
+ * then lets its cool-off of a day pass: the one thing a journey cannot
+ * wait for, so the database is told that it did.
+ */
+export async function addAddress(
+  page: Page,
+  who: PersonaKey,
+  answers: AddressAnswers
+) {
+  await page.goto('/app/withdraw')
+  await page.getByRole('textbox', { name: 'Name' }).fill(answers.label)
+  await page.getByRole('textbox', { name: 'Address' }).fill(answers.address)
+  await choose(
+    page,
+    'What kind of wallet is it?',
+    answers.provider === null
+      ? 'A private wallet (own keys)'
+      : 'At an exchange or provider'
+  )
+  if (answers.provider !== null) {
+    await choose(page, 'Provider', answers.provider)
+  }
+  await choose(
+    page,
+    'Who receives the money?',
+    answers.recipient ? 'Another person' : 'You'
+  )
+  if (answers.recipient) {
+    await page
+      .getByRole('textbox', { name: 'Their full name' })
+      .fill(answers.recipient)
+  }
+  await page.getByRole('button', { name: 'Add address' }).click()
+  // Each address takes a code of its own
+  const dialog = await codeFor(page, 'Add an address', answers.address)
+  await dialog
+    .getByRole('textbox', { name: 'Authenticator code' })
+    .fill(await freshCode(who))
+  await expect(
+    page.getByRole('listitem').filter({ hasText: answers.address })
+  ).toBeVisible()
+  await endCoolOffs()
+}
+
+/**
+ * Sends ACUSD to an address on the list, behind a code of its own. Ends
+ * on the transfer's page and returns its id.
+ */
+export async function sendToAddress(
+  page: Page,
+  who: PersonaKey,
+  label: string,
+  amount: string
+) {
+  await page.goto('/app/withdraw')
+  await page.getByRole('radio', { name: /^To an address/ }).check()
+  await page.getByRole('textbox', { name: 'Amount' }).fill(amount)
+  await page.getByRole('combobox', { name: 'To', exact: true }).click()
+  await page.getByRole('option', { name: new RegExp(`^${label}, `) }).click()
+  const action = `Send ${amount} ACUSD`
+  await page.getByRole('button', { name: action, exact: true }).click()
+  await enterFreshCode(page, who, action)
+  await expect(page).toHaveURL(/\/app\/transfers\/[\w-]+$/)
+  return page.url().split('/').pop() as string
 }

@@ -25,6 +25,7 @@ The app talks to an interface, `AuthAdapter`
 | `credentialKind`                    | A person in a browser, or a machine credential                                             |
 | `stepUp.methods`                    | How this user can prove a second factor right now                                          |
 | `stepUp.verify`                     | Whether a proof holds, as evidence: method and time                                        |
+| `passkeys`                          | The person's passkeys: list, add, rename, remove. Null when the provider keeps them itself |
 | `sessions.revokeOthers`             | Ends the user's other sessions                                                             |
 | `users.find`, `findMany` and `list` | The user directory, for the ops console. `findMany` names the people on a page in one call |
 
@@ -41,7 +42,7 @@ The app talks to an interface, `AuthAdapter`
 - **Better Auth is the default.** It runs inside the app and stores
   users, sessions and rate limits in Postgres, in tables under `auth_`.
   Sign-in is email and password, with an authenticator app (TOTP) as the
-  second factor. Sign-up is off unless `AUTH_SIGN_UP_ENABLED` is true.
+  second factor, or a passkey ([ADR 0016](0016-passkeys.md)). Sign-up is off unless `AUTH_SIGN_UP_ENABLED` is true.
 - **Auth0 and Clerk are stubs.** Their claim mapping is written and
   tested as pure functions: `amr` and `auth_time` for Auth0, the factor
   age in `fva` for Clerk. Reading and verifying the token needs their
@@ -90,10 +91,11 @@ Better Auth stores and compares the code itself
 
 That limit only holds if the route is the only place a code can be
 tried. So the app refuses `/two-factor/verify-totp` for a caller who has
-a session and a confirmed authenticator, with the same answer for a
-right and a wrong code. The endpoint keeps its two real jobs: the code
-at sign-in, where there is no session yet and Better Auth counts wrong
-tries, and the code that confirms enrolment.
+a session, with the same answer for a right and a wrong code. The endpoint
+keeps one job: the code at sign-in, where there is no session yet and Better
+Auth counts wrong tries. The code that confirms enrolment goes to a route of
+the app, since the backup codes and an audit row have to be written with it
+([ADR 0027](0027-recovery-opens-the-door-not-the-safe.md)).
 
 The code generator is `@better-auth/utils/otp`, the function Better Auth
 itself calls, so the two can never disagree about what a valid code is.
@@ -117,8 +119,8 @@ leave no audit row:
   secret back, or replace the authenticator, and then pass every
   step-up check.
 
-**Decision: a closed list.** `served-endpoints.ts` names the five
-endpoints the app serves (six with sign-up on), and everything else
+**Decision: a closed list.** `served-endpoints.ts` names the seven
+endpoints the app serves (eight with sign-up on), and everything else
 answers 404. A test asks Better Auth for every endpoint it registered
 and checks that each one off the list is refused, so an endpoint that
 an upgrade or a new plugin adds stays closed until someone lists it on
@@ -143,13 +145,13 @@ on the server. Server calls are not affected by the list.
 - The app decrypts a secret that belongs to Better Auth's schema. An
   upgrade that changes how the secret is stored breaks step-up, and the
   contract suite and the spike test are there to say so first.
-- Backup codes, passkeys, password reset and email verification are not
-  wired. Better Auth has them, and they are the next things to add. Each
-  one starts by adding its endpoints to the closed list, or by putting
-  them behind a route of the app.
-- A user cannot remove or replace an authenticator yet. Better Auth's
-  own endpoint for it is closed, because the password alone would be
-  enough. It needs a route behind the `security:change` step-up.
+- Email verification is not wired. Better Auth has it. It starts by adding
+  its endpoints to the closed list, or by putting them behind a route of the
+  app.
+- Backup codes, a new password and another authenticator app came later. They
+  are the app's own, since each has to hold the money for a day in the same
+  transaction ([ADR 0027](0027-recovery-opens-the-door-not-the-safe.md)).
+  Better Auth's endpoints for them stay closed.
 - Better Auth limits its own endpoints by client address, read from
   `x-forwarded-for`. That is right behind a proxy that overwrites the
   header, as Vercel does. Behind any other proxy, set

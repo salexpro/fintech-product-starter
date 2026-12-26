@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 
-import { and, desc, eq, like, sql } from 'drizzle-orm'
+import { and, desc, eq, sql } from 'drizzle-orm'
 import {
   afterAll,
   afterEach,
@@ -25,8 +25,6 @@ import {
   conversions,
   idempotencyRecords,
   stateTransitions,
-  ledgerAccounts,
-  ledgerBalances,
   outboxEvents,
 } from '~server/db/schema'
 import type { RouteContext } from '~server/http/define-route'
@@ -55,6 +53,7 @@ import {
 } from '~test/setup/test-auth'
 import { createTestCustomer, fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { heldBy } from '~test/setup/test-ledger'
 
 import { GET as getConversionRoute } from './[conversionId]/route'
 import {
@@ -263,17 +262,9 @@ async function expectLedgerClean() {
     .where(sql`${conversions.state} in ('locked', 'submitted')`)
   expect(open).toEqual([])
 
-  const leftOver = await t.db
-    .select({ code: ledgerAccounts.code, bucket: ledgerBalances.bucket })
-    .from(ledgerBalances)
-    .innerJoin(ledgerAccounts, eq(ledgerAccounts.id, ledgerBalances.accountId))
-    .where(
-      and(
-        like(ledgerAccounts.code, 'cust:%'),
-        sql`${ledgerBalances.bucket} in ('locked', 'due', 'pending')`,
-        sql`${ledgerBalances.amount} <> 0`
-      )
-    )
+  const leftOver = (await heldBy(t, 'customer')).filter(
+    ({ bucket, amount }) => bucket !== 'available' && amount !== 0n
+  )
   expect(leftOver).toEqual([])
 
   // With nothing in flight, the dollars in the reserve back every ACUSD
@@ -984,7 +975,27 @@ describe('refusals and replays', () => {
     expect((await problemOf(replay)).code).toBe('IDEMPOTENCY_RESOURCE_CLOSED')
   })
 
-  it('answers a key whose record was purged as spent, from the unique index on the conversion', async () => {
+  it('answers a key that a record with another id holds as spent, from the index on the key', async () => {
+    const who = await holder(100_00n)
+    const body = { direction: 'mint', amount: '25' } as const
+    expect((await convert(who, body, crypto.randomUUID())).status).toBe(201)
+    // A record from before ids were made from the key
+    const key = crypto.randomUUID()
+    const mine = eq(conversions.customerId, who.customer.id)
+    await t.db.update(conversions).set({ idempotencyKey: key }).where(mine)
+
+    const again = await convert(who, body, key)
+    expect(again.status).toBe(409)
+    expect((await problemOf(again)).code).toBe('IDEMPOTENCY_CONFLICT')
+    expect(
+      await t.db.select({ id: conversions.id }).from(conversions).where(mine)
+    ).toHaveLength(1)
+
+    await work()
+    await advance(DELAY_SECONDS + 5)
+  })
+
+  it('answers a key whose record was purged as spent, from the id of the conversion', async () => {
     const who = await holder(100_00n)
     const key = crypto.randomUUID()
     const body = { direction: 'mint', amount: '25' } as const

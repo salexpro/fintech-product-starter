@@ -1,4 +1,4 @@
-import { and, eq, lt } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import {
   afterAll,
   afterEach,
@@ -7,31 +7,46 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from 'vitest'
 
+import { reverseJournal } from '~domain/ledger/journal'
 import {
   depositInitiated,
   depositSettled,
   mintAccepted,
   mintConfirmed,
   mintLocked,
+  withdrawalLocked,
 } from '~domain/ledger/templates'
+import { requestDigest as digestOf } from '~domain/step-up/digest'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import { setRoles } from '~server/authz/roles'
 import { overrideScreening } from '~server/compliance/screening'
 import { customerOfUser } from '~server/customers'
 import { withTx } from '~server/db/client'
+import { requestRecordId } from '~server/db/record-id'
 import {
   customers,
+  auditLog,
   idempotencyRecords,
-  ledgerBalances,
   stepUpGrants,
   transfers,
 } from '~server/db/schema'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
-import { customerBalances, health, post } from '~server/ledger'
+import {
+  customerBalances,
+  health,
+  LedgerOutcomeUnknownError,
+} from '~server/ledger'
+import { addDestination as addAddress } from '~server/transfers/destinations'
+import { travelRuleProvider } from '~server/providers/travelRule'
+import {
+  createMockTravelRule,
+  MOCK_COUNTERPARTIES,
+} from '~server/providers/travelRule/mock'
 import { runBackgroundWork } from '~server/work/run'
 import {
   createTestAuth,
@@ -43,6 +58,12 @@ import {
 } from '~test/setup/test-auth'
 import { fundTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { OWN_WALLET } from '~test/setup/test-transfer'
+import {
+  customersBelowZero,
+  postJournals as post,
+  storeOfRun,
+} from '~test/setup/test-ledger'
 
 import { POST as createDeposit } from './v1/deposits/route'
 import { DELETE as removeDestination } from './v1/destinations/[destinationId]/route'
@@ -86,20 +107,13 @@ beforeEach(() => overrideScreening(undefined))
 
 afterEach(async () => {
   expect((await health(t.db)).ok).toBe(true)
-  const negative = await t.db
-    .select()
-    .from(ledgerBalances)
-    .where(
-      and(
-        eq(ledgerBalances.accountKind, 'customer'),
-        lt(ledgerBalances.amount, 0n)
-      )
-    )
-  expect(negative).toEqual([])
+  expect(await customersBelowZero(t)).toEqual([])
 })
 
 interface Person {
   userId: string
+  email: string
+  password: string
   customerId: string | null
   totpSecret: string
   cookie: string
@@ -131,6 +145,8 @@ async function person(
   }
   return {
     userId: user.id,
+    email: user.email,
+    password: user.password,
     customerId,
     totpSecret,
     cookie: await signIn(testAuth, user),
@@ -199,13 +215,18 @@ const list = (who: Person, query: Record<string, string> = {}) =>
     query,
   })
 
-/** Verifies for a scope with the next authenticator code. */
-async function verify(who: Person, scope: string) {
+/** Verifies for one request, by its body, with the next authenticator code. */
+async function verify(
+  who: Person,
+  scope: 'withdrawal:create' | 'destination:add',
+  body: unknown
+) {
   clock = new Date(clock.getTime() + 30_000)
   const response = await call(verifyStepUp, 'POST', '/api/v1/step-up/verify', {
     cookie: who.cookie,
     body: {
       scope,
+      request: { body },
       method: 'totp',
       code: await currentTotp(who.totpSecret, clock),
     },
@@ -251,7 +272,7 @@ const checking = 'fs_demo_checking'
 
 /** ACUSD for a customer, minted from dollars as the product does. */
 async function fundAcusdFor(who: Person, cents: bigint) {
-  const reference = `test_mint_${crypto.randomUUID()}`
+  const reference = crypto.randomUUID()
   const customerId = who.customerId!
   const deposit = { transferId: reference, customerId, amount: cents }
   const mint = { conversionId: reference, customerId, usdAmount: cents }
@@ -397,13 +418,49 @@ describe('POST /api/v1/deposits', () => {
     expect(await transfersOf(jordan.customerId!)).toHaveLength(1)
   })
 
-  it('answers a key whose record was purged as spent, from the unique index on the transfer', async () => {
+  it('answers a key whose record was purged as spent, from the id of the transfer', async () => {
     const jordan = await person()
     const key = crypto.randomUUID()
     const body = { amount: '12.00', fundingSourceId: checking }
     expect((await deposit(jordan, body, key)).status).toBe(201)
     // As the daily job does after 24 hours
     await t.db.delete(idempotencyRecords).where(eq(idempotencyRecords.key, key))
+
+    const again = await deposit(jordan, body, key)
+
+    expect(again.status).toBe(409)
+    expect((await problemOf(again)).code).toBe('IDEMPOTENCY_CONFLICT')
+    expect(await transfersOf(jordan.customerId!)).toHaveLength(1)
+  })
+
+  it('takes a key in capital letters as the same key, also after its record was purged', async () => {
+    const jordan = await person()
+    const key = crypto.randomUUID()
+    const body = { amount: '12.00', fundingSourceId: checking }
+    expect((await deposit(jordan, body, key)).status).toBe(201)
+    const replay = await deposit(jordan, body, key.toUpperCase())
+    expect(replay.headers.get('idempotent-replayed')).toBe('true')
+    // As the daily job does after 24 hours
+    await t.db.delete(idempotencyRecords).where(eq(idempotencyRecords.key, key))
+
+    const again = await deposit(jordan, body, key.toUpperCase())
+
+    expect(again.status).toBe(409)
+    expect((await problemOf(again)).code).toBe('IDEMPOTENCY_CONFLICT')
+    expect(await transfersOf(jordan.customerId!)).toHaveLength(1)
+  })
+
+  it('answers a key that a record with another id holds as spent, from the index on the key', async () => {
+    const jordan = await person()
+    const body = { amount: '12.00', fundingSourceId: checking }
+    expect((await deposit(jordan, body)).status).toBe(201)
+    const [made] = await transfersOf(jordan.customerId!)
+    // A record from before ids were made from the key
+    const key = crypto.randomUUID()
+    await t.db
+      .update(transfers)
+      .set({ idempotencyKey: key })
+      .where(eq(transfers.id, made.id))
 
     const again = await deposit(jordan, body, key)
 
@@ -460,6 +517,53 @@ describe('POST /api/v1/deposits', () => {
 })
 
 describe('POST /api/v1/withdrawals', () => {
+  it('answers 503 when the ledger does not say whether the lock is in, and takes the same key again', async () => {
+    const jordan = await person()
+    await fundTestCustomer(t, jordan.customerId!, 200_00n)
+    const key = crypto.randomUUID()
+    const body = { amount: '75.25', fundingSourceId: checking }
+    await verify(jordan, 'withdrawal:create', body)
+
+    vi.spyOn(await storeOfRun(), 'post').mockRejectedValueOnce(
+      new LedgerOutcomeUnknownError()
+    )
+    const unknown = await withdraw(jordan, body, key)
+    expect(unknown.status).toBe(503)
+    expect(unknown.headers.get('retry-after')).toBe('5')
+    expect((await problemOf(unknown)).code).toBe('SERVICE_UNAVAILABLE')
+    expect(await transfersOf(jordan.customerId!)).toEqual([])
+
+    expect((await withdraw(jordan, body, key)).status).toBe(201)
+    expect(await usdOf(jordan.customerId!)).toEqual({
+      available: 124_75n,
+      locked: 75_25n,
+    })
+  })
+
+  it('answers a key whose lock was given back with no record as spent', async () => {
+    const jordan = await person()
+    const customerId = jordan.customerId!
+    await fundTestCustomer(t, customerId, 200_00n)
+    const key = crypto.randomUUID()
+    // The lock of a request that was lost, released by the platform
+    const lock = withdrawalLocked({
+      transferId: requestRecordId('transfers', customerId, key),
+      customerId,
+      asset: 'USD',
+      amount: 75_25n,
+    })
+    await withTx(t.db, (tx) => post(tx, lock, reverseJournal(lock)))
+    const body = { amount: '75.25', fundingSourceId: checking }
+    await verify(jordan, 'withdrawal:create', body)
+
+    const again = await withdraw(jordan, body, key)
+
+    expect(again.status).toBe(409)
+    expect((await problemOf(again)).code).toBe('IDEMPOTENCY_CONFLICT')
+    expect(await transfersOf(customerId)).toEqual([])
+    expect(await usdOf(customerId)).toEqual({ available: 200_00n, locked: 0n })
+  })
+
   it('asks for step-up, then locks the amount with the same key', async () => {
     const jordan = await person()
     await fundTestCustomer(t, jordan.customerId!, 200_00n)
@@ -474,7 +578,7 @@ describe('POST /api/v1/withdrawals', () => {
     })
     expect(await transfersOf(jordan.customerId!)).toEqual([])
 
-    await verify(jordan, 'withdrawal:create')
+    await verify(jordan, 'withdrawal:create', body)
     const created = await withdraw(jordan, body, key)
     expect(created.status).toBe(201)
     expect(await transferOf(created)).toMatchObject({
@@ -488,11 +592,8 @@ describe('POST /api/v1/withdrawals', () => {
       locked: 75_25n,
     })
 
-    // One grant, one withdrawal: the next one asks again
-    const next = await withdraw(jordan, {
-      amount: '1.00',
-      fundingSourceId: checking,
-    })
+    // One grant, one withdrawal: the same again asks again
+    const next = await withdraw(jordan, body)
     expect(next.status).toBe(403)
     expect((await problemOf(next)).code).toBe('STEP_UP_REQUIRED')
   })
@@ -500,9 +601,9 @@ describe('POST /api/v1/withdrawals', () => {
   it('answers INSUFFICIENT_FUNDS with nothing locked, and keeps the grant for the next try', async () => {
     const jordan = await person()
     await fundTestCustomer(t, jordan.customerId!, 50_00n)
-    await verify(jordan, 'withdrawal:create')
     const key = crypto.randomUUID()
     const body = { amount: '60.00', fundingSourceId: checking }
+    await verify(jordan, 'withdrawal:create', body)
 
     const refused = await withdraw(jordan, body, key)
     expect(refused.status).toBe(409)
@@ -532,13 +633,13 @@ describe('POST /api/v1/withdrawals', () => {
     const key = crypto.randomUUID()
     // The mock bank refuses an amount ending in 15
     const body = { amount: '25.15', fundingSourceId: checking }
-    await verify(jordan, 'withdrawal:create')
+    await verify(jordan, 'withdrawal:create', body)
     expect((await withdraw(jordan, body, key)).status).toBe(201)
     await work()
     expect((await transfersOf(jordan.customerId!))[0].state).toBe('failed')
     await t.db.delete(idempotencyRecords).where(eq(idempotencyRecords.key, key))
 
-    await verify(jordan, 'withdrawal:create')
+    await verify(jordan, 'withdrawal:create', body)
     const replay = await withdraw(jordan, body, key)
 
     expect(replay.status).toBe(409)
@@ -551,12 +652,10 @@ describe('POST /api/v1/withdrawals', () => {
   })
 
   it('needs the capability to withdraw, also with a grant', async () => {
+    const body = { amount: '10.00', fundingSourceId: checking }
     const sam = await person({ verified: false })
-    await verify(sam, 'withdrawal:create')
-    const refused = await withdraw(sam, {
-      amount: '10.00',
-      fundingSourceId: checking,
-    })
+    await verify(sam, 'withdrawal:create', body)
+    const refused = await withdraw(sam, body)
     expect(refused.status).toBe(403)
     expect((await problemOf(refused)).code).toBe('IDENTITY_NOT_VERIFIED')
 
@@ -565,11 +664,8 @@ describe('POST /api/v1/withdrawals', () => {
       .update(customers)
       .set({ status: 'restricted' })
       .where(eq(customers.id, restricted.customerId!))
-    await verify(restricted, 'withdrawal:create')
-    const blocked = await withdraw(restricted, {
-      amount: '10.00',
-      fundingSourceId: checking,
-    })
+    await verify(restricted, 'withdrawal:create', body)
+    const blocked = await withdraw(restricted, body)
     expect((await problemOf(blocked)).code).toBe('ACCOUNT_RESTRICTED')
   })
 
@@ -581,10 +677,9 @@ describe('POST /api/v1/withdrawals', () => {
       holdId: 'hold_route_test',
       reason: 'SCREENING_AMOUNT_LIMIT',
     }))
-    await verify(jordan, 'withdrawal:create')
-    const created = await transferOf(
-      await withdraw(jordan, { amount: '40.00', fundingSourceId: checking })
-    )
+    const body = { amount: '40.00', fundingSourceId: checking }
+    await verify(jordan, 'withdrawal:create', body)
+    const created = await transferOf(await withdraw(jordan, body))
     await work()
 
     const response = await read(jordan, created.id)
@@ -605,6 +700,162 @@ describe('POST /api/v1/withdrawals', () => {
     ]) {
       expect(text).not.toContain(secret)
     }
+  })
+})
+
+// Commission Delegated Regulation (EU) 2018/389, Article 5: the code is
+// for the amount and the payee the person agreed to, and a change of either
+// makes it void. See docs/adr/0023.
+describe('a code for one payment', () => {
+  const statusAndCode = async (response: Response) => [
+    response.status,
+    response.status === 201 ? null : (await problemOf(response)).code,
+  ]
+  const CREATED = [201, null]
+  const ASKED = [403, 'STEP_UP_REQUIRED']
+
+  /** A customer with 50 ACUSD, $50 and two addresses past their cool-off. */
+  async function sender() {
+    const who = await person()
+    const customerId = who.customerId!
+    await fundAcusdFor(who, 50_00n)
+    await fundTestCustomer(t, customerId, 50_00n)
+    const addressOf = async (label: string, byte: string) => {
+      const { id } = await withTx(t.db, (tx) =>
+        addAddress(tx, {
+          customerId,
+          label,
+          address: `0x${byte.repeat(20)}`,
+          details: OWN_WALLET,
+          actor: { type: 'user', id: who.userId },
+          now: clock,
+          coolOffHours: 0,
+        })
+      )
+      return id
+    }
+    return {
+      who,
+      customerId,
+      mine: await addressOf('Mine', '1a'),
+      other: await addressOf('Other', '2b'),
+    }
+  }
+
+  it('sends what it was asked for, to the address it was asked for, once', async () => {
+    const { who, customerId, mine, other } = await sender()
+    const five = { amount: '5.00', destinationId: mine }
+    await verify(who, 'withdrawal:create', five)
+
+    for (const another of [
+      { ...five, amount: '6.00' },
+      { ...five, amount: '5.01' },
+      { ...five, amount: '0.50' },
+      { ...five, destinationId: other },
+      { amount: '5.00', fundingSourceId: checking },
+    ]) {
+      expect(await statusAndCode(await withdraw(who, another))).toEqual(ASKED)
+    }
+    // Nothing was made and nothing was locked
+    expect(await transfersOf(customerId)).toEqual([])
+    expect(await usdOf(customerId)).toMatchObject({ locked: 0n })
+
+    const sent = await withdraw(who, five)
+    expect(sent.status).toBe(201)
+    expect(await transferOf(sent)).toMatchObject({
+      amount: '5.000000',
+      destination: { id: mine },
+    })
+    // The same again is another payment
+    expect(await statusAndCode(await withdraw(who, five))).toEqual(ASKED)
+    expect(await transfersOf(customerId)).toHaveLength(1)
+  })
+
+  it('does nothing in another session of the same person, or for somebody else', async () => {
+    const { who, customerId, mine } = await sender()
+    const five = { amount: '5.00', destinationId: mine }
+    await verify(who, 'withdrawal:create', five)
+
+    const elsewhere = { ...who, cookie: await signIn(testAuth, who) }
+    expect(await statusAndCode(await withdraw(elsewhere, five))).toEqual(ASKED)
+    const stranger = await person()
+    expect(await statusAndCode(await withdraw(stranger, five))).toEqual(ASKED)
+    expect(await transfersOf(customerId)).toEqual([])
+
+    expect((await withdraw(who, five)).status).toBe(201)
+  })
+
+  it('lets the request that was turned away through under its own key, and a repeat gets the same answer', async () => {
+    const { who, customerId, mine, other } = await sender()
+    const key = crypto.randomUUID()
+    const five = { amount: '5.00', destinationId: mine }
+
+    expect(await statusAndCode(await withdraw(who, five, key))).toEqual(ASKED)
+    await verify(who, 'withdrawal:create', five)
+    const sent = await withdraw(who, five, key)
+    expect(sent.status).toBe(201)
+
+    // The answer got lost: the code is spent, and the key is enough
+    const repeated = await withdraw(who, five, key)
+    expect(repeated.status).toBe(201)
+    expect(repeated.headers.get('idempotent-replayed')).toBe('true')
+    expect(await repeated.json()).toEqual(await sent.json())
+
+    // The key does not carry another payee past the check
+    const changed = await withdraw(who, { ...five, destinationId: other }, key)
+    expect(await statusAndCode(changed)).toEqual([409, 'IDEMPOTENCY_CONFLICT'])
+    expect(await transfersOf(customerId)).toHaveLength(1)
+  })
+
+  it('makes one transfer of ten sends at once, whatever else goes with them', async () => {
+    const { who, customerId, mine, other } = await sender()
+    const five = { amount: '5.00', destinationId: mine }
+    await verify(who, 'withdrawal:create', five)
+
+    const answers = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        withdraw(who, i % 2 === 0 ? five : { ...five, destinationId: other })
+      ).map(async (response) => statusAndCode(await response))
+    )
+
+    expect(answers.filter(([status]) => status === 201)).toEqual([CREATED])
+    expect(answers.filter(([status]) => status !== 201)).toEqual(
+      Array.from({ length: 9 }, () => ASKED)
+    )
+    const [transfer, ...more] = await transfersOf(customerId)
+    expect(more).toEqual([])
+    expect(transfer).toMatchObject({ amount: 5_000000n, destinationId: mine })
+  })
+
+  it('runs out after five minutes', async () => {
+    const { who, mine } = await sender()
+    const five = { amount: '5.00', destinationId: mine }
+    await verify(who, 'withdrawal:create', five)
+    clock = new Date(clock.getTime() + 300_000)
+    expect(await statusAndCode(await withdraw(who, five))).toEqual(ASKED)
+  })
+
+  it('names what it was for by a digest, and the record of the check by the grant', async () => {
+    const { who, mine } = await sender()
+    const five = { amount: '5.00', destinationId: mine }
+    await verify(who, 'withdrawal:create', five)
+    const grants = await t.db
+      .select()
+      .from(stepUpGrants)
+      .where(eq(stepUpGrants.userId, who.userId))
+    expect(grants.map(({ requestDigest }) => requestDigest)).toEqual([
+      digestOf({ operationId: 'createWithdrawal', body: five }),
+    ])
+    const [checked] = await t.db
+      .select()
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.actorId, who.userId),
+          eq(auditLog.action, 'auth.step_up.verified')
+        )
+      )
+    expect(checked.entityId).toBe(grants[0].id)
   })
 })
 
@@ -717,6 +968,7 @@ describe('GET /api/v1/funding-sources', () => {
 
 describe('the addresses of a customer', () => {
   const address = `0x${'5e'.repeat(20)}`
+  const own = { heldBy: 'self_hosted', recipient: 'self' }
 
   const add = (who: Person, body: unknown, key?: string) =>
     call(addDestination, 'POST', '/api/v1/destinations', {
@@ -737,6 +989,7 @@ describe('the addresses of a customer', () => {
     expect(response.status).toBe(200)
     return (await response.json()) as {
       destinations: { id: string; usable: boolean; usableAfter: string }[]
+      providers: { id: string; name: string }[] | null
       coolOffHours: number
     }
   }
@@ -747,6 +1000,7 @@ describe('the addresses of a customer', () => {
     const body = {
       label: 'My wallet',
       address: address.toUpperCase().replace('0X', '0x'),
+      details: own,
     }
 
     const challenged = await add(jordan, body, key)
@@ -755,7 +1009,7 @@ describe('the addresses of a customer', () => {
       scope: 'destination:add',
     })
 
-    await verify(jordan, 'destination:add')
+    await verify(jordan, 'destination:add', body)
     const added = await add(jordan, body, key)
     expect(added.status).toBe(201)
     const { destination } = (await added.json()) as {
@@ -771,18 +1025,19 @@ describe('the addresses of a customer', () => {
       clock.getTime() + 24 * 3_600_000
     )
     expect(await listOf(jordan)).toEqual({
-      destinations: [expect.objectContaining({ id: destination.id })],
+      destinations: [
+        expect.objectContaining({ id: destination.id, recipientName: null }),
+      ],
+      providers: MOCK_COUNTERPARTIES.map(({ id, name }) => ({ id, name })),
       coolOffHours: 24,
     })
 
     // A send to it is refused with a code of its own, and the grant
     // for the withdrawal is kept
     await fundAcusdFor(jordan, 50_00n)
-    await verify(jordan, 'withdrawal:create')
-    const refused = await withdraw(jordan, {
-      amount: '10.000000',
-      destinationId: destination.id,
-    })
+    const send = { amount: '10.000000', destinationId: destination.id }
+    await verify(jordan, 'withdrawal:create', send)
+    const refused = await withdraw(jordan, send)
     expect(refused.status).toBe(409)
     expect((await problemOf(refused)).code).toBe('DESTINATION_COOLING_OFF')
     expect(await transfersOf(jordan.customerId!)).toEqual([])
@@ -790,8 +1045,15 @@ describe('the addresses of a customer', () => {
 
   it('refuses an address that is not one, and the same address twice', async () => {
     const jordan = await person()
-    await verify(jordan, 'destination:add')
-    const bad = await add(jordan, { label: 'Mine', address: '0x1234' })
+    const addAfterCode = async (body: unknown) => {
+      await verify(jordan, 'destination:add', body)
+      return add(jordan, body)
+    }
+    const bad = await addAfterCode({
+      label: 'Mine',
+      address: '0x1234',
+      details: own,
+    })
     expect(bad.status).toBe(422)
     expect((await problemOf(bad)).errors).toEqual([
       {
@@ -801,19 +1063,120 @@ describe('the addresses of a customer', () => {
       },
     ])
 
-    expect((await add(jordan, { label: 'Mine', address })).status).toBe(201)
-    const twice = await add(jordan, { label: 'Again', address })
+    expect(
+      (await addAfterCode({ label: 'Mine', address, details: own })).status
+    ).toBe(201)
+    const twice = await addAfterCode({ label: 'Again', address, details: own })
     expect(twice.status).toBe(409)
     expect((await problemOf(twice)).code).toBe('DESTINATION_EXISTS')
+  })
+
+  it('keeps the name of another person out of the answer and out of what is kept for a replay', async () => {
+    const jordan = await person()
+    const key = crypto.randomUUID()
+    const body = {
+      label: 'A friend',
+      address,
+      details: {
+        heldBy: 'provider',
+        providerId: MOCK_COUNTERPARTIES[0].id,
+        recipient: 'other',
+        recipientName: 'Nadia Ferro',
+      },
+    }
+    await verify(jordan, 'destination:add', body)
+    for (let sent = 0; sent < 2; sent += 1) {
+      const added = await add(jordan, body, key)
+      expect(added.status).toBe(201)
+      expect(await added.text()).not.toMatch(/Nadia|Ferro/)
+    }
+    const kept = await t.db.select().from(idempotencyRecords)
+    expect(JSON.stringify(kept)).not.toMatch(/Nadia|Ferro/)
+    // The code was for this name too, and the grant holds only a digest
+    const grants = await t.db.select().from(stepUpGrants)
+    expect(JSON.stringify(grants)).not.toMatch(/Nadia|Ferro/)
+    expect(
+      JSON.stringify(await t.db.select().from(auditLog), (_, value) =>
+        typeof value === 'bigint' ? value.toString() : value
+      )
+    ).not.toMatch(/Nadia|Ferro/)
+    // Their own list has it
+    expect((await listOf(jordan)).destinations).toEqual([
+      expect.objectContaining({
+        recipientName: 'Nadia Ferro',
+        details: {
+          heldBy: 'provider',
+          providerId: MOCK_COUNTERPARTIES[0].id,
+          providerName: MOCK_COUNTERPARTIES[0].name,
+          recipient: 'other',
+        },
+      }),
+    ])
+  })
+
+  it('refuses details that are missing, meaningless or do not fit', async () => {
+    const jordan = await person()
+    const other = { heldBy: 'self_hosted', recipient: 'other' }
+    for (const [details, path, afterCode] of [
+      [undefined, /^details/, false],
+      [{ ...own, providerId: 'x' }, /^details/, false],
+      [{ ...own, recipientName: 'Nadia Ferro' }, /^details/, false],
+      [other, /^details/, false],
+      // These the route takes, and the lists behind it do not
+      [{ ...other, recipientName: 'xxxxx' }, /^details\.recipientName$/, true],
+      [
+        { heldBy: 'provider', providerId: 'nobody', recipient: 'self' },
+        /^details\.providerId$/,
+        true,
+      ],
+    ] as const) {
+      const body = { label: 'Mine', address, details }
+      if (afterCode) await verify(jordan, 'destination:add', body)
+      const refused = await add(jordan, body)
+      expect(refused.status, JSON.stringify(details)).toBe(422)
+      const problem = await problemOf(refused)
+      expect(problem.errors![0].path).toMatch(path)
+      expect(JSON.stringify(problem)).not.toMatch(/xxxxx|Nadia/)
+    }
+  })
+
+  it('still lists the addresses when the vendor of the providers is down', async () => {
+    const jordan = await person()
+    const body = { label: 'Mine', address, details: own }
+    await verify(jordan, 'destination:add', body)
+    expect((await add(jordan, body)).status).toBe(201)
+    travelRuleProvider.override({
+      ...createMockTravelRule(),
+      counterparties: () => Promise.reject(new Error('down')),
+    })
+    try {
+      const list = await listOf(jordan)
+      expect(list.destinations).toHaveLength(1)
+      expect(list.providers).toBeNull()
+      const withProvider = {
+        label: 'Exchange',
+        address: `0x${'5f'.repeat(20)}`,
+        details: {
+          heldBy: 'provider',
+          providerId: MOCK_COUNTERPARTIES[0].id,
+          recipient: 'self',
+        },
+      }
+      await verify(jordan, 'destination:add', withProvider)
+      expect((await add(jordan, withProvider)).status).toBe(503)
+    } finally {
+      travelRuleProvider.override(undefined)
+    }
   })
 
   it('takes one off the list, and answers 404 for an address of someone else', async () => {
     const jordan = await person()
     const other = await person()
-    await verify(jordan, 'destination:add')
-    const { destination } = (await (
-      await add(jordan, { label: 'Mine', address })
-    ).json()) as { destination: { id: string } }
+    const body = { label: 'Mine', address, details: own }
+    await verify(jordan, 'destination:add', body)
+    const { destination } = (await (await add(jordan, body)).json()) as {
+      destination: { id: string }
+    }
 
     const removeAs = (who: Person) =>
       call(

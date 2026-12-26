@@ -24,7 +24,12 @@ import { contractOf, type RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
 import { createMemoryAuth } from '~test/support/memory-auth'
 
-import { DEMO_CHECKED_OPERATIONS } from './limits'
+import {
+  countsAsDemoWrite,
+  DEMO_CHECKED_OPERATIONS,
+  isClosedInDemo,
+} from './limits'
+import { DETAILS } from '~test/support/business'
 
 // Every route of the app, run through defineRoute with demo mode on and
 // off. The database is not there: everything a route asks of it before
@@ -38,6 +43,12 @@ vi.mock('~server/demo/mode', () => ({ demoMode: () => demo.on }))
 vi.mock('~server/authz/roles', async (importOriginal) => ({
   ...(await importOriginal<typeof import('~server/authz/roles')>()),
   accessOf: async () => ({ roles: [...ROLES], permissions: [...PERMISSIONS] }),
+}))
+
+// And nobody has just got back into their account, which closes the console
+vi.mock('~server/recovery/hold', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~server/recovery/hold')>()),
+  recoveryHoldOfUser: async () => null,
 }))
 
 /** Every bucket counted, and the budgets the test has spent. */
@@ -111,8 +122,28 @@ const OVER_THE_LIMIT: Record<string, { body: unknown; field: string }> = {
     body: {
       label: 'Anything a visitor types',
       address: '0x600d000000000000000000000000000000000002',
+      details: { heldBy: 'self_hosted', recipient: 'self' },
     },
     field: 'label',
+  },
+  createApiKey: {
+    body: {
+      name: 'Anything a visitor types',
+      scopes: ['events:read'],
+      expiresInDays: 30,
+    },
+    field: 'name',
+  },
+  createWebhookEndpoint: {
+    body: {
+      url: 'https://hooks.example.org/in',
+      eventTypes: ['transfer.settled'],
+    },
+    field: 'url',
+  },
+  renamePasskey: {
+    body: { name: 'Anything a visitor types' },
+    field: 'name',
   },
 }
 
@@ -128,7 +159,22 @@ const AT_THE_LIMIT: Record<string, unknown> = {
   addDestination: {
     label: 'My wallet',
     address: '0x600d000000000000000000000000000000000002',
+    details: {
+      heldBy: 'self_hosted',
+      recipient: 'other',
+      recipientName: 'Nadia Ferro',
+    },
   },
+  createApiKey: {
+    name: 'Data pipeline',
+    scopes: ['events:read'],
+    expiresInDays: 30,
+  },
+  createWebhookEndpoint: {
+    url: 'https://webhook-sink.example.org/demo',
+    eventTypes: ['transfer.settled'],
+  },
+  renamePasskey: { name: 'My laptop' },
 }
 
 const memory = createMemoryAuth()
@@ -206,8 +252,8 @@ async function call(
   return { response, code: problem?.code ?? null, problem }
 }
 
-const isWrite = (contract: RouteContract) =>
-  contract.method !== 'GET' && contract.auth !== 'cron'
+const isWrite = ({ method, auth, readsOnly }: RouteContract) =>
+  method !== 'GET' && auth !== 'cron' && !readsOnly
 const demoKeys = () => buckets.keys.filter((key) => key.startsWith('demo:'))
 const DEMO_CODES: readonly string[] = Object.values(DEMO_LIMIT_CODES)
 
@@ -255,6 +301,14 @@ describe('the route matrix', () => {
       new Set(contracts)
     )
     expect(contracts.filter(isWrite).length).toBeGreaterThan(10)
+  })
+
+  it('counts a search as a read, though it is a POST', () => {
+    const reads = contracts.filter(({ readsOnly }) => readsOnly)
+    expect(reads.map(({ operationId }) => operationId)).toEqual([
+      'searchOpsCustomers',
+    ])
+    expect(reads.some(countsAsDemoWrite)).toBe(false)
   })
 
   it('names only operations that exist and write, in the demo checks', () => {
@@ -308,7 +362,11 @@ describe('with demo mode on', () => {
     async (_name, contract) => {
       buckets.spent.add('address')
       const { response, code, problem } = await call(contract)
-      if (isWrite(contract)) {
+      if (isClosedInDemo(contract)) {
+        // Nobody signs in to the demo, so nobody has to get back in
+        expect(response.status).toBe(404)
+        expect(buckets.keys).toEqual([])
+      } else if (isWrite(contract)) {
         expect(response.status).toBe(429)
         expect(code).toBe(DEMO_LIMIT_CODES.address_rate_limited)
         expect(response.headers.get('retry-after')).toBe('42')
@@ -407,6 +465,13 @@ describe('what makes a demo person', () => {
   const riley = PERSONAS.find((persona) => persona.key === 'riley')!
   const jordan = PERSONAS.find((persona) => persona.key === 'jordan')!
   memory.addUser({ id: jordan.id })
+  // Read as a passkey by the contract, and by nothing after it
+  const passkey = {
+    id: 'AAAA',
+    rawId: 'AAAA',
+    type: 'public-key',
+    response: { clientDataJSON: 'AAAA', attestationObject: 'AAAA' },
+  }
   const asJordan = memory.signIn(jordan.id).headers.get('authorization')!
   const byId = (operationId: string) =>
     contracts.find((contract) => contract.operationId === operationId)!
@@ -464,19 +529,27 @@ describe('what makes a demo person', () => {
     }
   )
 
-  it.each(['saveOnboardingDraft', 'submitOnboarding', 'chooseSandboxOutcome'])(
-    '%s: a persona cannot start the identity checks over in the demo, a visitor can',
+  it.each([
+    'saveOnboardingDraft',
+    'submitOnboarding',
+    'chooseSandboxOutcome',
+    'saveBusinessDraft',
+    'submitBusiness',
+  ])(
+    '%s: a persona cannot start their checks over in the demo, a visitor can',
     async (operationId) => {
       demo.on = true
       const body =
         operationId === 'chooseSandboxOutcome'
           ? { outcome: 'approve' }
-          : {
-              residenceCountry: 'PT',
-              employmentStatus: 'employed',
-              sourceOfFunds: 'salary',
-              politicallyExposed: false,
-            }
+          : operationId.includes('Business')
+            ? DETAILS
+            : {
+                residenceCountry: 'PT',
+                employmentStatus: 'employed',
+                sourceOfFunds: 'salary',
+                politicallyExposed: false,
+              }
       const asPersona = await call(byId(operationId), body, {
         authorization: asJordan,
         params: { reference: 'chk_123' },
@@ -494,6 +567,33 @@ describe('what makes a demo person', () => {
       const off = await call(byId(operationId), body, {
         authorization: asJordan,
         params: { reference: 'chk_123' },
+      })
+      expect(DEMO_CODES).not.toContain(off.code)
+    }
+  )
+
+  it.each([
+    ['startPasskeyEnrolment', undefined],
+    ['addPasskey', { challengeId: crypto.randomUUID(), response: passkey }],
+    ['renamePasskey', { name: 'My laptop' }],
+    ['removePasskey', undefined],
+  ])(
+    '%s: a persona has no passkeys in the demo, a visitor can',
+    async (operationId, body) => {
+      demo.on = true
+      const asPersona = await call(byId(operationId), body, {
+        authorization: asJordan,
+      })
+      expect(asPersona.response.status).toBe(403)
+      expect(asPersona.code).toBe(DEMO_LIMIT_CODES.person_fixed)
+      expect(asPersona.problem?.detail).toMatch(/start as a new customer/)
+
+      const asVisitor = await call(byId(operationId), body)
+      expect(DEMO_CODES).not.toContain(asVisitor.code)
+
+      demo.on = false
+      const off = await call(byId(operationId), body, {
+        authorization: asJordan,
       })
       expect(DEMO_CODES).not.toContain(off.code)
     }

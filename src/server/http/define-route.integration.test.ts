@@ -11,10 +11,10 @@ import {
 } from 'vitest'
 import { z } from 'zod'
 
+import { requestDigest } from '~domain/step-up/digest'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import { PROBLEM_CONTENT_TYPE, type Problem } from '~lib/api/problem'
 import type { AuthSession } from '~server/auth/adapter'
-import { issueGrant } from '~server/auth/step-up-grants'
 import { setRoles } from '~server/authz/roles'
 import { createDb, createPool, withTx } from '~server/db/client'
 import {
@@ -24,6 +24,7 @@ import {
   stepUpGrants,
 } from '~server/db/schema'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
+import { giveGrant } from '~test/setup/test-step-up'
 import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
 
 import { ContractError, defineContract, problemsOf } from './contract'
@@ -105,6 +106,9 @@ const writeContract = defineContract({
   },
 })
 
+/** Makes the next write fail after it wrote, whatever it was sent. */
+let breakNext = false
+
 const writeRoute = defineRoute(writeContract)(async ({
   body,
   session,
@@ -124,6 +128,10 @@ const writeRoute = defineRoute(writeContract)(async ({
     })
   }
   if (body.fail === 'bug') throw new Error('secret internal detail')
+  if (breakNext) {
+    breakNext = false
+    throw new Error('it broke')
+  }
   if (body.fail === 'bad-response') {
     return { status: 201, body: { note: 42 as unknown as string, by: '' } }
   }
@@ -315,24 +323,24 @@ async function admin(
   return memory.signIn(user.id, options)
 }
 
-const grant = async (
-  caller: Caller,
-  scope: 'withdrawal:create' | 'security:change' = 'withdrawal:create'
-) => {
-  const result = await issueGrant(t.db, {
+/** What a test sends when it is not about what is sent. */
+const NOTE = { note: 'a note' }
+
+/** A grant for one body, sent to the write route. */
+const grant = (caller: Caller, body: unknown = NOTE) =>
+  giveGrant(t.db, {
     userId: caller.session.user.id,
     sessionId: caller.session.id,
-    scope,
-    evidence: { method: 'totp', verifiedAt: clock },
     now: clock,
+    target: {
+      scope: 'withdrawal:create',
+      requestDigest: requestDigest({ operationId: 'testWrite', body }),
+    },
   })
-  if (!result.issued) throw new Error('expected a grant')
-  return result.grant
-}
 
 function write(
   caller: Caller | null,
-  body: unknown = { note: `note-${crypto.randomUUID()}` },
+  body: unknown = NOTE,
   options: { key?: string | null; headers?: Record<string, string> } = {}
 ) {
   const headers = new Headers(caller?.headers)
@@ -349,6 +357,37 @@ function write(
       headers,
       body: typeof body === 'string' ? body : JSON.stringify(body),
     }),
+    noParams
+  )
+}
+
+/** The same write, with a body that comes once `meanwhile` is over. */
+function writeSlowly(
+  caller: Caller,
+  body: unknown,
+  meanwhile: () => Promise<unknown>
+) {
+  const slow = new ReadableStream<Uint8Array>(
+    {
+      // Only once the route has let them in, and waits for the rest
+      async pull(controller) {
+        await meanwhile()
+        controller.enqueue(new TextEncoder().encode(JSON.stringify(body)))
+        controller.close()
+      },
+    },
+    { highWaterMark: 0 }
+  )
+  const headers = new Headers(caller.headers)
+  headers.set('content-type', 'application/json')
+  headers.set(IDEMPOTENCY_KEY_HEADER, crypto.randomUUID())
+  return writeRoute(
+    new Request(`${ORIGIN}/api/test/notes`, {
+      method: 'POST',
+      headers,
+      body: slow,
+      duplex: 'half',
+    } as RequestInit),
     noParams
   )
 }
@@ -393,8 +432,9 @@ describe('problem documents', () => {
 
   it('sends a problem a handler throws as it is', async () => {
     const caller = await admin()
-    await grant(caller)
-    const response = await write(caller, { note: 'p-1', fail: 'problem' })
+    const body = { note: 'p-1', fail: 'problem' }
+    await grant(caller, body)
+    const response = await write(caller, body)
     expect(response.status).toBe(409)
     expect(await problemOf(response)).toMatchObject({
       code: 'ROLE_CHANGE_OWN_ADMIN',
@@ -405,8 +445,9 @@ describe('problem documents', () => {
   it('hides what a bug says and answers 500', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const caller = await admin()
-    await grant(caller)
-    const response = await write(caller, { note: 'p-2', fail: 'bug' })
+    const body = { note: 'p-2', fail: 'bug' }
+    await grant(caller, body)
+    const response = await write(caller, body)
     expect(response.status).toBe(500)
     const text = JSON.stringify(await problemOf(response))
     expect(text).toContain('INTERNAL_ERROR')
@@ -420,8 +461,9 @@ describe('problem documents', () => {
   it('refuses a handler answer that breaks the contract', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const caller = await admin()
-    await grant(caller)
-    const response = await write(caller, { note: 'p-3', fail: 'bad-response' })
+    const body = { note: 'p-3', fail: 'bad-response' }
+    await grant(caller, body)
+    const response = await write(caller, body)
     expect(response.status).toBe(500)
     expect(await writesOf('p-3')).toHaveLength(0)
     error.mockRestore()
@@ -577,6 +619,17 @@ describe('the order of checks', () => {
     expect(sent).toBeLessThan(200_000)
   })
 
+  it('3. the request: does nothing for a session that ended while its body was coming', async () => {
+    const caller = await admin()
+    const body = { note: 'came-too-late' }
+    await grant(caller, body)
+    const response = await writeSlowly(caller, body, () =>
+      memory.adapter.sessions.revokeAll(t.db, caller.session.user.id)
+    )
+    expect(response.status).toBe(401)
+    expect(await writesOf(body.note)).toEqual([])
+  })
+
   it('3. the request: is checked before step-up, so nobody verifies for a request that cannot work', async () => {
     const caller = await admin()
     const response = await write(caller, { note: '' })
@@ -596,16 +649,19 @@ describe('the order of checks', () => {
 
   it('4. replay: comes before step-up, so a retry gets its answer after the grant is gone', async () => {
     const caller = await admin()
-    await grant(caller)
     const key = crypto.randomUUID()
     const body = { note: 'replay-1' }
+    await grant(caller, body)
 
     const first = await write(caller, body, { key })
     expect(first.status).toBe(201)
     expect(first.headers.get('idempotent-replayed')).toBeNull()
 
-    // The grant is spent. A new request would be told to verify...
-    expect((await problemOf(await write(caller))).code).toBe('STEP_UP_REQUIRED')
+    // The grant is spent. The same as a new request would be told to
+    // verify...
+    expect((await problemOf(await write(caller, body))).code).toBe(
+      'STEP_UP_REQUIRED'
+    )
 
     // ...and the retry of the finished one still gets its answer
     const retry = await write(caller, body, { key })
@@ -618,9 +674,11 @@ describe('the order of checks', () => {
 
   it('4. replay: the same key with another body is a conflict, not a challenge', async () => {
     const caller = await admin()
-    await grant(caller)
+    await grant(caller, { note: 'conflict-1' })
     const key = crypto.randomUUID()
-    await write(caller, { note: 'conflict-1' }, { key })
+    expect((await write(caller, { note: 'conflict-1' }, { key })).status).toBe(
+      201
+    )
 
     const response = await write(caller, { note: 'conflict-2' }, { key })
     expect(response.status).toBe(409)
@@ -652,13 +710,28 @@ describe('the order of checks', () => {
         .where(eq(idempotencyRecords.key, key))
     ).toHaveLength(0)
 
-    await grant(caller)
+    await grant(caller, body)
     const retry = await write(caller, body, { key })
     expect(retry.status).toBe(201)
     expect(await retry.json()).toEqual({
       note: 'after-verify',
       by: caller.session.user.id,
     })
+  })
+
+  it('6. the handler: does not run for somebody whose roles were taken away while the body was coming', async () => {
+    const caller = await admin()
+    const userId = caller.session.user.id
+    const body = { note: 'no-role-any-more' }
+    await grant(caller, body)
+    const response = await writeSlowly(caller, body, () =>
+      withTx(t.db, (tx) =>
+        setRoles(tx, { userId, roles: [], grantedBy: 'test' })
+      )
+    )
+    expect(response.status).toBe(403)
+    expect((await problemOf(response)).code).toBe('FORBIDDEN')
+    expect(await writesOf(body.note)).toEqual([])
   })
 })
 
@@ -691,6 +764,31 @@ describe('an ops route', () => {
 })
 
 describe('step-up through a route', () => {
+  it('lets through the request the code was for, and no other', async () => {
+    const caller = await admin()
+    await grant(caller, { note: 'pay 5.00' })
+
+    const other = await write(caller, { note: 'pay 6.00' })
+    expect(other.status).toBe(403)
+    // The same answer as without a code, so it says nothing about one
+    expect(await problemOf(other)).toMatchObject({
+      code: 'STEP_UP_REQUIRED',
+      scope: 'withdrawal:create',
+      detail: 'Verify it is you to send a withdrawal.',
+    })
+    expect(calls.write).toBe(0)
+
+    expect((await write(caller, { note: 'pay 5.00' })).status).toBe(201)
+    expect(await writesOf('pay 6.00')).toHaveLength(0)
+  })
+
+  it('compares what the handler gets: a field the contract drops changes nothing', async () => {
+    const caller = await admin()
+    await grant(caller, { note: 'pay 7.00' })
+    const response = await write(caller, { note: 'pay 7.00', unknown: true })
+    expect(response.status).toBe(201)
+  })
+
   it('refuses a grant that expired, belongs to another scope, user or session', async () => {
     const caller = await admin()
 
@@ -698,7 +796,12 @@ describe('step-up through a route', () => {
     clock = new Date(expired.expiresAt.getTime())
     expect((await write(caller)).status).toBe(403)
 
-    await grant(caller, 'security:change')
+    await giveGrant(t.db, {
+      userId: caller.session.user.id,
+      sessionId: caller.session.id,
+      now: clock,
+      scope: 'security:change',
+    })
     expect((await write(caller)).status).toBe(403)
 
     const other = await admin()
@@ -751,7 +854,8 @@ describe('step-up through a route', () => {
     }
   })
 
-  it('answers 503 when the database is unreachable', async () => {
+  it('answers 503 when the database is unreachable, and logs it', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     const pool = createPool('postgres://acme:acme@127.0.0.1:1/acme', {
       connectionTimeoutMillis: 500,
     })
@@ -762,7 +866,15 @@ describe('step-up through a route', () => {
       expect(response.status).toBe(503)
       expect((await problemOf(response)).code).toBe('SERVICE_UNAVAILABLE')
       expect(calls.write).toBe(0)
+      // The client is told to try again. Somebody has to hear why
+      const [line] = log.mock.calls.map(([text]) => JSON.parse(String(text)))
+      expect(line).toMatchObject({
+        event: 'api.unavailable',
+        operationId: 'testWrite',
+        requestId: response.headers.get('x-request-id'),
+      })
     } finally {
+      log.mockRestore()
       await pool.end()
     }
   })
@@ -809,7 +921,7 @@ describe('the grant and the write', () => {
 
   it('commit together: the grant is spent, the write is there, the answer is stored', async () => {
     const caller = await admin()
-    const { id } = await grant(caller)
+    const { id } = await grant(caller, { note: 'together-1' })
     const key = crypto.randomUUID()
 
     expect((await write(caller, { note: 'together-1' }, { key })).status).toBe(
@@ -833,15 +945,12 @@ describe('the grant and the write', () => {
   it('roll back together: a failed write does not spend the grant', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const caller = await admin()
-    const { id } = await grant(caller)
+    const body = { note: 'rollback-1' }
+    const { id } = await grant(caller, body)
     const key = crypto.randomUUID()
 
-    const failed = await write(
-      caller,
-      { note: 'rollback-1', fail: 'bug' },
-      { key }
-    )
-    expect(failed.status).toBe(500)
+    breakNext = true
+    expect((await write(caller, body, { key })).status).toBe(500)
 
     expect((await grantRow(id)).consumedAt).toBeNull()
     expect(await writesOf('rollback-1')).toHaveLength(0)
@@ -852,38 +961,54 @@ describe('the grant and the write', () => {
         .where(eq(idempotencyRecords.key, key))
     ).toHaveLength(0)
 
-    // The same grant covers the next try
-    expect((await write(caller, { note: 'rollback-2' })).status).toBe(201)
+    // The same request again, under the same key, needs no new code
+    expect((await write(caller, body, { key })).status).toBe(201)
+    expect(await writesOf('rollback-1')).toHaveLength(1)
     expect((await grantRow(id)).consumedAt).toEqual(clock)
     error.mockRestore()
   })
 
-  it('one grant, many different requests at once: exactly one write', async () => {
+  it('one grant, the same thing asked for many times at once: exactly one write', async () => {
     const caller = await admin()
-    const { id } = await grant(caller)
+    const body = { note: `race-${crypto.randomUUID()}` }
+    const { id } = await grant(caller, body)
 
+    // Each under a key of its own, so each is a request of its own
     const responses = await Promise.all(
-      Array.from({ length: 12 }, (_, i) =>
-        write(caller, { note: `race-${id}-${i}` })
-      )
+      Array.from({ length: 12 }, () => write(caller, body))
     )
 
     const statuses = responses.map((response) => response.status).sort()
     expect(statuses).toEqual([201, ...Array<number>(11).fill(403)])
     expect(calls.write).toBe(1)
-    const written = await t.db
-      .select()
-      .from(auditLog)
-      .where(sql`${auditLog.entityId} like ${`race-${id}-%`}`)
-    expect(written).toHaveLength(1)
+    expect(await writesOf(body.note)).toHaveLength(1)
+    expect((await grantRow(id)).consumedAt).toEqual(clock)
+  })
+
+  it('one grant, many different requests at once: only the one it is for', async () => {
+    const caller = await admin()
+    const notes = Array.from(
+      { length: 12 },
+      (_, i) => `one-of-${i}-${crypto.randomUUID()}`
+    )
+    const { id } = await grant(caller, { note: notes[7] })
+
+    const responses = await Promise.all(
+      notes.map((note) => write(caller, { note }))
+    )
+
+    expect(responses.map((response) => response.status)).toEqual(
+      notes.map((_, i) => (i === 7 ? 201 : 403))
+    )
+    expect(calls.write).toBe(1)
     expect((await grantRow(id)).consumedAt).toEqual(clock)
   })
 
   it('one grant, the same request many times at once: one write, one answer for all', async () => {
     const caller = await admin()
-    await grant(caller)
     const key = crypto.randomUUID()
     const body = { note: `same-${key}` }
+    await grant(caller, body)
 
     const responses = await Promise.all(
       Array.from({ length: 12 }, () => write(caller, body, { key }))

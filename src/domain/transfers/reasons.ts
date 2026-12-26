@@ -48,7 +48,8 @@ export const TRANSFER_REASONS = {
   screening_rejected: 'SCREENING_REJECTED',
   /**
    * The customer took the address of a send off their list before the
-   * send went out. It is stopped and the amount is given back.
+   * send went out. It is stopped and the amount is given back. When an
+   * earlier try may have reached the custodian it is parked instead.
    */
   destination_removed: 'DESTINATION_REMOVED',
   /**
@@ -58,10 +59,45 @@ export const TRANSFER_REASONS = {
    */
   customer_not_payable: 'CUSTOMER_NOT_PAYABLE',
   /**
+   * Staff froze the account before the bank was asked for a deposit, so
+   * it is not asked.
+   */
+  account_frozen: 'ACCOUNT_FROZEN',
+  /**
+   * The Travel Rule record of a send is satisfied: the money may go.
+   */
+  travel_rule_satisfied: 'TRAVEL_RULE_SATISFIED',
+  /**
+   * The provider on the other side has no customer of that name at the
+   * address. The one Travel Rule reason a customer is told.
+   */
+  recipient_not_confirmed: 'RECIPIENT_NOT_CONFIRMED',
+  /** The provider on the other side declined, for any other reason. */
+  travel_rule_declined: 'TRAVEL_RULE_DECLINED',
+  /** A person refused the send when they looked at its Travel Rule record. */
+  travel_rule_rejected: 'TRAVEL_RULE_REJECTED',
+  /**
+   * A send from before the app kept Travel Rule records, stopped before
+   * its payout. The amount is given back.
+   */
+  travel_rule_missing: 'TRAVEL_RULE_RECORD_MISSING',
+  /**
+   * A send reached its payout with no satisfied Travel Rule record.
+   * Nothing is handed to the custodian, and a person decides.
+   */
+  travel_rule_not_satisfied: 'TRAVEL_RULE_NOT_SATISFIED',
+  /**
    * A person sent a parked transfer back to the state it was parked
    * from, to carry on where it stopped.
    */
   resumed: 'RESUMED',
+  /**
+   * A step ended the transfer and gave the money back, and was lost before
+   * that was saved. The ledger shows that much and not why. It happens only
+   * with the ledger in TigerBeetle, and when the provider does not say the
+   * same again.
+   */
+  ended_by_lost_run: 'ENDED_BY_LOST_RUN',
 } as const
 
 export type TransferReason =

@@ -13,10 +13,12 @@ import {
   destination,
   everyAction,
   json,
+  PROVIDERS,
   renderWith,
   seedDestinations,
   seededClient,
 } from './test-helpers'
+import { destinationsQueryOptions } from './transfer-queries'
 
 const never = () => new Promise<Response>(() => {})
 const fetchMock = vi.fn<typeof fetch>(never)
@@ -56,6 +58,27 @@ function renderCard(
   renderWith(<DestinationsCard />, client)
 }
 
+/** Answers a question of the form from its list. */
+async function choose(question: string, answer: string) {
+  await userEvent.click(screen.getByRole('combobox', { name: question }))
+  await userEvent.click(await screen.findByRole('option', { name: answer }))
+}
+
+const OWN_KEYS = 'A private wallet (own keys)'
+const AT_PROVIDER = 'At an exchange or provider'
+const ownWallet = async () => {
+  await choose('What kind of wallet is it?', OWN_KEYS)
+  await choose('Who receives the money?', 'You')
+}
+
+/** Takes a new address, and answers an empty list. */
+const takesAddress = () =>
+  fetchMock.mockImplementation(async (input) =>
+    (input as Request).method === 'POST'
+      ? json({ destination: destination({ usable: false }) }, 201)
+      : json({ destinations: [], providers: PROVIDERS, coolOffHours: 24 })
+  )
+
 describe('DestinationsCard', () => {
   it('lists the addresses, says which are ready, and how long a new one waits', () => {
     renderCard([
@@ -82,6 +105,7 @@ describe('DestinationsCard', () => {
     const user = userEvent.setup()
     await user.type(screen.getByLabelText('Name'), 'Mine')
     await user.type(screen.getByLabelText('Address'), '0x1234')
+    await ownWallet()
     await user.click(screen.getByRole('button', { name: /Add address/ }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -95,16 +119,29 @@ describe('DestinationsCard', () => {
     fetchMock.mockImplementation(async (input) =>
       (input as Request).method === 'POST'
         ? json({ destination: destination({ usable: false }) }, 201)
-        : json({ destinations: [], coolOffHours: 24 })
+        : json({ destinations: [], providers: PROVIDERS, coolOffHours: 24 })
     )
     renderCard([])
     const user = userEvent.setup()
     await user.type(screen.getByLabelText('Name'), 'My wallet')
     await user.type(screen.getByLabelText('Address'), address)
+    await ownWallet()
     await user.click(screen.getByRole('button', { name: /Add address/ }))
 
     await waitFor(() => expect(writes()).toHaveLength(1))
-    expect(prompt).toHaveBeenCalledWith({ scope: 'destination:add' })
+    const details = { heldBy: 'self_hosted', recipient: 'self' }
+    // For this address, in words that name it
+    expect(prompt).toHaveBeenCalledWith({
+      scope: 'destination:add',
+      request: { body: { label: 'My wallet', address, details } },
+      approval: {
+        title: 'Add an address',
+        facts: [
+          { label: 'Name', value: 'My wallet' },
+          { label: 'Address', value: address },
+        ],
+      },
+    })
     const [request] = writes()
     expect(new URL(request.url).pathname).toBe('/api/v1/destinations')
     expect(request.headers.get(IDEMPOTENCY_KEY_HEADER)).toMatch(
@@ -113,6 +150,7 @@ describe('DestinationsCard', () => {
     expect(await request.clone().json()).toEqual({
       label: 'My wallet',
       address,
+      details,
     })
     await waitFor(() =>
       expect(screen.getByLabelText('Address')).toHaveValue('')
@@ -123,7 +161,7 @@ describe('DestinationsCard', () => {
     fetchMock.mockImplementation(async (input) =>
       (input as Request).method === 'POST'
         ? json({ destination: destination({ usable: false }) }, 201)
-        : json({ destinations: [], coolOffHours: 24 })
+        : json({ destinations: [], providers: PROVIDERS, coolOffHours: 24 })
     )
     const client = seededClient()
     seedDestinations(client, [], 24)
@@ -140,12 +178,14 @@ describe('DestinationsCard', () => {
     ).toEqual(['My wallet', 'A friend'])
     await user.click(screen.getByRole('option', { name: 'A friend' }))
     await user.type(screen.getByLabelText('Address'), address)
+    await ownWallet()
     await user.click(screen.getByRole('button', { name: /Add address/ }))
 
     await waitFor(() => expect(writes()).toHaveLength(1))
     expect(await writes()[0].clone().json()).toEqual({
       label: 'A friend',
       address,
+      details: { heldBy: 'self_hosted', recipient: 'self' },
     })
     // Ready for the next one, with no name chosen
     await waitFor(() =>
@@ -153,6 +193,101 @@ describe('DestinationsCard', () => {
         'Choose a name'
       )
     )
+  })
+
+  it('asks who holds the wallet and who receives, before any code', async () => {
+    renderCard([])
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Name'), 'My wallet')
+    await user.type(screen.getByLabelText('Address'), address)
+    await user.click(screen.getByRole('button', { name: /Add address/ }))
+    expect(
+      (await screen.findAllByRole('alert')).map((alert) => alert.textContent)
+    ).toEqual([
+      'Choose who holds the wallet.',
+      'Choose who receives the money.',
+    ])
+
+    await choose('What kind of wallet is it?', AT_PROVIDER)
+    await choose('Who receives the money?', 'Another person')
+    await user.type(screen.getByLabelText('Their full name'), 'unknown')
+    await user.click(screen.getByRole('button', { name: /Add address/ }))
+    expect(
+      (await screen.findAllByRole('alert')).map((alert) => alert.textContent)
+    ).toEqual(['Choose the provider.', 'Enter their real full name.'])
+    expect(prompt).not.toHaveBeenCalled()
+    expect(writes()).toEqual([])
+  })
+
+  it('sends the provider and the name of another person', async () => {
+    takesAddress()
+    renderCard([])
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Name'), 'A friend')
+    await user.type(screen.getByLabelText('Address'), address)
+    await choose('What kind of wallet is it?', AT_PROVIDER)
+    await choose('Provider', 'Quarry Demo Custody')
+    await choose('Who receives the money?', 'Another person')
+    await user.type(screen.getByLabelText('Their full name'), 'Nadia Ferro')
+    await user.click(screen.getByRole('button', { name: /Add address/ }))
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect((await writes()[0].clone().json()).details).toEqual({
+      heldBy: 'provider',
+      providerId: 'quarry_demo_custody',
+      recipient: 'other',
+      recipientName: 'Nadia Ferro',
+    })
+  })
+
+  it('lets a provider be another one, also when the list did not load', async () => {
+    takesAddress()
+    const client = seededClient()
+    seedDestinations(client, [])
+    client.setQueryData(destinationsQueryOptions.queryKey, {
+      destinations: [],
+      providers: null,
+      coolOffHours: 24,
+    })
+    renderWith(<DestinationsCard />, client)
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Name'), 'My wallet')
+    await user.type(screen.getByLabelText('Address'), address)
+    await choose('What kind of wallet is it?', AT_PROVIDER)
+    expect(screen.getByText(/The list did not load/)).toBeVisible()
+    await choose('Provider', 'Another provider')
+    await choose('Who receives the money?', 'You')
+    await user.click(screen.getByRole('button', { name: /Add address/ }))
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect((await writes()[0].clone().json()).details).toEqual({
+      heldBy: 'provider',
+      providerId: null,
+      recipient: 'self',
+    })
+  })
+
+  it('says whose wallet each address is, and what an old one needs', () => {
+    renderCard([
+      destination({
+        details: {
+          heldBy: 'provider',
+          providerId: 'harbor_demo_exchange',
+          providerName: 'Harbor Demo Exchange',
+          recipient: 'other',
+        },
+        recipientName: 'Nadia Ferro',
+      }),
+      destination({
+        id: 'a1b2c3d4-0000-4000-8000-000000000002',
+        details: null,
+        usable: false,
+      }),
+    ])
+    const [first, old] = screen.getAllByRole('listitem')
+    expect(first).toHaveTextContent(
+      'The account of Nadia Ferro at Harbor Demo Exchange'
+    )
+    expect(within(old).getByText('Details needed')).toBeVisible()
+    expect(old).toHaveTextContent(/Remove it and add it again/)
   })
 
   it('keeps adding an address closed, with the reason, for a customer who may not withdraw', async () => {
@@ -168,7 +303,7 @@ describe('DestinationsCard', () => {
     )
     const add = screen.getByRole('button', { name: /Add address/ })
     expect(add).toBeDisabled()
-    expect(screen.getByRole('note')).toHaveTextContent(/identity/i)
+    expect(screen.getByRole('note')).toHaveTextContent(/finish verification/i)
 
     await userEvent.click(add)
     expect(prompt).not.toHaveBeenCalled()
@@ -181,7 +316,7 @@ describe('DestinationsCard', () => {
         ? json({
             destination: destination({ removedAt: '2026-03-01T11:00:00.000Z' }),
           })
-        : json({ destinations: [], coolOffHours: 24 })
+        : json({ destinations: [], providers: PROVIDERS, coolOffHours: 24 })
     )
     renderCard()
     await userEvent.click(

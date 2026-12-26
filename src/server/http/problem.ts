@@ -1,6 +1,8 @@
 import 'server-only'
 
+import type { RoomStop } from '~domain/limits/room'
 import {
+  API_ERROR_CODES,
   PROBLEM_CONTENT_TYPE,
   type FieldProblem,
   type Problem,
@@ -28,6 +30,14 @@ export interface ProblemInit {
   errors?: FieldProblem[]
   scope?: string
   retryAfterSeconds?: number
+  /** How much may move instead, when there is no room for the amount. */
+  room?: {
+    now: string
+    stop: RoomStop
+    next: { at: string; more: string } | null
+  }
+  /** From the health check alone, which has the same field when all is well. */
+  ledger?: 'unreachable'
 }
 
 /**
@@ -47,6 +57,8 @@ export class ApiProblem extends Error {
   readonly errors?: FieldProblem[]
   readonly scope?: string
   readonly retryAfterSeconds?: number
+  readonly room?: ProblemInit['room']
+  readonly ledger?: 'unreachable'
 
   constructor(init: ProblemInit) {
     super(init.detail ?? init.code)
@@ -56,10 +68,23 @@ export class ApiProblem extends Error {
     this.errors = init.errors
     this.scope = init.scope
     this.retryAfterSeconds = init.retryAfterSeconds
+    this.room = init.room
+    this.ledger = init.ledger
   }
 }
 
-export function problemBody(init: ProblemInit, requestId?: string): Problem {
+/** There is no session, or it has ended. */
+export const notSignedIn = () =>
+  new ApiProblem({
+    status: 401,
+    code: API_ERROR_CODES.unauthenticated,
+    detail: 'Sign in to continue.',
+  })
+
+export function problemBody(
+  init: ProblemInit,
+  requestId?: string
+): Problem & Pick<ProblemInit, 'ledger' | 'room'> {
   return {
     type: 'about:blank',
     title: TITLES[init.status] ?? 'Error',
@@ -72,6 +97,8 @@ export function problemBody(init: ProblemInit, requestId?: string): Problem {
     ...(init.retryAfterSeconds !== undefined
       ? { retryAfterSeconds: init.retryAfterSeconds }
       : {}),
+    ...(init.room ? { room: init.room } : {}),
+    ...(init.ledger ? { ledger: init.ledger } : {}),
   }
 }
 

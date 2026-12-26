@@ -245,7 +245,7 @@ export const listOrdersContract = defineContract({
   path: '/api/v1/orders',
   summary: 'The orders of the customer, newest first',
   description:
-    'A page of orders and the cursor of the next page. Filter by group to see the open ones, the filled ones or the ones that ended without filling.',
+    'A page of orders and the cursor of the next page. Filter by group to see the open ones, the filled ones or the ones that ended without filling, and by symbol to see those of one instrument.',
   tag: 'Trading',
   auth: 'session',
   permission: null,
@@ -256,6 +256,7 @@ export const listOrdersContract = defineContract({
   request: {
     query: z.object({
       group: orderGroupSchema.optional(),
+      symbol: instrumentSymbolSchema.optional(),
       cursor: z.string().min(1).max(200).optional().meta({
         description: 'The `nextCursor` of the page before.',
       }),

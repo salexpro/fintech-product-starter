@@ -69,6 +69,7 @@ describe('the withdrawal machine', () => {
       expect.arrayContaining(['held', 'submitting'])
     )
     expect([...withdrawalMachine.next('held')].sort()).toEqual([
+      'exchanging',
       'failed',
       'rejected',
       'submitting',
@@ -78,6 +79,18 @@ describe('the withdrawal machine', () => {
   it('can fail before the payout, when the address of a send was removed', () => {
     expect(withdrawalMachine.canTransition('created', 'failed')).toBe(true)
     expect(withdrawalMachine.canTransition('held', 'failed')).toBe(true)
+  })
+
+  it('leaves the wait for the Travel Rule only for the payout or an end, and is never parked there', () => {
+    expect([...withdrawalMachine.next('exchanging')].sort()).toEqual([
+      'failed',
+      'rejected',
+      'submitting',
+    ])
+    expect(withdrawalMachine.canTransition('exchanging', 'submitted')).toBe(
+      false
+    )
+    expect(parkedExits('withdrawal', 'exchanging')).toEqual([])
   })
 
   it('never pays out a held withdrawal without a decision', () => {
@@ -181,6 +194,7 @@ describe('the states of both kinds', () => {
     expect(isInFlightState('deposit', 'parked')).toBe(false)
     expect(isInFlightState('deposit', 'submitted')).toBe(true)
     expect(isInFlightState('withdrawal', 'submitting')).toBe(true)
+    expect(isInFlightState('withdrawal', 'exchanging')).toBe(true)
   })
 
   it('keeps watching a settled bank transfer, which can still come back', () => {

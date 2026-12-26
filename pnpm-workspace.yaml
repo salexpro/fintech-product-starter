@@ -98,3 +98,10 @@ overrides:
   fast-xml-parser@<5.12.0: ^5.12.0
   glob@>=9.0.0 <14.0.2: ^14.0.2
   minimatch@>=7.0.0 <11.0.10: ^11.0.10
+
+# Fixes to a dependency that its authors have not released yet. Drop each one
+# with the first version that has it.
+patchedDependencies:
+  # Gives a connection back when a transaction cannot begin on it. The same
+  # change as pull request 6348 of the library, which is still open.
+  drizzle-orm@0.45.4: patches/drizzle-orm@0.45.4.patch

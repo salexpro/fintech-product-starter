@@ -16,6 +16,7 @@ import {
   pendingExpiry,
 } from '~domain/idempotency/rules'
 import { withTx, type Db, type Executor, type Tx } from '~server/db/client'
+import { isLockTimeout } from '~server/db/errors'
 import { idempotencyRecords } from '~server/db/schema'
 
 export type IdempotencyRecord = typeof idempotencyRecords.$inferSelect
@@ -61,16 +62,6 @@ export type BeginResult =
   | { type: 'in_progress'; retryAfterSeconds: number }
 
 const DEFAULT_WAIT_MS = 5_000
-
-// SQLSTATE lock_not_available: the wait hit lock_timeout
-const LOCK_NOT_AVAILABLE = '55P03'
-
-function isLockTimeout(error: unknown): boolean {
-  for (let current = error; current instanceof Error; current = current.cause) {
-    if ((current as { code?: unknown }).code === LOCK_NOT_AVAILABLE) return true
-  }
-  return false
-}
 
 const scope = (input: Pick<BeginInput, 'namespace' | 'principalId' | 'key'>) =>
   and(

@@ -1,10 +1,14 @@
 import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
+import { stepUpActorType } from '~server/auth/step-up-area'
 import { issueGrant } from '~server/auth/step-up-grants'
+import { stepUpTarget } from '~server/auth/step-up-target'
 import { demoStepUpEvidence } from '~server/demo/step-up'
 import { verifyStepUpContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { ApiProblem } from '~server/http/problem'
 
+const wrongPasskey =
+  'That passkey could not be checked. Try again, or enter a code.'
 const wrongCode = 'That code is not right. Check the app and try again.'
 
 export const POST = defineRoute(verifyStepUpContract)(async ({
@@ -15,6 +19,7 @@ export const POST = defineRoute(verifyStepUpContract)(async ({
   body,
   db,
   now,
+  permissions,
   audit,
   auditNow,
 }) => {
@@ -27,9 +32,16 @@ export const POST = defineRoute(verifyStepUpContract)(async ({
     })
   }
 
+  // Filed as staff's when the scope guards the console and the caller
+  // is staff, so the audit log shows a reviewer's code checks with the
+  // rest of what they did. A customer who names a console scope stays
+  // a customer in the record.
+  const as = stepUpActorType(body.scope, permissions)
+
   /** Records the refusal where the rollback cannot reach it, then answers. */
   const refuse = async (reason: string, problem: ApiProblem) => {
     await auditNow({
+      as,
       action: 'auth.step_up.failed',
       entity: { type: 'user', id: session.user.id },
       severity: 'low',
@@ -38,22 +50,33 @@ export const POST = defineRoute(verifyStepUpContract)(async ({
     return problem
   }
 
-  const proof =
-    body.method === 'totp'
-      ? ({ method: 'totp', code: body.code } as const)
-      : ({ method: 'provider' } as const)
+  // The body without what it is for is the proof
+  const { scope, request: approved, ...proof } = body
+  // Read before the proof is looked at, so that a request nobody could
+  // send uses up no code and no challenge
+  const target = stepUpTarget(scope, approved)
   const result = await auth.stepUp.verify(session, proof, {
+    ...target,
+    db,
     headers: request.headers,
+    url: request.url,
     now,
   })
   if (!result.ok) {
     const problems = {
-      invalid_proof: new ApiProblem({
-        status: 422,
-        code: STEP_UP_ERROR_CODES.failed,
-        detail: wrongCode,
-        errors: [{ path: 'code', message: wrongCode }],
-      }),
+      invalid_proof:
+        body.method === 'passkey'
+          ? new ApiProblem({
+              status: 422,
+              code: STEP_UP_ERROR_CODES.failed,
+              detail: wrongPasskey,
+            })
+          : new ApiProblem({
+              status: 422,
+              code: STEP_UP_ERROR_CODES.failed,
+              detail: wrongCode,
+              errors: [{ path: 'code', message: wrongCode }],
+            }),
       not_enrolled: new ApiProblem({
         status: 409,
         code: STEP_UP_ERROR_CODES.not_enrolled,
@@ -72,9 +95,9 @@ export const POST = defineRoute(verifyStepUpContract)(async ({
   }
 
   const issued = await issueGrant(db, {
+    ...target,
     userId: session.user.id,
     sessionId: session.id,
-    scope: body.scope,
     // Kept per session for a demo person in demo mode (see there)
     evidence: demoStepUpEvidence(result.evidence, session),
     now,
@@ -97,6 +120,7 @@ export const POST = defineRoute(verifyStepUpContract)(async ({
 
   const { grant } = issued
   await audit({
+    as,
     action: 'auth.step_up.verified',
     entity: { type: 'step_up_grant', id: grant.id },
     after: {

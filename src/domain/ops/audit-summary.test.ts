@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { redact } from '../audit/redact'
-import { AUDIT_SUMMARY_FIELDS, auditChanges } from './audit-summary'
+import { AUDIT_SUMMARY_FIELDS, auditChanges, peopleIn } from './audit-summary'
 
 describe('auditChanges', () => {
   it('shows the listed fields side by side, in the order of the list', () => {
@@ -96,6 +96,16 @@ describe('auditChanges', () => {
     expect(JSON.stringify(auditChanges(null, after))).not.toContain(
       'secret-123'
     )
+  })
+
+  it('tells the people in a row apart from everything else it holds', () => {
+    const changes = auditChanges(
+      { takenBy: 'user_a', state: 'open' },
+      { takenBy: 'user_b', requestedBy: 'user_a', customerId: 'c-1' }
+    )
+    // Each once, before and after
+    expect(peopleIn(changes).sort()).toEqual(['user_a', 'user_b'])
+    expect(peopleIn(auditChanges(null, { state: 'open' }))).toEqual([])
   })
 
   it('names every field in a few plain words', () => {

@@ -9,6 +9,8 @@ import { registerStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
 
 import userEvent from '@testing-library/user-event'
 
+import { limitsBody, withdrawalRoom } from '~components/limits/test-helpers'
+
 import {
   destination,
   everyAction,
@@ -56,7 +58,7 @@ const withdrawals = () =>
     .map(([input]) => input as Request)
     .filter((request) => request.method === 'POST')
 
-const submit = () => screen.getByRole('button', { name: /Withdraw/ })
+const submit = () => screen.getByRole('button', { name: /^(Withdraw|Send)/ })
 
 const created = (patch = {}) =>
   json({ transfer: transfer({ kind: 'withdrawal', ...patch }) }, 201)
@@ -97,6 +99,24 @@ describe('WithdrawForm', () => {
     )
   })
 
+  it('names one largest amount in demo mode: the cap, for dollars and for ACUSD', async () => {
+    renderWith(
+      <DemoCapsProvider on>
+        <WithdrawForm onCreated={vi.fn()} />
+      </DemoCapsProvider>,
+      seededClient({ available: '50000.00' })
+    )
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Amount'), '9999')
+    await user.click(screen.getByRole('button', { name: 'Withdraw' }))
+    expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
+      /In the demo, a withdrawal is at most \$2,000\.00\./
+    )
+    expect(screen.getByLabelText('Amount')).not.toHaveAccessibleDescription(
+      /10,000/
+    )
+  })
+
   it('checks the form first, and asks for no code when it is wrong', async () => {
     renderWith(<WithdrawForm onCreated={vi.fn()} />, seededClient())
     const user = await fillTransfer('10000.01')
@@ -115,11 +135,28 @@ describe('WithdrawForm', () => {
     renderWith(<WithdrawForm onCreated={onCreated} />, seededClient())
 
     const user = await fillTransfer('75.25')
+    expect(submit()).toHaveTextContent(/^Withdraw \$75\.25$/)
+    expect(submit()).toHaveClass('h-12', 'w-full')
     await user.click(submit())
 
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(transfer().id))
     expect(prompt).toHaveBeenCalledTimes(1)
-    expect(prompt).toHaveBeenCalledWith({ scope: 'withdrawal:create' })
+    // For this withdrawal, in words that say how much and to whom
+    expect(prompt).toHaveBeenCalledWith({
+      scope: 'withdrawal:create',
+      request: {
+        body: { amount: '75.25', fundingSourceId: 'fs_demo_checking' },
+      },
+      approval: {
+        title: 'Withdraw $75.25',
+        facts: [
+          {
+            label: 'To',
+            value: 'Everyday checking, Example Bank, ending 4821',
+          },
+        ],
+      },
+    })
     const [request] = withdrawals()
     expect(new URL(request.url).pathname).toBe('/api/v1/withdrawals')
     expect(request.headers.get(IDEMPOTENCY_KEY_HEADER)).toMatch(
@@ -185,6 +222,20 @@ describe('WithdrawForm', () => {
     expect(second.headers.get(IDEMPOTENCY_KEY_HEADER)).toBe(
       first.headers.get(IDEMPOTENCY_KEY_HEADER)
     )
+  })
+
+  it('fills in with Max what may leave now, and still says what they have', async () => {
+    renderWith(
+      <WithdrawForm onCreated={vi.fn()} />,
+      seededClient({
+        available: '2500.00',
+        limits: withdrawalRoom({ now: '942.74' }),
+      })
+    )
+    expect(screen.getByText('2,500.00 USD')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Max' }))
+    expect(screen.getByLabelText('Amount')).toHaveValue('942.74')
+    expect(submit()).toHaveTextContent('Withdraw $942.74')
   })
 
   it('checks the amount against what is available before asking for a code', async () => {
@@ -294,10 +345,19 @@ describe('WithdrawForm, to an address', () => {
     await user.click(
       await screen.findByRole('option', { name: /My wallet, 0x5e5e/ })
     )
+    expect(submit()).toHaveTextContent(/^Send 25\.50 ACUSD$/)
     await user.click(submit())
 
     await waitFor(() => expect(onCreated).toHaveBeenCalled())
     expect(prompt).toHaveBeenCalledTimes(1)
+    expect(prompt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        approval: {
+          title: 'Send 25.50 ACUSD',
+          facts: [{ label: 'To', value: 'My wallet, 0x5e5e...5e5e' }],
+        },
+      })
+    )
     const [request] = withdrawals()
     expect(await request.clone().json()).toEqual({
       amount: '25.5',
@@ -338,6 +398,32 @@ describe('WithdrawForm, to an address', () => {
     const waiting = await screen.findByRole('option', { name: /New wallet/ })
     expect(waiting).toHaveAttribute('aria-disabled', 'true')
     expect(waiting).toHaveTextContent(/from Mar 2, 2026/)
+  })
+
+  it('fills in with Max the ACUSD that may leave now', async () => {
+    const limits = limitsBody()
+    limits.withdrawal.room.ACUSD.now = '9.500000'
+    const client = seededClient({ limits })
+    client.setQueryData(balancesQueryKey, {
+      balances: [
+        {
+          asset: {
+            code: 'ACUSD',
+            name: 'Acme USD',
+            kind: 'stablecoin',
+            scale: 6,
+          },
+          available: '25.000000',
+          pending: '0.000000',
+          locked: '0.000000',
+        },
+      ],
+    })
+    renderWith(<WithdrawForm onCreated={vi.fn()} />, client)
+    await userEvent.click(screen.getByRole('radio', { name: /To an address/ }))
+    expect(screen.getByText('25.00 ACUSD')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Max' }))
+    expect(submit()).toHaveTextContent('Send 9.50 ACUSD')
   })
 
   it('checks the ACUSD limits before asking for a code', async () => {
