@@ -142,7 +142,7 @@ export function LedgerHealthPanel() {
 
           {data.assetImbalances.length > 0 && (
             <Card padding="sm">
-              <h3 className="text-label text-fg">Assets that do not balance</h3>
+              <h2 className="text-label text-fg">Assets that do not balance</h2>
               <ul className="text-body-sm text-fg">
                 {data.assetImbalances.map((row) => (
                   <li key={row.asset}>
@@ -157,9 +157,9 @@ export function LedgerHealthPanel() {
 
           {data.unbalancedJournals.length > 0 && (
             <Card padding="sm">
-              <h3 className="text-label text-fg">
+              <h2 className="text-label text-fg">
                 Journals that do not balance
-              </h3>
+              </h2>
               <ul className="text-body-sm text-fg">
                 {data.unbalancedJournals.map((row) => (
                   <li key={`${row.journalId}:${row.asset}`}>

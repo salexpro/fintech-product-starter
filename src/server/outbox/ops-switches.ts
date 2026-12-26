@@ -49,7 +49,7 @@ function describeSwitch(key: string) {
       eventType: null,
       label: 'Emergency stop',
       stops:
-        'Every outbox drain and every sweeper, on every instance. Events are still appended, and they run in order once it is off. The daily clean-up still runs.',
+        'All background work, on every instance. Events are still added, and run in order once it is off. The daily clean-up still runs.',
     }
   }
   return {

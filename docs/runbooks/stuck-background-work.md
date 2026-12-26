@@ -195,7 +195,7 @@ those two statements can take a while and hold their locks for that
 long: run the daily job at a quiet time, or delete in batches by hand
 first.
 
-Turn it on when handlers are doing harm and you need them to stop now:
+Turn it on when background work does harm and has to stop now:
 a provider is answering nonsense, a release posts wrong journals. Turn
 it off when the cause is fixed.
 
@@ -413,7 +413,7 @@ when polling stops. Open `/ops/conversions`, where the Stuck view lists
 the very conversions the sweeper counts, and open the conversion. For
 a dead event, requeue it as above. For a day of polling that ran out,
 ask the issuer where it stands and fix the cause. Then an admin
-presses **Poll again** with a reason
+presses **Ask the issuer again** with a reason
 ([docs/ops.md](../ops.md#conversions)).
 That sets `polling_since` to now and queues the first poll, so the next
 run asks the issuer, and polling goes on for up to a day. It writes an
@@ -539,7 +539,7 @@ on top.
 
 5. **Say why, and confirm with a code.** The note comes from a fixed
    list. Each resolve asks for a fresh authenticator code
-   (`ops:transfer:resolve`, one write).
+   (`ops:transfer:resolve`, one request).
 
 The move, the journals, a transition with you as its actor and an audit
 row at high severity (`transfers.transfer.unparked`) are written

@@ -297,10 +297,14 @@ describe('what is watched', () => {
     const outside = { isSet: false, calledAt: null }
     show(<Watched isDemo={false} />, { watch: watch({ channel, outside }) })
     expect(
-      screen.getByText('Nowhere. ALERTS_PROVIDER is mock, so nobody is told.')
+      screen.getByText(
+        'Nowhere, so nobody is told. No chat is set up (ALERTS_PROVIDER).'
+      )
     ).toBeVisible()
     expect(
-      screen.getByText('Nobody notices. HEARTBEAT_URL is not set.')
+      screen.getByText(
+        'Nobody notices. No service outside is set up (HEARTBEAT_URL).'
+      )
     ).toBeVisible()
   })
 

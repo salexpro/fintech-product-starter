@@ -65,7 +65,7 @@ const no = (message: string) =>
 const unknown: ReconBreak = {
   id: id(3),
   type: 'unknown_at_bank',
-  typeLabel: 'Not known here',
+  typeLabel: 'Unknown bank line',
   state: 'open',
   bankAmount: '75.00',
   ledgerAmount: null,
@@ -256,18 +256,27 @@ describe('the days', () => {
     show(<ReconciliationView />)
     await userEvent.click(await screen.findByRole('tab', { name: 'Breaks' }))
     expect(
-      await screen.findByRole('link', { name: 'Not known here' })
+      await screen.findByRole('link', { name: 'Unknown bank line' })
     ).toHaveAttribute('href', `/ops/reconciliation/breaks/${id(3)}`)
     expect(fakeBrowser.search).toContain('view=breaks')
   })
 })
 
 describe('one day', () => {
-  it('shows the sum, its breaks, what waits and the lines', async () => {
+  it('says which day and how far apart, then its breaks, what waits, the sum and the lines', async () => {
     show(<DayDetail statementId={id(2)} />)
+    const title = await screen.findByRole('heading', { level: 1 })
+    expect(title).toHaveTextContent(
+      /^Statement of Mar 2, 2026, \$[\d.,]+ apart$/
+    )
     expect(
-      await screen.findByRole('heading', { name: 'Mar 2, 2026' })
-    ).toBeVisible()
+      screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    ).toEqual([
+      'Breaks of this day',
+      'Waiting for the other side',
+      'Why the two differ',
+      'What the bank booked',
+    ])
     expect(screen.getByText('Not explained')).toBeVisible()
     expect(
       screen.getByRole('table', { name: 'Waiting for the other side' })
@@ -327,7 +336,7 @@ describe('one break', () => {
   it('says what it is and what to do, and shows both sides', async () => {
     show(<BreakDetail breakId={id(3)} />)
     expect(
-      await screen.findByRole('heading', { name: 'Not known here: +$75.00' })
+      await screen.findByRole('heading', { name: 'Unknown bank line: +$75.00' })
     ).toBeVisible()
     expect(screen.getByText('Ask the bank what this line is.')).toBeVisible()
     expect(

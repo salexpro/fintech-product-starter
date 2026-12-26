@@ -106,6 +106,8 @@ export function NewApiKeyForm({
     onSuccess: async (result) => {
       setMade({ prefix: result.key.prefix, secret: result.secret })
       setName('')
+      // As after any action of the console (OpsAction): all that is kept is old
+      await queryClient.invalidateQueries({ refetchType: 'none' })
       await queryClient.invalidateQueries({ queryKey: keyListsKey })
     },
   })

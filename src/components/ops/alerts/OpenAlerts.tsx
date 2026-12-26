@@ -3,9 +3,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
 
-import { Badge, Card, ContentState, Skeleton, Typography } from '@acme/ui'
+import { Badge, Button, Card, ContentState, Skeleton } from '@acme/ui'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
-import { TEXT_LINK } from '~components/ops/text-link'
 import { ALERT_GATE_MESSAGES } from '~domain/alerts/gate'
 import { durationInWords } from '~domain/shared/time-words'
 import { api } from '~lib/api/client'
@@ -98,12 +97,16 @@ function AlertCard({ alert, at }: { alert: Alert; at: number }) {
       role="region"
       aria-labelledby={headingId}
       padding="none"
-      className="gap-4 p-4 text-body-sm sm:p-5"
+      className="overflow-hidden text-body-sm"
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Typography variant="label" as="h3" id={headingId} tabIndex={-1}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-3">
+        <h3
+          id={headingId}
+          tabIndex={-1}
+          className="rounded-control text-h4 text-fg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           {alert.title}
-        </Typography>
+        </h3>
         <Badge tone={badge.tone} size="sm">
           {badge.label}
         </Badge>
@@ -111,20 +114,20 @@ function AlertCard({ alert, at }: { alert: Alert; at: number }) {
           Open for {since(alert.openedAt, at)}
         </span>
       </div>
-      <p className="max-w-3xl">
-        {alert.detail} <span className="text-fg-muted">{alert.todo}</span>{' '}
-        <Link href={alert.screen} className={TEXT_LINK}>
-          Go to {screenName(alert.screen)}
-        </Link>
-      </p>
-      <div className="flex flex-col gap-3 border-t border-border pt-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p>
+      <div className="flex flex-col gap-4 p-4">
+        <p className="max-w-3xl">
+          {alert.detail} <span className="text-fg-muted">{alert.todo}</span>
+        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <Button asChild size="sm" variant="outline">
+            <Link href={alert.screen}>Go to {screenName(alert.screen)}</Link>
+          </Button>
+          <Taking alert={alert} headingId={headingId} />
+          <p className="text-fg-muted">
             {alert.taken
               ? `${alert.taken.by.name ?? alert.taken.by.id} has been on it for ${since(alert.taken.at, at)}.`
               : 'Nobody is on it.'}
           </p>
-          <Taking alert={alert} headingId={headingId} />
         </div>
         <AlertMessages messages={alert.messages} />
       </div>

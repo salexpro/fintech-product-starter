@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 
-import { InfoList, InfoRow, StatusPill, Typography } from '@acme/ui'
+import { StatusPill } from '@acme/ui'
 import { formatTime } from '~components/ops/format'
 import {
   API_KEY_OVERLAPS,
@@ -13,16 +13,19 @@ import {
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
-import { Id, Section } from '~components/ops/orders/record-parts'
+import { Fact, Facts, Section } from '~components/ops/record/parts'
+import {
+  RecordHeader,
+  RecordLayout,
+  RecordPage,
+} from '~components/ops/record/RecordPage'
 import { api } from '~lib/api/client'
 
 import {
   apiKeyQueryOptions,
   KEY_STATE_PILLS,
-  keyListsKey,
   type ApiKey,
 } from './integrations-query'
-import { RecordShell } from './RecordShell'
 import { SecretOnce } from './SecretOnce'
 
 const ROTATE = '/api/ops/v1/api-keys/{keyId}/rotate'
@@ -52,7 +55,8 @@ function KeyActions({
     queryClient.setQueryData(detail.queryKey, (was: KeyRecord | undefined) =>
       was ? { ...was, ...next } : was
     )
-    await queryClient.invalidateQueries({ queryKey: keyListsKey })
+    // The answer has no trail, and the page shows one
+    await refetch()
   }
 
   return (
@@ -66,6 +70,8 @@ function KeyActions({
         opsAction({
           id: 'rotate',
           label: 'Rotate',
+          description:
+            'Gives it a new secret. The old one keeps working for as long as you choose, so the system that uses it can move over.',
           variant: 'outline',
           gate: apiKey.actions.rotate,
           operationId: 'rotateApiKey',
@@ -99,6 +105,8 @@ function KeyActions({
         opsAction({
           id: 'revoke',
           label: 'Revoke',
+          description:
+            'It stops working at once, with every secret it has. This cannot be undone.',
           variant: 'danger',
           gate: apiKey.actions.revoke,
           operationId: 'revokeApiKey',
@@ -125,69 +133,71 @@ function KeyActions({
   )
 }
 
+/** Whether it opens anything, and when it last did, in a sentence. */
+function standingOf(apiKey: ApiKey): string {
+  if (apiKey.state !== 'active') return 'It opens nothing any more.'
+  return apiKey.lastUsedAt
+    ? `Last used ${formatTime(apiKey.lastUsedAt)}.`
+    : 'It has not been used yet.'
+}
+
 function KeyView({ apiKey }: { apiKey: KeyRecord }) {
   const headingId = useId()
   const [secret, setSecret] = useState<string | null | undefined>(undefined)
   const trail = apiKey.auditTrail as Parameters<typeof AuditTrail>[0]['trail']
+  // The buttons stay on the page after one was pressed, with the answer
+  const [wasActive] = useState(apiKey.state === 'active')
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <Typography variant="h2" as="h1">
-          {apiKey.name}
-        </Typography>
-        <StatusPill {...KEY_STATE_PILLS[apiKey.state]} />
-      </div>
-
-      <Section title="The key">
-        <InfoList>
-          <InfoRow label="Prefix" value={<Id>{apiKey.prefix}</Id>} />
-          <InfoRow
-            label="May read"
-            value={apiKey.scopes
-              .map((scope) => API_KEY_SCOPE_LABELS[scope])
-              .join(', ')}
-          />
-          <InfoRow
-            label="Made by"
-            value={apiKey.createdBy.name ?? apiKey.createdBy.id}
-          />
-          <InfoRow label="Made" value={formatTime(apiKey.createdAt)} />
-          <InfoRow
-            label="Last used"
-            value={apiKey.lastUsedAt ? formatTime(apiKey.lastUsedAt) : 'Never'}
-          />
-          <InfoRow
-            label="Expires"
-            value={apiKey.expiresAt ? formatTime(apiKey.expiresAt) : 'Never'}
-          />
-          {apiKey.revokedAt && (
-            <InfoRow label="Revoked" value={formatTime(apiKey.revokedAt)} />
-          )}
-          {apiKey.previousValidUntil && (
-            <InfoRow
-              label="Old secret works until"
-              value={formatTime(apiKey.previousValidUntil)}
+    <>
+      <RecordHeader
+        title={`API key, ${apiKey.name}`}
+        status={<StatusPill {...KEY_STATE_PILLS[apiKey.state]} />}
+      >
+        {standingOf(apiKey)}
+      </RecordHeader>
+      <RecordLayout
+        aside={
+          <Section title="Key">
+            <Facts>
+              <Fact label="Starts with">
+                <code>{apiKey.prefix}</code>
+              </Fact>
+              <Fact label="May read">
+                {apiKey.scopes
+                  .map((scope) => API_KEY_SCOPE_LABELS[scope])
+                  .join(', ')}
+              </Fact>
+              <Fact label="Made by">
+                {apiKey.createdBy.name ?? apiKey.createdBy.id}
+              </Fact>
+              <Fact label="Made" at={apiKey.createdAt} />
+              {apiKey.expiresAt ? (
+                <Fact label="Expires" at={apiKey.expiresAt} />
+              ) : (
+                <Fact label="Expires">Never</Fact>
+              )}
+              <Fact label="Revoked" at={apiKey.revokedAt} />
+              <Fact label="Old secret until" at={apiKey.previousValidUntil} />
+            </Facts>
+          </Section>
+        }
+        past={<AuditTrail trail={trail} />}
+      >
+        {wasActive && (
+          <ActionsSection title="What to do" headingId={headingId}>
+            <KeyActions
+              apiKey={apiKey}
+              headingId={headingId}
+              onSecret={setSecret}
             />
-          )}
-        </InfoList>
-      </Section>
-
-      <ActionsSection title="Rotate or revoke" headingId={headingId}>
-        <div className="flex flex-col gap-4">
-          <KeyActions
-            apiKey={apiKey}
-            headingId={headingId}
-            onSecret={setSecret}
-          />
-          {secret !== undefined && (
-            <SecretOnce label={`The key ${apiKey.prefix}`} secret={secret} />
-          )}
-        </div>
-      </ActionsSection>
-
-      <AuditTrail trail={trail} />
-    </div>
+            {secret !== undefined && (
+              <SecretOnce label={`The key ${apiKey.prefix}`} secret={secret} />
+            )}
+          </ActionsSection>
+        )}
+      </RecordLayout>
+    </>
   )
 }
 
@@ -195,12 +205,12 @@ function KeyView({ apiKey }: { apiKey: KeyRecord }) {
 export function ApiKeyDetail({ keyId }: { keyId: string }) {
   const query = useQuery(apiKeyQueryOptions(keyId))
   return (
-    <RecordShell
+    <RecordPage
       query={query}
       noun="key"
       back={{ href: '/ops/integrations', label: 'All integrations' }}
     >
       {(apiKey) => <KeyView apiKey={apiKey} />}
-    </RecordShell>
+    </RecordPage>
   )
 }

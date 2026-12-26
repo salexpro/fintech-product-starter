@@ -201,7 +201,9 @@ describe('LedgerHealthPanel', () => {
     responses['/api/ops/v1/ledger/health?'] = { status: 200, body }
     renderWith(<LedgerHealthPanel />)
 
+    // Right under the title of the page, so a level is not skipped
     const heading = await screen.findByRole('heading', {
+      level: 2,
       name: 'Only in TigerBeetle: 1 journal',
     })
     expect(heading).toBeVisible()
@@ -221,6 +223,31 @@ describe('LedgerHealthPanel', () => {
     expect(screen.getAllByText('Only the oldest are listed.')).toHaveLength(1)
     expect(within(lock).getByText('Just found')).toBeVisible()
     expect(within(lock).queryByRole('link')).toBeNull()
+  })
+
+  it('names the asset and the journal that do not balance, under the title of the page', async () => {
+    responses['/api/ops/v1/ledger/health?'] = {
+      status: 200,
+      body: {
+        ...drifted,
+        balanceMismatches: [],
+        assetImbalances: [{ asset: 'USD', net: '-0.01' }],
+        unbalancedJournals: [{ journalId: 'j-1', asset: 'USD', net: '-0.01' }],
+      },
+    }
+    renderWith(<LedgerHealthPanel />)
+    const headings = await screen.findAllByRole('heading', { level: 2 })
+    expect(headings.map((heading) => heading.textContent)).toEqual([
+      'Assets that do not balance',
+      'Journals that do not balance',
+    ])
+    expect(screen.getByText(/^Every USD entry together/)).toHaveTextContent(
+      /comes to .\$0\.01, not zero\./
+    )
+    expect(screen.getByRole('link', { name: 'j-1' })).toHaveAttribute(
+      'href',
+      '/ops/ledger/j-1'
+    )
   })
 
   it('checks again when asked', async () => {
@@ -385,18 +412,19 @@ describe('JournalDetail', () => {
     ],
   }
 
-  it('shows the entries in words, each linking to its account, and what undid it', async () => {
+  it('says what it was and how much, its entries in words, each linking to its account, and what undid it', async () => {
     responses[`/api/ops/v1/ledger/journals/${JOURNAL_ID}?`] = {
       status: 200,
       body: detail,
     }
     renderWith(<JournalDetail journalId={JOURNAL_ID} />)
-    expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: 'deposit.initiated',
-      })
-    ).toBeVisible()
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(
+      /^Deposit initiated, \$42\.50$/
+    )
+    // Its code stands beside its words, and not alone
+    expect(screen.getByRole('region', { name: 'Journal' })).toHaveTextContent(
+      /KindDeposit initiated deposit\.initiated/
+    )
     const table = screen.getByRole('table')
     expect(within(table).getByText('Cash at the partner bank')).toBeVisible()
     expect(within(table).getAllByText('$42.50')).toHaveLength(2)
@@ -405,8 +433,33 @@ describe('JournalDetail', () => {
       '/ops/ledger?account=plat%3Abank'
     )
     expect(
-      screen.getByRole('link', { name: detail.reversedBy! })
+      screen.getByRole('link', { name: 'Every journal of this record' })
+    ).toHaveAttribute('href', `/ops/ledger?reference=${detail.reference}`)
+    expect(
+      screen.getByRole('link', { name: 'The journal that undid it' })
     ).toHaveAttribute('href', `/ops/ledger/${detail.reversedBy}`)
+    expect(
+      screen.queryByRole('link', { name: 'The journal it undoes' })
+    ).toBeNull()
+  })
+
+  it('names no amount for a journal that has more than one', async () => {
+    const [bank, customer] = detail.entries
+    responses[`/api/ops/v1/ledger/journals/${JOURNAL_ID}?`] = {
+      status: 200,
+      body: {
+        ...detail,
+        entries: [
+          bank,
+          { ...customer, amount: '40.00' },
+          { ...customer, amount: '2.50', bucket: bank.bucket },
+        ],
+      },
+    }
+    renderWith(<JournalDetail journalId={JOURNAL_ID} />)
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(
+      /^Deposit initiated$/
+    )
   })
 
   it('says when there is no such journal', async () => {

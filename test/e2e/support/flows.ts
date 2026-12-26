@@ -7,6 +7,7 @@ import {
 import { randomUUID } from 'node:crypto'
 
 import type { PersonaKey } from '~domain/demo/personas'
+import { eventTypeWords } from '~domain/outbox/words'
 
 import { endCoolOffs } from './database'
 import { dollars } from './money'
@@ -222,6 +223,7 @@ export async function releaseHold(
 async function setPause(
   page: Page,
   who: PersonaKey,
+  /** In words, as the buttons say it (src/domain/outbox/words.ts). */
   type: string,
   turn: { label: 'Pause' | 'Run again'; title: string; reason: string }
 ) {
@@ -257,15 +259,16 @@ export async function pauseEventType(
   type: string
 ) {
   await page.goto('/ops/outbox')
-  await setPause(page, who, type, {
+  const words = eventTypeWords(type)
+  await setPause(page, who, words, {
     label: 'Pause',
-    title: `Pause ${type}?`,
+    title: `Pause "${words}"?`,
     reason: 'Planned work on the system',
   })
   return () =>
-    setPause(page, who, type, {
+    setPause(page, who, words, {
       label: 'Run again',
-      title: `Let ${type} run again?`,
+      title: `Let "${words}" run again?`,
       reason: 'The planned work is done',
     })
 }

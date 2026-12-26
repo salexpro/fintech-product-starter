@@ -81,6 +81,8 @@ export function NewWebhookEndpointForm({
     onSuccess: async (result) => {
       setSecret(result.secret)
       if (!fixedUrl) setUrl('')
+      // As after any action of the console (OpsAction): all that is kept is old
+      await queryClient.invalidateQueries({ refetchType: 'none' })
       await queryClient.invalidateQueries({ queryKey: endpointListsKey })
     },
   })

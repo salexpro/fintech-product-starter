@@ -62,20 +62,24 @@ Conversions are read with `ops:orders:read`: one area, two lists.
 The console's actions that ask for a fresh code (see
 [step-up.md](step-up.md)):
 
-| Scope                     | Lasts | Covers    | For                                                |
-| ------------------------- | ----- | --------- | -------------------------------------------------- |
-| `ops:hold:release`        | 300 s | One write | Releasing a screening hold                         |
-| `ops:travel-rule:approve` | 600 s | Many      | Approving a Travel Rule record                     |
-| `ops:approval:decide`     | 300 s | One write | Approving what another person asked for            |
-| `ops:role:assign`         | 600 s | Many      | Changing a user's roles                            |
-| `ops:transfer:resolve`    | 300 s | One write | Resolving a parked transfer                        |
-| `ops:order:resolve`       | 300 s | One write | Ending an order at the broker                      |
-| `ops:recon:resolve`       | 600 s | Many      | Ending a reconciliation break                      |
-| `ops:outbox:requeue`      | 600 s | Many      | Requeueing a dead event                            |
-| `ops:outbox:switch`       | 600 s | Many      | Turning an outbox switch on or off                 |
-| `api_key:create`          | 300 s | Many      | Making an API key                                  |
-| `api_key:rotate`          | 300 s | Many      | Rotating the secret of an API key                  |
-| `webhook:manage`          | 300 s | Many      | Adding a webhook endpoint, or a new secret for one |
+| Scope                     | Lasts | Covers      | For                                                |
+| ------------------------- | ----- | ----------- | -------------------------------------------------- |
+| `ops:hold:release`        | 300 s | One request | Releasing a screening hold                         |
+| `ops:travel-rule:approve` | 300 s | One request | Approving a Travel Rule record                     |
+| `ops:approval:decide`     | 300 s | One request | Approving what another person asked for            |
+| `ops:role:assign`         | 300 s | One request | Changing a user's roles                            |
+| `ops:transfer:resolve`    | 300 s | One request | Resolving a parked transfer                        |
+| `ops:order:resolve`       | 300 s | One request | Ending an order at the broker                      |
+| `ops:outbox:requeue`      | 300 s | One request | Requeueing a dead event                            |
+| `ops:recon:resolve`       | 600 s | Many        | Ending a reconciliation break                      |
+| `ops:outbox:switch`       | 600 s | Many        | Turning an outbox switch on or off                 |
+| `api_key:create`          | 300 s | Many        | Making an API key                                  |
+| `api_key:rotate`          | 300 s | Many        | Rotating the secret of an API key                  |
+| `webhook:manage`          | 300 s | Many        | Adding a webhook endpoint, or a new secret for one |
+
+A code for one request is for this record, at the version on the screen,
+and for nothing else. The dialog that asks for it says what it is for: how
+much, whose and why (`approving` in `src/lib/auth/with-step-up.ts`).
 
 A permission says who may try. A gate says whether this person may
 do it to this record now.
@@ -311,12 +315,16 @@ the answers into buttons:
   customer's record keeps an own-record rule as its last, which a route
   never reaches.
 
-- **A detail page** reads in one order: the facts, the actions, the
-  timeline, the postings, the outbox events, then the audit trail, each
-  part it has. The postings go only to a role that reads the ledger,
-  the events only to one that reads the outbox, and the audit trail
-  only to one that reads the audit log. The others see one line that
-  says so. The audit trail is the same card on every page
+- **A detail page** (`RecordPage` in `src/components/ops/record`) reads in
+  one order: what it is, how much and whose, and where it stands; what can
+  be done, while something can; what matters for that; the customer and the
+  facts to look up; and at the end the past: the timeline, the postings,
+  the outbox events and the audit trail, each part it has. Words come
+  first, and a code stands small beside them (`InWords`). A value the
+  record does not have leaves its line out. The postings go only to a role
+  that reads the ledger, the events only to one that reads the outbox, and
+  the audit trail only to one that reads the audit log. The others see one
+  line that says so. The audit trail is the same card on every page
   (`src/components/ops/AuditTrail.tsx`). An event's last error is in
   words, and a failed provider call reads as a sentence with its code,
   such as "The call to the bank failed (timeout).", never as what the
@@ -685,7 +693,7 @@ button on the detail page, with one line on what it does:
 | Mark returned   | `returned` (deposits only)   | What was posted is undone                             |
 
 Each asks why, from a fixed list (`TRANSFER_RESOLVE_NOTES`), and a fresh
-code: `ops:transfer:resolve` lasts 300 seconds and covers one write. The
+code: `ops:transfer:resolve` lasts 300 seconds and covers one request. The
 note is the reason of the move and of the audit row.
 
 The gate (`transferActionGate` in `src/domain/transfers/ops-gate.ts`)
@@ -812,9 +820,9 @@ sweeper has stopped asking about: two days after it was placed, or at
 any age once a dead event holds it back, since the sweeper leaves such
 an order alone and the cancel needs no event. A dead event that is
 requeued later finds the order ended and does nothing. It needs
-`ops:orders:resolve`, a fresh code for `ops:order:resolve` (single
-use), and a note from a fixed list (`ORDER_CANCEL_NOTES`). The request asks the broker to
-cancel under `order-cancel:<orderId>` and takes in its answer, with
+`ops:orders:resolve`, a fresh code for `ops:order:resolve`, good for this
+order alone, and a note from a fixed list (`ORDER_CANCEL_NOTES`). The
+request asks the broker to cancel under `order-cancel:<orderId>` and takes in its answer, with
 `cancelAtBroker`, the function the customer's cancel and the end of a
 market order use. So a cancel the broker already took is the same
 cancel, a fill that came first stands and the order ends filled, and
@@ -869,7 +877,7 @@ from `polling_since` (`CONVERSION_POLLING_MAX_AGE_MS`), or held back by
 a dead event. The filters are state, direction, and an exact
 conversion id or customer id.
 
-**Poll again** is for a submitted conversion past its day of polling,
+**Ask the issuer again** is for a submitted conversion past its day of polling,
 once the cause is fixed. It needs `ops:orders:resolve` and a note from
 a fixed list (`CONVERSION_POLL_NOTES`), and no code: it moves no money.
 It sets `polling_since` to now and queues the first poll itself, keyed

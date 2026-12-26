@@ -89,7 +89,7 @@ export function LedgerComparison({ comparison }: { comparison: Comparison }) {
         return (
           <Card key={description} className="overflow-hidden">
             <CardHeader>
-              <CardTitle as="h3">
+              <CardTitle as="h2">
                 {TITLES[type]}: {count} {count === 1 ? 'journal' : 'journals'}
               </CardTitle>
             </CardHeader>

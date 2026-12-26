@@ -9,7 +9,9 @@ import {
   Skeleton,
   type DataTableColumn,
 } from '@acme/ui'
+import { InWords } from '~components/ops/record/parts'
 import { TEXT_LINK } from '~components/ops/text-link'
+import { eventTypeWords } from '~domain/outbox/words'
 import { errorMessage } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
@@ -46,10 +48,10 @@ const typeColumns: DataTableColumn<TypeRow>[] = [
     grow: true,
     cell: (row) => (
       <>
-        <code>{row.type}</code>
+        <InWords words={eventTypeWords(row.type)} code={row.type} />
         {!row.handled && (
           <span className="ml-2 font-normal text-fg-muted">
-            No handler in this version
+            Nothing in this version handles it
           </span>
         )}
       </>
@@ -130,7 +132,7 @@ export function OutboxOverview() {
                   href={`/ops/outbox/${data.oldestPending.eventId}`}
                   className={TEXT_LINK}
                 >
-                  {data.oldestPending.type}
+                  {eventTypeWords(data.oldestPending.type)}
                 </Link>
                 .
               </>

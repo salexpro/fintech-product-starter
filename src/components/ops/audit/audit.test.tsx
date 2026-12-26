@@ -217,19 +217,16 @@ describe('AuditEntryDetail', () => {
     ],
   }
 
-  it('shows who, the record with its links, and the safe summary of what changed', async () => {
+  it('says what was done, by whom, to which record, and what changed, in words', async () => {
     pages['/api/ops/v1/audit/42?'] = entry
     renderWith(<AuditEntryDetail auditId="42" />)
-    expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: 'Outbox event requeued',
-      })
-    ).toBeVisible()
-    expect(screen.getByRole('link', { name: EVENT_ID })).toHaveAttribute(
-      'href',
-      `/ops/outbox/${EVENT_ID}`
+    // The words first, and the code of the action small behind them
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(
+      /^Outbox event requeued outbox\.event\.requeued$/
     )
+    expect(
+      screen.getByRole('link', { name: 'Open the record' })
+    ).toHaveAttribute('href', `/ops/outbox/${EVENT_ID}`)
     expect(
       screen.getByRole('link', { name: 'Everything Morgan Diaz did' })
     ).toHaveAttribute('href', '/ops/audit?actor=user_morgan')
@@ -239,14 +236,55 @@ describe('AuditEntryDetail', () => {
       'href',
       `/ops/audit?targetType=outbox_event&targetId=${EVENT_ID}`
     )
-    const table = screen.getByRole('table')
-    expect(within(table).getByText('FIX_RELEASED')).toBeVisible()
-    expect(within(table).getByText('pending')).toBeVisible()
+    const table = within(screen.getByRole('table'))
+    expect(
+      table.getAllByRole('columnheader').map((header) => header.textContent)
+    ).toEqual(['Field', 'Before', 'After'])
+    const [, status, note] = table.getAllByRole('row')
+    expect(within(status).getByRole('rowheader')).toHaveTextContent('Status')
+    // On a phone each value says its heading, so the heading is in the cell
+    const [before, after] = within(status).getAllByRole('cell')
+    expect(before).toHaveTextContent(/Dead$/)
+    expect(after).toHaveTextContent(/Pending$/)
+    // Nothing before it is an empty cell, and not the word None
+    const [nothing, words] = within(note).getAllByRole('cell')
+    expect(nothing).not.toHaveTextContent(/None|FIX/)
+    expect(words).toHaveTextContent(/A fix was released FIX_RELEASED$/)
+  })
+
+  it('has one column of values for a record that is new', async () => {
+    pages['/api/ops/v1/audit/42?'] = {
+      ...entry,
+      changes: [
+        { field: 'asset', label: 'Asset', before: null, after: 'ACUSD' },
+        { field: 'amount', label: 'Amount', before: null, after: '85.000000' },
+        {
+          field: 'requestedBy',
+          label: 'Asked for by',
+          before: null,
+          after: 'user_morgan',
+        },
+      ],
+    }
+    renderWith(<AuditEntryDetail auditId="42" />)
+    const table = within(await screen.findByRole('table'))
+    expect(
+      table.getAllByRole('columnheader').map((header) => header.textContent)
+    ).toEqual(['Field', 'Value'])
+    // The amount says what it is in, and the person has a name here
+    expect(
+      table.getAllByRole('rowheader').map((header) => header.textContent)
+    ).toEqual(['Amount', 'Asked for by'])
+    const [amount, asker] = table.getAllByRole('cell')
+    expect(amount).toHaveTextContent(/85\.00 ACUSD$/)
+    expect(asker).toHaveTextContent(/Morgan Diaz$/)
   })
 
   it('says when a row has no field to show', async () => {
     pages['/api/ops/v1/audit/42?'] = { ...entry, changes: [] }
     renderWith(<AuditEntryDetail auditId="42" />)
-    expect(await screen.findByText('No field to show')).toBeVisible()
+    expect(
+      await screen.findByText(/holds nothing on the list of plain fields/)
+    ).toBeVisible()
   })
 })

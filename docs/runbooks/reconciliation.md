@@ -45,11 +45,11 @@ the gap.
 No break opens for a missing statement, so the breaks stay true
 meanwhile. The days after it are not checked.
 
-## Booked twice by the bank, or not known here
+## Booked twice by the bank, or an unknown bank line
 
 Ask the bank about the line, by its reference and the time it was
 booked. When the bank books it back, the opposite line is on a later
-statement as one more line not known here. An admin then opens either
+statement as one more unknown bank line. An admin then opens either
 break and presses **Pair with the line that cancels it**.
 
 ## Amounts differ

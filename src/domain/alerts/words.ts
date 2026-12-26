@@ -95,7 +95,7 @@ const GIVEN_UP_WORDS: Record<GivenUpQueue, AlertWords> = {
     title: 'Conversions wait for a person',
     detail:
       'At least one is still at the issuer, and nothing asks about it any more. What it locked stays locked.',
-    todo: 'Open each one. Ask the issuer and have it polled again, or requeue the event that holds it back.',
+    todo: 'Open each one. Have the issuer asked again, or requeue the event that holds it back.',
     over: 'No conversion is stuck any more.',
     screen: '/ops/conversions',
   },

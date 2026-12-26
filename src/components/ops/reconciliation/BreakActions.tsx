@@ -15,7 +15,6 @@ import {
   breakQueryOptions,
   formatDay,
   LINE_KIND_LABELS,
-  reconListKeys,
   type BankLine,
   type ReconBreak,
 } from './recon-query'
@@ -58,13 +57,8 @@ export function BreakActions({
 }) {
   const queryClient = useQueryClient()
   const { queryKey } = breakQueryOptions(record.id)
-  const afterResolve = async (ended: ReconBreak) => {
+  const afterResolve = (ended: ReconBreak) => {
     queryClient.setQueryData(queryKey, ended)
-    await Promise.all(
-      reconListKeys.map((key) =>
-        queryClient.invalidateQueries({ queryKey: key })
-      )
-    )
   }
 
   const send = async (
@@ -86,6 +80,7 @@ export function BreakActions({
   const common = (reason: ResolveReason) => ({
     id: reason,
     label: RESOLVE_REASON_LABELS[reason],
+    description: RESOLVE_REASON_LINES[reason],
     gate: record.actions[reason],
     operationId: 'resolveReconBreak' as const,
     variant: 'outline' as const,
@@ -98,52 +93,38 @@ export function BreakActions({
   })
 
   return (
-    <div className="flex flex-col gap-4">
-      {record.state === 'open' && (
-        <dl className="flex flex-col gap-3 text-body-sm">
-          {record.reasons.map((reason) => (
-            <div key={reason} className="flex flex-col gap-0.5">
-              <dt className="text-label text-fg">
-                {RESOLVE_REASON_LABELS[reason]}
-              </dt>
-              <dd className="text-fg-muted">{RESOLVE_REASON_LINES[reason]}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      <OpsActions
-        record={record}
-        refetch={() => queryClient.refetchQueries({ queryKey })}
-        focusOnClose={headingId}
-        permission="ops:recon:resolve"
-        readOnlyMessage="Your role can look at breaks but cannot end them."
-        actions={record.reasons.map((reason) =>
-          reason === 'OFFSET_AT_BANK'
-            ? opsAction<string, ReconBreak>({
-                ...common(reason),
-                confirm: {
-                  ...confirm(reason),
-                  note: {
-                    label: 'The line that cancels it',
-                    placeholder: 'Choose a line',
-                    options: record.offsets.map((line) => ({
-                      value: line.id,
-                      label: lineLabel(line),
-                    })),
-                    missing: 'Choose the line to pair with.',
-                  },
+    <OpsActions
+      record={record}
+      refetch={() => queryClient.refetchQueries({ queryKey })}
+      focusOnClose={headingId}
+      permission="ops:recon:resolve"
+      readOnlyMessage="Your role can look at breaks but cannot end them."
+      actions={record.reasons.map((reason) =>
+        reason === 'OFFSET_AT_BANK'
+          ? opsAction<string, ReconBreak>({
+              ...common(reason),
+              confirm: {
+                ...confirm(reason),
+                note: {
+                  label: 'The line that cancels it',
+                  placeholder: 'Choose a line',
+                  options: record.offsets.map((line) => ({
+                    value: line.id,
+                    label: lineLabel(line),
+                  })),
+                  missing: 'Choose the line to pair with.',
                 },
-                send: ({ expectedVersion, note }, header) =>
-                  send({ reason, offsetLineId: note }, expectedVersion, header),
-              })
-            : opsAction<never, ReconBreak>({
-                ...common(reason),
-                confirm: confirm(reason),
-                send: ({ expectedVersion }, header) =>
-                  send({ reason }, expectedVersion, header),
-              })
-        )}
-      />
-    </div>
+              },
+              send: ({ expectedVersion, note }, header) =>
+                send({ reason, offsetLineId: note }, expectedVersion, header),
+            })
+          : opsAction<never, ReconBreak>({
+              ...common(reason),
+              confirm: confirm(reason),
+              send: ({ expectedVersion }, header) =>
+                send({ reason }, expectedVersion, header),
+            })
+      )}
+    />
   )
 }

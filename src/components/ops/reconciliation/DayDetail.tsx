@@ -4,28 +4,30 @@ import { useQuery } from '@tanstack/react-query'
 import Link from 'next/link'
 
 import {
-  Card,
-  CardTitle,
-  ContentState,
+  AmountDisplay,
   DataTable,
-  Skeleton,
+  ShortId,
   StatusPill,
-  Typography,
   type DataTableColumn,
 } from '@acme/ui'
+import { amountDisplayOf } from '~components/ops/format'
 import { RowLink } from '~components/ops/list-parts'
-import { Code } from '~components/ops/Code'
-import { Section } from '~components/ops/orders/record-parts'
-import { errorMessage, isApiError } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
+import { MUTED, Section } from '~components/ops/record/parts'
+import {
+  RecordHeader,
+  RecordLayout,
+  RecordPage,
+} from '~components/ops/record/RecordPage'
 
-import { ProofList, Usd } from './parts'
+import { ProofList, usdAmount } from './parts'
 import {
   BREAK_PILLS,
   dayLine,
   dayPill,
   formatDay,
   formatUtc,
+  formatUtcTime,
+  isZero,
   LINE_KIND_LABELS,
   movementLabel,
   statementQueryOptions,
@@ -33,6 +35,7 @@ import {
   type ReconStatement,
 } from './recon-query'
 
+/** A link inside a cell of a table. */
 const LINK =
   'rounded-control text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring'
 
@@ -40,20 +43,18 @@ type Line = ReconStatement['lines'][number]
 type Waiting = ReconStatement['waiting'][number]
 
 const breakColumns: DataTableColumn<ReconBreakSummary>[] = [
-  { id: 'type', header: 'What', cell: (row) => row.typeLabel },
+  { id: 'type', header: 'What', grow: true, cell: (row) => row.typeLabel },
   {
     id: 'difference',
     header: 'Difference',
-    numeric: true,
-    cell: (row) => <Usd value={row.difference} plus />,
+    amount: (row) => usdAmount(row.difference, 'always'),
   },
   {
     id: 'state',
     header: 'State',
-    cell: (row) => {
-      const pill = BREAK_PILLS[row.state]
-      return <StatusPill status={pill.status} label={pill.label} />
-    },
+    width: '8rem',
+    onSmall: 'aside',
+    cell: (row) => <StatusPill {...BREAK_PILLS[row.state]} />,
   },
 ]
 
@@ -61,6 +62,7 @@ const waitingColumns: DataTableColumn<Waiting>[] = [
   {
     id: 'what',
     header: 'What',
+    grow: true,
     cell: (row) => {
       const href = row.transferId
         ? `/ops/transfers/${row.transferId}`
@@ -80,8 +82,7 @@ const waitingColumns: DataTableColumn<Waiting>[] = [
   {
     id: 'amount',
     header: 'Amount',
-    numeric: true,
-    cell: (row) => <Usd value={row.amount} plus />,
+    amount: (row) => usdAmount(row.amount, 'always'),
   },
   {
     id: 'side',
@@ -98,182 +99,171 @@ const waitingColumns: DataTableColumn<Waiting>[] = [
 ]
 
 const MATCHED_BY = {
-  bank_reference: 'By the reference of the bank',
+  bank_reference: 'By its reference',
   our_reference: 'By our transfer id',
-  broker_fill: 'By the fill of the broker',
+  broker_fill: "By the broker's fill",
   in_and_out: 'Booked in and out again',
   paired_by_person: 'Paired by a person',
 } as const satisfies Record<NonNullable<Line['matchedBy']>, string>
+
+/** How a line found its other side, or the way to the break it became. */
+function Match({ line }: { line: Line }) {
+  if (line.matchedBy) {
+    const words = MATCHED_BY[line.matchedBy]
+    return line.journalId ? (
+      <Link href={`/ops/ledger/${line.journalId}`} className={LINK}>
+        {words}
+      </Link>
+    ) : (
+      words
+    )
+  }
+  return line.breakId ? (
+    <Link href={`/ops/reconciliation/breaks/${line.breakId}`} className={LINK}>
+      No, see the break
+    </Link>
+  ) : (
+    'Not yet'
+  )
+}
 
 const lineColumns: DataTableColumn<Line>[] = [
   {
     id: 'kind',
     header: 'Line',
+    grow: true,
     cell: (line) => LINE_KIND_LABELS[line.kind],
   },
   {
     id: 'amount',
     header: 'Amount',
-    numeric: true,
-    cell: (line) => <Usd value={line.amount} plus />,
+    onSmall: 'aside',
+    amount: (line) => usdAmount(line.amount, 'always'),
   },
   {
     id: 'booked',
-    header: 'Booked',
+    header: 'Booked, UTC',
     numeric: true,
-    cell: (line) => formatUtc(line.bookedAt),
+    onSmall: 'line',
+    cell: (line) => formatUtcTime(line.bookedAt),
   },
-  {
-    id: 'match',
-    header: 'Matched',
-    cell: (line) =>
-      line.matchedBy ? (
-        line.journalId ? (
-          <Link href={`/ops/ledger/${line.journalId}`} className={LINK}>
-            {MATCHED_BY[line.matchedBy]}
-          </Link>
-        ) : (
-          MATCHED_BY[line.matchedBy]
-        )
-      ) : line.breakId ? (
-        <Link
-          href={`/ops/reconciliation/breaks/${line.breakId}`}
-          className={LINK}
-        >
-          No, see the break
-        </Link>
-      ) : (
-        'Not yet'
-      ),
-  },
+  { id: 'match', header: 'Matched', cell: (line) => <Match line={line} /> },
   {
     id: 'reference',
-    header: 'Reference of the bank',
+    header: 'Reference',
     hideOnSmall: true,
     cell: (line) =>
-      line.providerReference ? <Code>{line.providerReference}</Code> : 'None',
+      line.providerReference && (
+        <ShortId value={line.providerReference} label="bank's reference" />
+      ),
   },
 ]
 
 function DayView({ statement }: { statement: ReconStatement }) {
-  const pill = dayPill(statement)
+  const { proof } = statement
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <Typography variant="h2" as="h1">
-            {formatDay(statement.periodStart)}
-          </Typography>
-          <StatusPill status={pill.status} label={pill.label} />
-        </div>
-        <Typography tone="muted">{dayLine(statement)}</Typography>
-      </div>
-
-      <Section title="Why the two differ">
-        <div className="flex max-w-xl flex-col gap-4">
-          <ProofList proof={statement.proof} />
-          <Typography variant="body-sm" tone="muted">
-            Worked out now, so it changes when a break ends or a missing side
-            comes. The day ends at {formatUtc(statement.periodEnd)}, when the
-            bank closes it.
-          </Typography>
-        </div>
-      </Section>
-
-      {statement.breaks.length > 0 && (
-        <Card padding="none" className="overflow-hidden">
-          <CardTitle as="h2" className="px-4 pt-4 pb-2">
-            Breaks of this day
-          </CardTitle>
-          <DataTable
-            columns={breakColumns}
-            rows={statement.breaks}
-            rowKey={(row) => row.id}
-            rowHref={(row) => `/ops/reconciliation/breaks/${row.id}`}
-            linkAs={RowLink}
-            caption="Breaks of this day"
-            empty={{ title: 'None' }}
-          />
-        </Card>
-      )}
-
-      {statement.waiting.length > 0 && (
-        <Card padding="none" className="overflow-hidden">
-          <div className="flex flex-col gap-1 px-4 pt-4 pb-2">
-            <CardTitle as="h2">Waiting for the other side</CardTitle>
-            <Typography variant="body-sm" tone="muted">
+    <>
+      <RecordHeader
+        title={
+          <>
+            Statement of {formatDay(statement.periodStart)}
+            {!isZero(proof.difference) && (
+              <>
+                ,{' '}
+                <AmountDisplay
+                  value={proof.difference}
+                  {...amountDisplayOf('USD')}
+                  sign="never"
+                />{' '}
+                apart
+              </>
+            )}
+          </>
+        }
+        status={<StatusPill {...dayPill(statement)} />}
+      >
+        {dayLine(statement)}
+      </RecordHeader>
+      <RecordLayout
+        aside={
+          <Section title="Why the two differ">
+            <ProofList proof={proof} />
+            <p className={MUTED}>
+              Worked out now, so it changes when a break ends or a missing side
+              comes. The day ends at {formatUtc(statement.periodEnd)}, when the
+              bank closes it.
+            </p>
+          </Section>
+        }
+        past={
+          <Section
+            title="What the bank booked"
+            flush
+            aside={
+              statement.moreLines &&
+              `The first ${String(statement.lines.length)} lines`
+            }
+          >
+            <DataTable
+              columns={lineColumns}
+              rows={statement.lines}
+              rowKey={(line) => line.id}
+              caption="Lines of the statement, the ones without a match first"
+              empty={{
+                title: 'No lines to show',
+                description: 'The bank booked nothing here on this day.',
+              }}
+            />
+          </Section>
+        }
+      >
+        {statement.breaks.length > 0 && (
+          <Section title="Breaks of this day" flush>
+            <DataTable
+              columns={breakColumns}
+              rows={statement.breaks}
+              rowKey={(row) => row.id}
+              rowHref={(row) => `/ops/reconciliation/breaks/${row.id}`}
+              linkAs={RowLink}
+              caption="Breaks of this day"
+              empty={{ title: 'No breaks' }}
+              minHeight={0}
+            />
+          </Section>
+        )}
+        {statement.waiting.length > 0 && (
+          <Section title="Waiting for the other side" flush>
+            <p className={`px-4 pt-3 ${MUTED}`}>
               Only one side has booked these so far. There is nothing to do:
               each one matches by itself, or becomes a break.
-            </Typography>
-          </div>
-          <DataTable
-            columns={waitingColumns}
-            rows={statement.waiting}
-            rowKey={(row) => `${row.side}:${row.at}:${row.kind}:${row.amount}`}
-            caption="Waiting for the other side"
-            empty={{ title: 'None' }}
-          />
-        </Card>
-      )}
-
-      <Card padding="none" className="overflow-hidden">
-        <div className="flex flex-col gap-1 px-4 pt-4 pb-2">
-          <CardTitle as="h2">What the bank booked</CardTitle>
-          {statement.moreLines && (
-            <Typography variant="body-sm" tone="muted">
-              The first {statement.lines.length} lines, the ones without a match
-              first.
-            </Typography>
-          )}
-        </div>
-        <DataTable
-          columns={lineColumns}
-          rows={statement.lines}
-          rowKey={(line) => line.id}
-          caption="Lines of the statement, the ones without a match first"
-          empty={{
-            title: 'No lines to show',
-            description: 'The bank booked nothing here on this day.',
-          }}
-        />
-      </Card>
-    </div>
+            </p>
+            <DataTable
+              columns={waitingColumns}
+              rows={statement.waiting}
+              rowKey={(row) =>
+                `${row.side}:${row.at}:${row.kind}:${row.amount}`
+              }
+              caption="Waiting for the other side"
+              empty={{ title: 'Nothing waits' }}
+              minHeight={0}
+            />
+          </Section>
+        )}
+      </RecordLayout>
+    </>
   )
 }
 
 /** One day of the bank account: why it agrees with the ledger, or not. */
 export function DayDetail({ statementId }: { statementId: string }) {
   const statement = useQuery(statementQueryOptions(statementId))
-  const missing = isApiError(statement.error) && statement.error.status === 404
   return (
-    <div className="flex flex-col gap-4">
-      <Link
-        href="/ops/reconciliation"
-        className={`self-start text-body-sm ${LINK}`}
-      >
-        All days
-      </Link>
-      <ContentState
-        status={
-          statement.isPending
-            ? 'loading'
-            : showsLoadError(statement)
-              ? 'error'
-              : 'ready'
-        }
-        minHeight="16rem"
-        loadingLabel="Loading the day"
-        loading={<Skeleton className="h-60 w-full" />}
-        error={{
-          title: missing ? 'There is no such day' : 'The day did not load',
-          description: missing
-            ? 'Check the link, or go back to the list.'
-            : errorMessage(statement.error, 'Try again in a moment.'),
-          onRetry: missing ? undefined : () => void statement.refetch(),
-        }}
-      >
-        {statement.data && <DayView statement={statement.data} />}
-      </ContentState>
-    </div>
+    <RecordPage
+      back={{ href: '/ops/reconciliation', label: 'All days' }}
+      noun="day"
+      query={statement}
+    >
+      {(data) => <DayView statement={data} />}
+    </RecordPage>
   )
 }

@@ -61,7 +61,7 @@ const columns: DataTableColumn<WatchedRow>[] = [
 const channelInWords = ({ channel }: AlertWatch, isDemo: boolean) => {
   if (isDemo) return 'Nowhere in the demo. This page shows what would be sent.'
   return channel.adapter === 'mock'
-    ? 'Nowhere. ALERTS_PROVIDER is mock, so nobody is told.'
+    ? 'Nowhere, so nobody is told. No chat is set up (ALERTS_PROVIDER).'
     : 'A chat, by its incoming webhook'
 }
 
@@ -78,7 +78,7 @@ function outsideInWords(
   }
   return isDemo
     ? 'Nobody in this demo. A product has a service outside that expects a call after every scheduled run.'
-    : 'Nobody notices. HEARTBEAT_URL is not set.'
+    : 'Nobody notices. No service outside is set up (HEARTBEAT_URL).'
 }
 
 const agoFrom = (at: number) => (iso: string) =>

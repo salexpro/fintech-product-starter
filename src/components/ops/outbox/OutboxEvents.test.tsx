@@ -118,6 +118,9 @@ describe('OutboxEvents: the list', () => {
       `/ops/outbox/${event(1).eventId}`
     )
     expect(screen.getByText('33 of 33')).toBeVisible()
+    // What it is about in words, with the code that logs and code have
+    expect(rowLinks()[0]).toHaveTextContent('Transfer created')
+    expect(rowLinks()[0]).toHaveTextContent('transfer.created')
   })
 
   it('moves to the next page through the cursor in the URL', async () => {
@@ -145,14 +148,17 @@ describe('OutboxEvents: the filters', () => {
     expect(new URL(last.url).searchParams.get('status')).toBe('dead')
   })
 
-  it('offers the types this version handles', async () => {
+  it('offers the types this version handles in words, and asks for the code', async () => {
     renderList()
     // The types come with the summary
     await screen.findByText('33 of 33')
     await userEvent.click(screen.getByRole('combobox', { name: 'Type' }))
+    await screen.findByRole('option', { name: 'Order placed' })
     expect(
-      await screen.findByRole('option', { name: 'order.created' })
-    ).toBeVisible()
+      screen.getAllByRole('option').map((option) => option.textContent)
+    ).toEqual(['Any type', 'Order placed', 'Transfer created'])
+    await userEvent.click(screen.getByRole('option', { name: 'Order placed' }))
+    expect(fakeBrowser.search).toBe('type=order.created')
   })
 
   it('reads a filter from a link, and says when nothing matches it', async () => {

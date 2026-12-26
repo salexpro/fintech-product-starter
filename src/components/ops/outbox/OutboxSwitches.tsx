@@ -20,7 +20,9 @@ import {
   OUTBOX_SWITCH_NOTE_LABELS,
   OUTBOX_SWITCH_NOTES_FOR,
 } from '~domain/outbox/ops-gate'
+import { eventTypeWords } from '~domain/outbox/words'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
+import { InWords } from '~components/ops/record/parts'
 import { api } from '~lib/api/client'
 import { errorMessage } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
@@ -60,18 +62,19 @@ function copyOf(item: OutboxSwitch) {
           success: 'The emergency stop is off. Background work runs again.',
         }
   }
+  const type = eventTypeWords(item.eventType ?? '')
   return on
     ? {
         label: 'Pause',
-        title: `Pause ${item.eventType}?`,
+        title: `Pause "${type}"?`,
         description: `This stops ${item.stops.charAt(0).toLowerCase()}${item.stops.slice(1)}`,
-        success: `Paused. Events of type ${item.eventType} wait until it runs again.`,
+        success: `Paused. Events of the type "${type}" wait until it runs again.`,
       }
     : {
         label: 'Run again',
-        title: `Let ${item.eventType} run again?`,
+        title: `Let "${type}" run again?`,
         description: 'The events of this type that waited run in order.',
-        success: `Running again. Events of type ${item.eventType} are handled.`,
+        success: `Running again. Events of the type "${type}" are handled.`,
       }
 }
 
@@ -125,7 +128,9 @@ function SwitchAction({ item }: { item: OutboxSwitch }) {
           id: 'set',
           label: copy.label,
           // Every row's button reads Pause or Run again: say which type
-          ...(item.eventType ? { hiddenLabel: item.eventType } : {}),
+          ...(item.eventType
+            ? { hiddenLabel: eventTypeWords(item.eventType) }
+            : {}),
           gate: item.actions.set,
           operationId: 'setOutboxSwitch',
           size: item.kind === 'handler' ? 'sm' : 'md',
@@ -183,7 +188,10 @@ const columns: DataTableColumn<OutboxSwitch>[] = [
     id: 'type',
     header: 'Event type',
     grow: true,
-    cell: (item) => <code>{item.eventType}</code>,
+    cell: (item) =>
+      item.eventType && (
+        <InWords words={eventTypeWords(item.eventType)} code={item.eventType} />
+      ),
   },
   {
     id: 'state',
@@ -235,7 +243,7 @@ export function OutboxSwitches() {
         <CardHeader>
           <CardTitle as="h3">Emergency stop</CardTitle>
           <CardDescription>
-            For when handlers are doing harm and have to stop now. Turn it off
+            For when background work does harm and has to stop now. Turn it off
             once the cause is fixed.
           </CardDescription>
         </CardHeader>
@@ -282,8 +290,8 @@ export function OutboxSwitches() {
         <CardHeader className="border-b border-border p-4">
           <CardTitle as="h3">Pause one type of event</CardTitle>
           <CardDescription>
-            Stops the handler of one type and leaves the others running. Its
-            events wait, and so do the later events of the same record.
+            Stops the work on one type and leaves the others running. Its events
+            wait, and so do the later events of the same record.
           </CardDescription>
         </CardHeader>
         <DataTable
@@ -304,7 +312,7 @@ export function OutboxSwitches() {
                 }
               : null
           }
-          empty={{ title: 'No handler is registered' }}
+          empty={{ title: 'There is no type of event to pause' }}
         />
       </Card>
     </div>

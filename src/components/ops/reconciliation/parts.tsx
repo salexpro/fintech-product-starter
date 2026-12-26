@@ -1,7 +1,5 @@
 'use client'
 
-import type { ReactNode } from 'react'
-
 import {
   AmountDisplay,
   InfoList,
@@ -9,6 +7,7 @@ import {
   type DataTableAmount,
 } from '@acme/ui'
 import { amountDisplayOf } from '~components/ops/format'
+import { Notice } from '~components/ops/record/parts'
 
 import { isZero, type ReconImport, type ReconProof } from './recon-query'
 
@@ -28,26 +27,6 @@ export const usdAmount = (
   value: string,
   sign: DataTableAmount['sign'] = 'negative'
 ): DataTableAmount => ({ value, ...amountDisplayOf('USD'), sign })
-
-export function Notice({
-  tone,
-  children,
-}: {
-  tone: 'info' | 'warning'
-  children: ReactNode
-}) {
-  return (
-    <p
-      className={
-        tone === 'warning'
-          ? 'rounded-control border border-warning-100 bg-warning-10 px-4 py-3 text-body-sm text-warning-100'
-          : 'rounded-control border border-border-strong bg-surface-muted px-4 py-3 text-body-sm text-fg'
-      }
-    >
-      {children}
-    </p>
-  )
-}
 
 /** Why the import needs a person, or nothing. */
 export function ImportNotice({ status }: { status: ReconImport }) {

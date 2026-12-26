@@ -72,6 +72,14 @@ const moment = new Intl.DateTimeFormat('en-US', {
 export const formatDay = (iso: string) => day.format(new Date(iso))
 export const formatUtc = (iso: string) => `${moment.format(new Date(iso))} UTC`
 
+const time = new Intl.DateTimeFormat('en-US', {
+  timeStyle: 'short',
+  timeZone: 'UTC',
+})
+
+/** The time of day alone, for a table that is all one day of the bank. */
+export const formatUtcTime = (iso: string) => time.format(new Date(iso))
+
 export const isZero = (amount: string) => /^-?0(\.0+)?$/.test(amount)
 
 const DAY_PILLS = {

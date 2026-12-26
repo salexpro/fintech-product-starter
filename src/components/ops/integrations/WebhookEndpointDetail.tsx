@@ -8,19 +8,8 @@ import {
 import { useId, useState } from 'react'
 import { z } from 'zod'
 
-import {
-  Card,
-  InfoList,
-  InfoRow,
-  StatusPill,
-  Typography,
-  type DataTableColumn,
-} from '@acme/ui'
-import {
-  amountDisplayOf,
-  formatListTime,
-  formatTime,
-} from '~components/ops/format'
+import { StatusPill, type DataTableColumn } from '@acme/ui'
+import { amountDisplayOf, formatListTime } from '~components/ops/format'
 import { Toolbar } from '~components/ops/ListPage'
 import { RowLink } from '~components/ops/list-parts'
 import {
@@ -38,7 +27,12 @@ import { RecordTable } from '~components/data/RecordTable'
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
-import { Id, Section } from '~components/ops/orders/record-parts'
+import { Fact, Facts, Section } from '~components/ops/record/parts'
+import {
+  RecordHeader,
+  RecordLayout,
+  RecordPage,
+} from '~components/ops/record/RecordPage'
 import { api } from '~lib/api/client'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
@@ -46,13 +40,11 @@ import {
   DELIVERY_STATE_PILLS,
   deliveriesQueryOptions,
   ENDPOINT_STATUS_PILLS,
-  endpointListsKey,
   endpointQueryOptions,
   type DeliveriesQuery,
   type WebhookDeliverySummary,
   type WebhookEndpoint,
 } from './integrations-query'
-import { RecordShell } from './RecordShell'
 import { SecretOnce } from './SecretOnce'
 
 const STATUS = '/api/ops/v1/webhooks/{endpointId}/status'
@@ -83,7 +75,8 @@ function EndpointActions({
       detail.queryKey,
       (was: EndpointRecord | undefined) => (was ? { ...was, ...next } : was)
     )
-    await queryClient.invalidateQueries({ queryKey: endpointListsKey })
+    // The answer has no trail, and the page shows one
+    await refetch()
   }
   const setStatus =
     (status: WebhookEndpoint['status']) =>
@@ -111,6 +104,8 @@ function EndpointActions({
           ? opsAction({
               id: 'pause',
               label: 'Pause',
+              description:
+                'Nothing is sent to it while it is paused. Deliveries that wait go out once it is resumed.',
               variant: 'outline',
               gate: endpoint.actions.pause,
               operationId: 'setWebhookEndpointStatus',
@@ -127,6 +122,8 @@ function EndpointActions({
           : opsAction({
               id: 'resume',
               label: 'Resume',
+              description:
+                'The deliveries that waited go out. What happened during the pause is not sent later.',
               gate: endpoint.actions.resume,
               operationId: 'setWebhookEndpointStatus',
               send: setStatus('active'),
@@ -136,6 +133,8 @@ function EndpointActions({
         opsAction({
           id: 'rotateSecret',
           label: 'Rotate secret',
+          description:
+            'Gives it a new signing secret. For as long as you choose every webhook is signed with both, so the receiver can move over.',
           variant: 'outline',
           gate: endpoint.actions.rotateSecret,
           operationId: 'rotateWebhookSecret',
@@ -256,7 +255,7 @@ function DeliveriesList({ endpointId }: { endpointId: string }) {
     placeholderData: keepPreviousData,
   })
   return (
-    <Card padding="none" className="overflow-hidden">
+    <>
       <Toolbar>
         <FilterBar
           state={filters}
@@ -287,7 +286,7 @@ function DeliveriesList({ endpointId }: { endpointId: string }) {
               }
         }
       />
-    </Card>
+    </>
   )
 }
 
@@ -297,39 +296,40 @@ function EndpointView({ endpoint }: { endpoint: EndpointRecord }) {
   const trail = endpoint.auditTrail as Parameters<typeof AuditTrail>[0]['trail']
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <Typography variant="h2" as="h1" className="[overflow-wrap:anywhere]">
-          {new URL(endpoint.url).host}
-        </Typography>
-        <StatusPill {...ENDPOINT_STATUS_PILLS[endpoint.status]} />
-      </div>
-
-      <Section title="The endpoint">
-        <InfoList>
-          <InfoRow label="URL" value={<Id>{endpoint.url}</Id>} />
-          <InfoRow
-            label="Events"
-            value={endpoint.eventTypes
-              .map((type) => WEBHOOK_EVENT_LABELS[type])
-              .join(', ')}
-          />
-          <InfoRow
-            label="Added by"
-            value={endpoint.createdBy.name ?? endpoint.createdBy.id}
-          />
-          <InfoRow label="Added" value={formatTime(endpoint.createdAt)} />
-          {endpoint.previousSecretUntil && (
-            <InfoRow
-              label="Old secret signs until"
-              value={formatTime(endpoint.previousSecretUntil)}
-            />
-          )}
-        </InfoList>
-      </Section>
-
-      <ActionsSection title="Pause, resume or rotate" headingId={headingId}>
-        <div className="flex flex-col gap-4">
+    <>
+      <RecordHeader
+        title={`Webhooks to ${new URL(endpoint.url).host}`}
+        status={<StatusPill {...ENDPOINT_STATUS_PILLS[endpoint.status]} />}
+      >
+        {endpoint.status === 'active'
+          ? 'It is told as soon as one of its events happens.'
+          : 'Nothing is sent to it while it is paused.'}
+      </RecordHeader>
+      <RecordLayout
+        aside={
+          <Section title="Endpoint">
+            <Facts>
+              <Fact label="URL">{endpoint.url}</Fact>
+              <Fact label="Told when">
+                {endpoint.eventTypes.map((type) => (
+                  <span key={type} className="block">
+                    {WEBHOOK_EVENT_LABELS[type]}
+                  </span>
+                ))}
+              </Fact>
+              <Fact label="Added by">
+                {endpoint.createdBy.name ?? endpoint.createdBy.id}
+              </Fact>
+              <Fact label="Added" at={endpoint.createdAt} />
+              <Fact
+                label="Old secret until"
+                at={endpoint.previousSecretUntil}
+              />
+            </Facts>
+          </Section>
+        }
+      >
+        <ActionsSection title="What to do" headingId={headingId}>
           <EndpointActions
             endpoint={endpoint}
             headingId={headingId}
@@ -338,21 +338,14 @@ function EndpointView({ endpoint }: { endpoint: EndpointRecord }) {
           {secret !== undefined && (
             <SecretOnce label="Signing secret" secret={secret} />
           )}
-        </div>
-      </ActionsSection>
-
-      <section
-        aria-labelledby={`${headingId}-deliveries`}
-        className="flex flex-col gap-3"
-      >
-        <Typography variant="h4" as="h2" id={`${headingId}-deliveries`}>
-          Deliveries
-        </Typography>
+        </ActionsSection>
+      </RecordLayout>
+      {/* A list with a filter needs the whole width */}
+      <Section title="Deliveries" flush>
         <DeliveriesList endpointId={endpoint.id} />
-      </section>
-
+      </Section>
       <AuditTrail trail={trail} />
-    </div>
+    </>
   )
 }
 
@@ -360,12 +353,12 @@ function EndpointView({ endpoint }: { endpoint: EndpointRecord }) {
 export function WebhookEndpointDetail({ endpointId }: { endpointId: string }) {
   const query = useQuery(endpointQueryOptions(endpointId))
   return (
-    <RecordShell
+    <RecordPage
       query={query}
       noun="endpoint"
       back={{ href: '/ops/integrations', label: 'All integrations' }}
     >
       {(endpoint) => <EndpointView endpoint={endpoint} />}
-    </RecordShell>
+    </RecordPage>
   )
 }

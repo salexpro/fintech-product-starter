@@ -5,11 +5,13 @@ import { z } from 'zod'
 
 import { ShortId, StatusPill, type DataTableColumn } from '@acme/ui'
 import { isEventType } from '~domain/outbox/events'
+import { eventTypeWords } from '~domain/outbox/words'
 import { FilterBar } from '~components/data/FilterBar'
 import { RecordTable } from '~components/data/RecordTable'
 import { formatListTime } from '~components/ops/format'
 import { RowLink } from '~components/ops/list-parts'
 import { Toolbar } from '~components/ops/ListPage'
+import { InWords } from '~components/ops/record/parts'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import {
@@ -74,7 +76,9 @@ const columns: DataTableColumn<OutboxEventSummary>[] = [
     id: 'type',
     header: 'Event',
     grow: true,
-    cell: (event) => <code>{event.type}</code>,
+    cell: (event) => (
+      <InWords words={eventTypeWords(event.type)} code={event.type} />
+    ),
   },
   {
     id: 'record',
@@ -143,7 +147,9 @@ export function OutboxEvents() {
       ...(summary.data?.handlerTypes ?? []),
       ...(type === ANY ? [] : [type]),
     ]),
-  ].sort()
+  ]
+    .map((value) => ({ value, label: eventTypeWords(value) }))
+    .sort((one, other) => one.label.localeCompare(other.label, 'en'))
 
   return (
     <>
@@ -156,10 +162,7 @@ export function OutboxEvents() {
             {
               key: 'type',
               label: 'Type',
-              options: [
-                { value: ANY, label: 'Any type' },
-                ...types.map((value) => ({ value, label: value })),
-              ],
+              options: [{ value: ANY, label: 'Any type' }, ...types],
             },
             {
               key: 'aggregateType',

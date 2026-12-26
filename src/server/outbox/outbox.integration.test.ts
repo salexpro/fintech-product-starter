@@ -16,6 +16,7 @@ import {
   handlerPausedSwitch,
   OUTBOX_PAUSED_SWITCH,
 } from '~domain/outbox/events'
+import { hasEventTypeWords } from '~domain/outbox/words'
 import { createDb, createPool, withTx, type Tx } from '~server/db/client'
 import { auditLog, outboxEvents, systemSwitches } from '~server/db/schema'
 import { isSwitchOn, setSwitch } from '~server/system/switches'
@@ -1245,6 +1246,10 @@ describe('drain', () => {
     expect(() =>
       outboxHandlers.register('example.noop', async () => {})
     ).toThrow(/already registered/)
+    // Staff read each type in words (src/domain/outbox/words.ts)
+    expect(
+      outboxHandlers.types().filter((type) => !hasEventTypeWords(type))
+    ).toEqual([])
 
     const { eventId } = await append(t.db, {
       aggregateType: 'example',

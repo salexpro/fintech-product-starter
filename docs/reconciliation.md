@@ -70,7 +70,7 @@ A side without a match is one of three things:
 | ------------------- | ------------------------ | --------------------------------------------------------------------------------------------------- |
 | `duplicate_at_bank` | Booked twice by the bank | At once                                                                                             |
 | `amount_differs`    | Amounts differ           | At once. It holds both sides                                                                        |
-| `unknown_at_bank`   | Not known here           | At once                                                                                             |
+| `unknown_at_bank`   | Unknown bank line        | At once                                                                                             |
 | `not_in_ledger`     | Missing in the ledger    | At once when no background work will book it, such as for a parked transfer. Otherwise after 3 days |
 | `not_at_bank`       | Missing at the bank      | Once statements cover its day and three more                                                        |
 
@@ -106,7 +106,7 @@ ledger books the other side for another amount.
 
 | Reason              | For                                                                | Effect                                                             |
 | ------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `OFFSET_AT_BANK`    | Not known here, booked twice                                       | Pairs the line with one that cancels it. Both leave the difference |
+| `OFFSET_AT_BANK`    | Unknown bank line, booked twice                                    | Pairs the line with one that cancels it. Both leave the difference |
 | `BANK_FEE_ACCEPTED` | Amounts differ, and the bank has less than we do                   | The amount stays in the difference, as accepted                    |
 | `EXPLAINED_OUTSIDE` | Every type, and `not_in_ledger` only when nothing here can book it | The amount stays in the difference, as accepted                    |
 
