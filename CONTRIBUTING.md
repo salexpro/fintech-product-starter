@@ -127,7 +127,8 @@ Why the change, in plain words. Lines under 100 characters.
 
 ## Before a pull request
 
-Run what CI runs:
+Run what CI runs. [What each check stops](#what-each-check-stops) is
+further down.
 
 ```bash
 pnpm lint
@@ -183,6 +184,29 @@ Add `pnpm build-storybook` when you touch `packages/ui`. `pnpm check`
 runs lint, types, API drift and both test suites in one go. Commit the
 files `pnpm api:generate` and `pnpm db:generate` write together with the
 change that caused them.
+
+### What each check stops
+
+| Check                 | Command                               | What it stops                                                                              |
+| --------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Lint and format       | `pnpm lint`, `pnpm format:check`      | Code that breaks the layer rules, the rules of hooks or the formatting                     |
+| Prose                 | `pnpm check:prose`                    | A dash, a hype word or a broken link in the docs                                           |
+| Types                 | `pnpm typecheck`                      | A type error in the app or the packages                                                    |
+| Unit and components   | `pnpm test`                           | A broken rule in the domain, a component state, a route without its contract               |
+| Integration           | `pnpm test:integration`               | A race, a double effect or a broken constraint, against a real Postgres 17                 |
+| Migrations            | `pnpm db:generate`                    | A schema change without its migration                                                      |
+| API drift             | `pnpm api:check`                      | An OpenAPI document, client types or step-up list that no longer match the code            |
+| API breaking changes  | `pnpm api:breaking`                   | A change to the OpenAPI document that breaks a client, unless it is declared               |
+| Build checks          | `pnpm build`, `pnpm check:build`      | A static page without its content, or a demo secret in what the browser loads              |
+| End to end            | `pnpm test:e2e`, `pnpm test:e2e:demo` | A journey that fails in a browser, against the production build, with demo mode off and on |
+| Leak and secret scans | `pnpm leak-scan`, and gitleaks in CI  | A term from a private denylist, an unapproved binary or a secret in the history            |
+| CodeQL                | In CI only                            | Reports security problems it finds in the code and the workflow files                      |
+
+CI runs every row on each pull request, and the leak scan also runs before
+every push. CodeQL also runs weekly. Its findings show in a check that
+GitHub adds to the pull request.
+
+### The docs change with it
 
 A pull request that changes what the product does says so in its docs:
 the flow's page, [the API](docs/api.md), [the ops console](docs/ops.md)
