@@ -21,6 +21,7 @@ import { handlerPausedSwitch } from '~domain/outbox/events'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import { EnvError } from '~lib/env'
+import { siteConfig } from '~lib/site'
 import { stepUpRoutes } from '~lib/api/step-up-routes.gen'
 import { coversOneRequest, type StepUpScope } from '~domain/step-up/policy'
 import type { ApiKeyScope } from '~domain/integrations/api-keys'
@@ -1136,7 +1137,7 @@ describe('system routes', () => {
   it('report the version', async () => {
     const response = await call('getVersion')
     expect(await response.json()).toMatchObject({
-      name: 'Fintech Product Starter',
+      name: siteConfig.name,
       version: expect.stringMatching(/^\d+\.\d+\.\d+$/),
       commit: null,
       demo: false,

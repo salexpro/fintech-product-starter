@@ -132,7 +132,7 @@ export function SignInForm({
         >
           <Field
             label="Authenticator code"
-            hint="The 6-digit code your authenticator app shows for Acme."
+            hint={`The 6-digit code your authenticator app shows for ${siteConfig.brand}.`}
             error={error ? <span role="alert">{error}</span> : undefined}
           >
             <OTPInput

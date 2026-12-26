@@ -20,8 +20,7 @@ describe('the bar over the marketing pages', () => {
     render(<SiteHeader />)
     const home = screen.getByRole('link', { name: siteConfig.name })
     expect(home).toHaveAttribute('href', '/')
-    expect(home).toHaveTextContent(siteConfig.name)
-    expect(home).not.toHaveTextContent(siteConfig.brand)
+    expect(home.textContent).toBe(siteConfig.name)
   })
 
   it('leads to the parts of the landing page and to the repository', () => {

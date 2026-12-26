@@ -51,9 +51,16 @@ compares the two on your machine. Nothing here moves a live ledger later.
 
 `siteConfig` in [`src/lib/site.ts`](../src/lib/site.ts) holds the name,
 the brand, the addresses and the author the landing page names in demo
-mode. The made-up assets are in
-[`src/domain/money/assets.ts`](../src/domain/money/assets.ts), and the UI
-kit and the tokens are `@acme/ui` and `@acme/design-tokens`.
+mode. The API document has the name in it, so run `pnpm api:generate` after.
+The made-up assets are in
+[`src/domain/money/assets.ts`](../src/domain/money/assets.ts), and some tests
+name them too. The UI kit and the tokens are `@acme/ui` and
+`@acme/design-tokens`.
+
+The mark with the A is [`acme-mark.svg`](../src/assets/icons/acme-mark.svg),
+and once more for the tab of a browser: `icon.svg`, `favicon.ico` and
+`apple-icon.png` in `src/app`. The Storybook has a mark, a name and a link of
+its own in [`packages/ui/.storybook`](../packages/ui/.storybook).
 
 The pictures show Acme, so make them again once your product looks like
 yours. `pnpm demo:screens` takes those of the landing page from a demo that
@@ -64,6 +71,27 @@ its alt text next to it, the film and its still in
 [`public/film`](../public/film), and the picture at the top of the README.
 The leak scan stops a new picture until you approve it, with
 `pnpm leak-scan --approve-assets`.
+
+## Set up the checks on GitHub
+
+`ci.yml` needs no settings. The other workflows read these from the settings
+of your repository:
+
+- a **secret** `LEAK_DENYLIST`: words that must never be published, one on
+  each line, such as the names of your customers. The leak scan fails
+  without a list, in CI and before each push
+  ([where it looks](../scripts/leak-scan.mjs)). If you want none, remove
+  `.husky/pre-push` and the `leak-scan` job in
+  [`security.yml`](../.github/workflows/security.yml).
+- a **secret** `GITLEAKS_LICENSE`, if an organization owns the repository. The
+  secret scan asks for one there. The key is free, from
+  [gitleaks.io](https://gitleaks.io).
+- a **variable** `SITE_URL` and a **secret** `CRON_SECRET`, once there is a
+  deployment. Until then the smoke tests are skipped, and so are the workflows
+  that call the app on a schedule
+  ([deploying](deploy.md#3-the-settings-of-the-repository)).
+- a **secret** `PERCY_TOKEN`, if you want pictures of the landing page and
+  the UI kit compared after each push. Without it that job only warns.
 
 ## Replace a mock provider with a real one
 

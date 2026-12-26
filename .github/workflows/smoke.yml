@@ -7,8 +7,8 @@ name: Smoke
 # else.
 #
 # The address is the repository variable SITE_URL, the one the tick
-# workflow calls, and the demo's own address when it is unset. A fork
-# has no deployment of this repo to check, so there the job is skipped.
+# workflow calls. A copy or a fork that has not set it has no deployment
+# to check, so there the job is skipped.
 #
 # The wait reads the commit from /api/version, which the hosting
 # platform fills in at build time. It gives up after 15 minutes and
@@ -28,12 +28,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SITE_URL: ${{ vars.SITE_URL || 'https://fintech-starter.salex.pro' }}
+  SITE_URL: ${{ vars.SITE_URL }}
 
 jobs:
   smoke:
     name: Smoke tests against production
-    if: ${{ !github.event.repository.fork }}
+    if: ${{ vars.SITE_URL != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

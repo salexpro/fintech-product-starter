@@ -11,6 +11,7 @@ import { api } from '~lib/api/client'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { authClient, type AuthenticatorSetup } from '~lib/auth/auth-client'
 import { stepUpStore } from '~lib/auth/step-up-store'
+import { siteConfig } from '~lib/site'
 
 import { BackupCodeList } from './BackupCodeList'
 import { LostCodes } from './LostCodes'
@@ -293,11 +294,13 @@ export function AuthenticatorSetupFlow({
     >
       <ol className="flex flex-col gap-6">
         <li className="flex flex-col gap-3">
-          <p className="text-label">1. Add Acme to your authenticator app</p>
+          <p className="text-label">
+            1. Add {siteConfig.brand} to your authenticator app
+          </p>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
             <QrCode
               value={step.uri}
-              label="QR code to add Acme to your authenticator app"
+              label={`QR code to add ${siteConfig.brand} to your authenticator app`}
             />
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               <p className="text-body-sm text-fg-muted">

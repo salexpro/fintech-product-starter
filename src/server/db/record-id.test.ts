@@ -8,7 +8,7 @@ const UUID_V5 =
 
 describe('requestRecordId', () => {
   const customerId = '6f1c0d1e-4a55-4b8e-9d0a-0c5b5f1f2a01'
-  const key = '0d2f7f86-6a0e-4a52-8c4b-9b2f3f1f7c11'
+  const key = '0d2f7f86-6a0e-4a52-8c4b-9b2f3f1f7c11' // Made up, gitleaks:allow
 
   it('is the same for the same table, customer and key, and never changes', () => {
     // Written out: another namespace or another way to join the parts

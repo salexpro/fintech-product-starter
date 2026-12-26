@@ -1,5 +1,6 @@
 import type { Dialog, Page } from '@playwright/test'
 
+import { siteConfig } from '~lib/site'
 import {
   decodeStoredSecret,
   totpCode,
@@ -155,7 +156,7 @@ test('somebody without their phone and their password gets back in, and nothing 
     const { email } = persona('jordan')
     await expect
       .poll(async () => (await mailTo(email))?.subject, BACKGROUND)
-      .toBe('A new password for Acme')
+      .toBe(`A new password for ${siteConfig.brand}`)
     const link = /https?:\S+#\S+/.exec((await mailTo(email))!.text)![0]
     await page.goto(link)
     await page

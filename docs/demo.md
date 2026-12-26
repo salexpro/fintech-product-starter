@@ -1539,8 +1539,8 @@ demo mode is set at build time.
 After a push to `main`, `.github/workflows/smoke.yml` waits until
 `/api/version` on production names that commit, giving up after 15
 minutes, and then runs the smoke tests against it. The address is the
-repository variable `SITE_URL`, the one the tick workflow uses, or the
-demo's address when it is unset. In a fork it does nothing.
+repository variable `SITE_URL`, the one the tick workflow uses. Without it
+nothing runs.
 
 ### Adding a journey
 

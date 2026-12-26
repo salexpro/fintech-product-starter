@@ -12,6 +12,7 @@ import {
 
 import { retryWindowMs } from '~domain/outbox/backoff'
 import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
+import { siteConfig } from '~lib/site'
 import { withTx } from '~server/db/client'
 import {
   accountRecoveries,
@@ -215,7 +216,7 @@ describe('the codes', () => {
     // The owner hears of it, once, and nothing is held back
     await app.work()
     expect(await latestMail(who.email)).toMatchObject({
-      subject: 'New backup codes for Acme',
+      subject: `New backup codes for ${siteConfig.brand}`,
     })
     const mails = (await mailSandbox()!.all()).filter(
       ({ to }) => to === who.email
@@ -278,7 +279,7 @@ describe('a sign-in with a backup code', () => {
     ])
     await app.work()
     expect(await latestMail(who.email)).toMatchObject({
-      subject: 'Somebody signed in to Acme with a backup code',
+      subject: `Somebody signed in to ${siteConfig.brand} with a backup code`,
     })
   })
 
@@ -469,7 +470,9 @@ describe('the news about a recovery', () => {
       expect((await app.send(setPassword, { body })).status).toBe(200)
       await app.work()
       const mail = await latestMail(who.email)
-      expect(mail!.subject).toBe('Your Acme password was changed')
+      expect(mail!.subject).toBe(
+        `Your ${siteConfig.brand} password was changed`
+      )
       return mail!.text
     }
     const who = await withCodes()
@@ -534,7 +537,9 @@ describe('another authenticator app', () => {
     const who = await withCodes()
     await t.db.insert(authPasskey).values(passkeyOf(who.id))
     const { cookie, secret, uri } = await start(who)
-    expect(new URL(uri).pathname).toBe(`/Acme:${encodeURIComponent(who.email)}`)
+    expect(new URL(uri).pathname).toBe(
+      `/${encodeURIComponent(siteConfig.brand)}:${encodeURIComponent(who.email)}`
+    )
     // Until the new one works, the old one does, with its codes and passkey
     const thief = await app.signIn(who)
     expect(await app.isSignedIn(thief)).toBe(true)
@@ -587,7 +592,7 @@ describe('another authenticator app', () => {
       ({ to }) => to === who.email
     )
     expect(mails.map(({ subject }) => subject)).toContain(
-      'A new authenticator app for Acme'
+      `A new authenticator app for ${siteConfig.brand}`
     )
   })
 
@@ -1008,7 +1013,7 @@ describe('a new password', () => {
     ])
     await app.work()
     expect(await latestMail(who.email)).toMatchObject({
-      subject: 'Your Acme password was changed',
+      subject: `Your ${siteConfig.brand} password was changed`,
     })
     // The app of this person was not lost, so it stays, and no other can be
     // set up without a code of it

@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import type { Role } from '~domain/authz/roles'
 import type { components } from '~lib/api/schema.gen'
+import { siteConfig } from '~lib/site'
 import { setRoles } from '~server/authz/roles'
 import { withTx } from '~server/db/client'
 import {
@@ -325,7 +326,7 @@ describe('taking a second factor away', () => {
     })
     await app.work()
     expect(await mailSandbox()!.latestTo(jordan.email)).toMatchObject({
-      subject: 'Your Acme account has no second factor now',
+      subject: `Your ${siteConfig.brand} account has no second factor now`,
     })
 
     // The password alone gets in now, and that is what is left to know
@@ -394,7 +395,7 @@ describe('taking a second factor away', () => {
     expect(await app.isSignedIn(other)).toBe(false)
     await app.work({ isDue: true })
     expect(await mailSandbox()!.latestTo(jordan.email)).toMatchObject({
-      subject: 'A new authenticator app for Acme',
+      subject: `A new authenticator app for ${siteConfig.brand}`,
     })
   })
 

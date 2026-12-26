@@ -68,7 +68,7 @@ describe('the landing page', () => {
     const first = within(hero())
     expect(first.getByText(`Built by ${author.name}`)).toBeVisible()
     expect(
-      first.getByText(new RegExp(author.byline.slice(0, 40)))
+      first.getByText(author.byline.slice(0, 40), { exact: false })
     ).toBeVisible()
     // Not the line for someone who would clone it: that is further down
     expect(first.queryByText(/MIT licensed/)).toBeNull()
@@ -133,7 +133,9 @@ describe('the landing page', () => {
     expect(
       card.getByRole('link', { name: 'pick a time for a call' })
     ).toHaveAttribute('href', author.callUrl)
-    const site = card.getByRole('link', { name: 'salex.pro' })
+    const site = card.getByRole('link', {
+      name: author.url.replace('https://', ''),
+    })
     expect(site).toHaveAttribute('href', author.url)
     // With the referrer, so the author's site sees a visit from here
     expect(site).not.toHaveAttribute('rel')

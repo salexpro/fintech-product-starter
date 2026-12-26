@@ -33,7 +33,10 @@ describe('the share image', () => {
 
   it('names no author in its words: it is the same file in every build, and a clone has its own', () => {
     const alt = file('opengraph-image.alt.txt').toString('utf8')
-    expect(alt).not.toMatch(new RegExp(siteConfig.author.name))
+    // The name of the product can be there, and be the company's own
+    const { author, brand, name } = siteConfig
+    const words = alt.replaceAll(name, '').replaceAll(brand, '')
+    expect(words).not.toContain(author.name)
     expect(alt).not.toMatch(/built by/i)
   })
 

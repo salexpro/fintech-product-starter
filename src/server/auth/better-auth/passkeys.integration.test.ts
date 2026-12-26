@@ -17,6 +17,7 @@ import { requestDigest } from '~domain/step-up/digest'
 import type { StepUpScope } from '~domain/step-up/policy'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
+import { siteConfig } from '~lib/site'
 import {
   auditLog,
   authPasskey,
@@ -743,7 +744,7 @@ describe('adding a passkey', () => {
     const { who, passkey } = await enrolled()
     const { options } = await startEnrolment(who)
     expect(options).toMatchObject({
-      rp: { id: 'localhost', name: 'Acme' },
+      rp: { id: 'localhost', name: siteConfig.brand },
       attestation: 'none',
       excludeCredentials: [{ id: passkey.credentialId }],
       authenticatorSelection: {

@@ -164,7 +164,7 @@ routes `vercel.json` schedules: the daily run and the nightly reset,
 In the GitHub repository's settings:
 
 - a **variable** `SITE_URL`, the address of the deployment. Without it
-  the scheduled workflows are skipped.
+  the workflows that call the app are skipped, the smoke tests too.
 - a **variable** `DEMO_MODE`, `on`. The fallback of the nightly reset
   runs only where it says so.
 - a **secret** `CRON_SECRET`, the same value as the app's. The tick

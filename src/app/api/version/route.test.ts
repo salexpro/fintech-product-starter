@@ -13,6 +13,7 @@ const demo = vi.hoisted(() => ({ on: false }))
 vi.mock('~server/demo/mode', () => ({ demoMode: () => demo.on }))
 
 import { EnvError } from '~lib/env'
+import { siteConfig } from '~lib/site'
 import { setRouteRuntime } from '~server/http/runtime'
 
 import { GET } from './route'
@@ -55,7 +56,7 @@ describe('GET /api/version', () => {
 
   it('says it is not the demo outside demo mode', async () => {
     expect(await version()).toMatchObject({
-      name: 'Fintech Product Starter',
+      name: siteConfig.name,
       demo: false,
     })
   })

@@ -201,11 +201,12 @@ show, and `pnpm persona:fund jordan 250.00` gives Jordan some money.
 
 1. Choose the ledger store first, Postgres or TigerBeetle. Nothing here
    moves a live ledger later.
-2. Rename the product, in one file and three pictures.
-3. Replace the mock providers one by one, behind the same ports.
-4. Keep Better Auth, or switch to Auth0 or Clerk behind the adapter.
-5. Give the alerts an address, so that somebody is told.
-6. Keep demo mode off, and delete what you do not need.
+2. Rename the product: one file, the mark and three pictures.
+3. Set up the checks on GitHub, which need a list of words and an address.
+4. Replace the mock providers one by one, behind the same ports.
+5. Keep Better Auth, or switch to Auth0 or Clerk behind the adapter.
+6. Give the alerts an address, so that somebody is told.
+7. Keep demo mode off, and delete what you do not need.
 
 [Making it yours](docs/using-it.md) goes through each step.
 
