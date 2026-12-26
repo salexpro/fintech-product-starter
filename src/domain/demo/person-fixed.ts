@@ -35,6 +35,8 @@ export const DEMO_PERSON_FIXED_COPY = {
     'This address came with the demo, and the next visitor needs it too. You can remove an address you added yourself.',
   signIn:
     'The demo people are shared by every visitor, so their sign-in cannot change here. To try setting up an authenticator, start as a new customer.',
+  backupCodes:
+    'The demo people are shared by every visitor, so none of them has backup codes. To get some, start as a new customer and set up an authenticator.',
   passkeys:
     'The demo people are shared by every visitor, so none of them has a passkey. To add one of your own, start as a new customer.',
   freeze:

@@ -29,6 +29,7 @@ export function limitsBody(patch: Partial<Limits> = {}): Limits {
     },
     held: { amount: '0.00', clearAt: null, days: 5 },
     unsettled: { amount: '0.00', settlesAt: null },
+    recoveryHoldUntil: null,
     ...patch,
   }
 }

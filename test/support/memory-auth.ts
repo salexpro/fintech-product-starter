@@ -83,6 +83,7 @@ export function createMemoryAuth(): MemoryAuth {
 
     // Passkeys need rows: they are tested on a real database
     passkeys: null,
+    recovery: null,
 
     sessions: {
       async revokeOthers(_db, session) {

@@ -217,6 +217,147 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/recovery/password-link': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ask for a link to a new password
+     * @description The answer is the same for every address, and comes as fast: nobody is looked up before it is sent. If there is an account, its owner gets a mail with a link that works once, for 20 minutes.
+     */
+    post: operations['askForNewPassword']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/recovery/password-link/read': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * What a link to a new password still needs
+     * @description For the page the link opens. It uses nothing up. The token is in the body, so that it is in no address and in no log.
+     */
+    post: operations['readPasswordLink']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/recovery/password': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Set a new password with a link
+     * @description Signs the person in and ends every other session. An account with a second factor needs a code of its app, or a backup code, which is used up. After 5 wrong codes the link is worth nothing. The lock after ten wrong codes at sign-in does not count here, and a right code ends it.
+     */
+    post: operations['setNewPassword']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/recovery/backup-code': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Sign in with a backup code instead of the authenticator app
+     * @description The second step of a sign-in, for somebody without their phone. It needs the cookie the right password gave a moment ago. A backup code is good here once, and never for a payment.
+     */
+    post: operations['signInWithBackupCode']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/backup-codes': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** How many backup codes the caller has left */
+    get: operations['getBackupCodes']
+    put?: never
+    /**
+     * Make new backup codes
+     * @description They end every code from before. They are in the first answer only: a repeat under the same key says that they were made, with `backupCodes: null`. Somebody who never saw them asks for new ones.
+     */
+    post: operations['renewBackupCodes']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/authenticator/other': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Start setting up another authenticator app
+     * @description For a session that began with a backup code at most 60 minutes ago, and for no other. The app the account has goes on working until the new one gave its first code.
+     */
+    post: operations['startOtherAuthenticator']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/authenticator/confirm': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Turn an authenticator app on with its first code
+     * @description For the first app of an account and for one that takes the place of a lost one. The second ends the old app, the old backup codes, every passkey and every other session, and nothing leaves the account for a day. After staff took a second factor away, the next app counts as the second kind too.
+     */
+    post: operations['confirmAuthenticator']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/step-up/methods': {
     parameters: {
       query?: never
@@ -2388,6 +2529,7 @@ export interface components {
       | 'ops:limits:change'
       | 'ops:customer:freeze'
       | 'ops:customer:unfreeze'
+      | 'backup_codes:renew'
     /** @description The one request the person approves. Needed for a scope whose grant covers one request: `withdrawal:create`, `destination:add`, `ops:hold:release`, `ops:role:assign`, `ops:transfer:resolve`, `ops:order:resolve`, `ops:outbox:requeue`, `ops:travel-rule:approve`, `ops:approval:decide`, `ops:limits:change`, `ops:customer:freeze`, `ops:customer:unfreeze`. The grant is good for exactly this: another amount, payee or record is answered STEP_UP_REQUIRED. Not read for the other scopes. */
     ApprovedRequest: {
       /** @description What the path of the request names, such as `holdId`. Left out for a path that names nothing. */
@@ -2796,6 +2938,16 @@ export interface components {
         | 'PASSKEY_ALREADY_ADDED'
         | 'PASSKEY_LIMIT_REACHED'
         | 'PASSKEY_ENROLMENT_OFF'
+        | 'SIGN_IN_AGAIN'
+        | 'RECOVERY_CODE_WRONG'
+        | 'SECOND_FACTOR_LOCKED'
+        | 'PASSWORD_LINK_NOT_GOOD'
+        | 'RECOVERY_CODE_REQUIRED'
+        | 'NOT_A_RECOVERED_SESSION'
+        | 'AUTHENTICATOR_SETUP_NOT_STARTED'
+        | 'AUTHENTICATOR_ALREADY_ON'
+        | 'AUTHENTICATOR_REQUIRED'
+        | 'NO_SECOND_FACTOR'
         | 'CUSTOMER_REQUIRED'
         | 'ACCOUNT_CLOSED'
         | 'ACCOUNT_RESTRICTED'
@@ -2837,6 +2989,7 @@ export interface components {
         | 'LIMIT_REACHED'
         | 'DEPOSIT_NOT_CLEARED'
         | 'SALE_NOT_SETTLED'
+        | 'RECOVERY_HOLD'
         | 'LEVEL_UNCHANGED'
         | 'LEVEL_OWN_CUSTOMER'
         | 'TRANSFER_NOT_PARKED'
@@ -2910,7 +3063,7 @@ export interface components {
       /** @description The scope to verify for, with STEP_UP_REQUIRED. */
       scope?: components['schemas']['StepUpScope']
       retryAfterSeconds?: number
-      /** @description With LIMIT_REACHED, DEPOSIT_NOT_CLEARED and SALE_NOT_SETTLED. */
+      /** @description With LIMIT_REACHED, DEPOSIT_NOT_CLEARED, SALE_NOT_SETTLED and RECOVERY_HOLD. */
       room?: components['schemas']['Room']
       /**
        * @description From the health check, when the database of the ledger does not answer.
@@ -2923,11 +3076,12 @@ export interface components {
       /** @description The most that may move now, in the asset it is about. */
       now: components['schemas']['Amount']
       /**
-       * @description What keeps it from being more. `BALANCE`: the customer has no more. `LIMIT_24_HOURS` and `LIMIT_30_DAYS`: the limits over time. `DEPOSIT_NOT_CLEARED`: the bank can still take the rest back. `SALE_NOT_SETTLED`: the broker has not paid for the rest yet.
+       * @description What keeps it from being more. `BALANCE`: the customer has no more. `RECOVERY_HOLD`: somebody got back into the account a short while ago, and nothing leaves until it is over. `LIMIT_24_HOURS` and `LIMIT_30_DAYS`: the limits over time. `DEPOSIT_NOT_CLEARED`: the bank can still take the rest back. `SALE_NOT_SETTLED`: the broker has not paid for the rest yet.
        * @enum {string}
        */
       stop:
         | 'BALANCE'
+        | 'RECOVERY_HOLD'
         | 'LIMIT_24_HOURS'
         | 'LIMIT_30_DAYS'
         | 'DEPOSIT_NOT_CLEARED'
@@ -3062,6 +3216,8 @@ export interface components {
         /** @description When the broker has paid all of it. Null when it has. */
         settlesAt: string | null
       }
+      /** @description Until when nothing leaves, because somebody got back into the account a short while ago. Null when that is over, or never was. */
+      recoveryHoldUntil: string | null
     }
     /** @description A limit in dollars, and how much of it is used. One ACUSD counts as one dollar. */
     LimitUse: {
@@ -3114,6 +3270,17 @@ export interface components {
         /** @constant */
         userVerification: 'required'
       }
+    }
+    /** @description The person is signed in. The cookie of the new session comes with it, and every other session has ended. */
+    BackIn: {
+      /**
+       * Format: date-time
+       * @description No withdrawal goes out before this, whoever asks for it. The owner of the account was told by mail.
+       */
+      nothingLeavesUntil: string
+      /** @description A backup code let the person in. This session can set up another authenticator app without a code of the old one. */
+      needsAuthenticator: boolean
+      backupCodesLeft: number
     }
     /**
      * @description How a second factor can be proven.
@@ -3886,6 +4053,8 @@ export interface components {
         /** @description When the broker has paid all of it. Null when it has. */
         settlesAt: string | null
       }
+      /** @description Until when nothing leaves, because somebody got back into the account a short while ago. Null when that is over, or never was. */
+      recoveryHoldUntil: string | null
       /** @description The last change by staff. Null when nobody changed the level, and time decides. */
       set: {
         level: components['schemas']['LimitLevel']
@@ -4726,6 +4895,8 @@ export interface components {
       resumes: number
       /** @description When the provider is asked next. Null while nothing waits. */
       nextAttemptAt: string | null
+      /** @description Until when a withdrawal is not handed over, because the customer got back into their account a short while ago. Nobody can end that early. Null for every other transfer. */
+      waitsUntil: string | null
       completedAt: string | null
       settledAt: string | null
       /** @description The bank account it comes from or goes to, or the address it goes to. */
@@ -7896,6 +8067,911 @@ export interface operations {
       }
     }
   }
+  askForNewPassword: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          email: string
+        }
+      }
+    }
+    responses: {
+      /** @description Taken. It says nothing about whether there is an account. */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': Record<string, never>
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  readPasswordLink: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description What follows the `#` in the link of the mail. */
+          token: string
+        }
+      }
+    }
+    responses: {
+      /** @description The link works. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @description The account has a second factor, and the new password counts only with it. */
+            needsCode: boolean
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PASSWORD_LINK_NOT_GOOD`: The link was used, is too old, had too many wrong codes, or never was one. All of these read the same. */
+      410: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  setNewPassword: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description What follows the `#` in the link of the mail. */
+          token: string
+          password: string
+          /** @description The second factor, where `needsCode` was true. Not read for an account without one. */
+          proof?: {
+            /** @enum {string} */
+            method: 'totp' | 'backup_code'
+            code: string
+          }
+        }
+      }
+    }
+    responses: {
+      /** @description The new password counts, and the person is signed in. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BackIn']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PASSWORD_LINK_NOT_GOOD`: The link was used, is too old, had too many wrong codes, or never was one. All of these read the same. */
+      410: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `RECOVERY_CODE_WRONG`: The code is wrong or was used before. Both read the same, and both count as a wrong try.
+       *
+       *     `RECOVERY_CODE_REQUIRED`: The account has a second factor, and `proof` is missing.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  signInWithBackupCode: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          code: string
+        }
+      }
+    }
+    responses: {
+      /** @description The person is signed in. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BackIn']
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `SIGN_IN_AGAIN`: No sign-in waits for a code, or it waited longer than ten minutes. Begin with the password. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `RECOVERY_CODE_WRONG`: The code is wrong or was used before. Both read the same, and both count as a wrong try.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `SECOND_FACTOR_LOCKED`: Ten wrong codes in a row. No code signs anybody in for 15 minutes, a right one included.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getBackupCodes: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description How many still work. Never the codes. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @description Null for a person who never had any. */
+            backupCodes: {
+              left: number
+              /** Format: date-time */
+              madeAt: string
+            } | null
+          }
+        }
+      }
+      /** @description `STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account. */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  renewBackupCodes: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The new codes. */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @description The codes. Null on a repeat of the request. */
+            backupCodes: string[] | null
+          }
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `AUTHENTICATOR_REQUIRED`: The caller has no authenticator app to back up.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  startOtherAuthenticator: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description What the new app takes. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @description The otpauth:// address, for a QR code. */
+            uri: string
+            /** @description The same secret, to type into the app by hand. */
+            manualKey: string
+          }
+        }
+      }
+      /** @description `STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account. */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_A_RECOVERED_SESSION`: This session did not begin with a backup code, or that is too long ago. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  confirmAuthenticator: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          code: string
+        }
+      }
+    }
+    responses: {
+      /** @description The app is on. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @description Shown once. The server keeps hashes, so nobody can read them again. */
+            backupCodes: string[]
+            /** @description Null for an app that takes the place of no other. */
+            nothingLeavesUntil: string | null
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `AUTHENTICATOR_SETUP_NOT_STARTED`: No setup is under way. Start again.
+       *
+       *     `AUTHENTICATOR_ALREADY_ON`: No setup is under way, and the app of the caller is on. So it is after a first code whose answer got lost, with the backup codes in it: `renewBackupCodes` makes new ones.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.
+       *
+       *     `RECOVERY_CODE_WRONG`: The code is wrong or was used before. Both read the same, and both count as a wrong try.
+       */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
   listStepUpMethods: {
     parameters: {
       query?: never
@@ -10910,6 +11986,8 @@ export interface operations {
        *     `DEPOSIT_NOT_CLEARED`: A bank can still take back a deposit of the last days, and the customer would no longer have the money. `room` says how much may leave now and when more may. Nothing was written.
        *
        *     `SALE_NOT_SETTLED`: The broker has not paid yet for shares that were sold. `room` says how much may leave now and when more may. Nothing was written.
+       *
+       *     `RECOVERY_HOLD`: Somebody got back into the account a short while ago. Nothing leaves until that hold is over, and `room` says when. Nothing was written.
        */
       409: {
         headers: {
@@ -11106,6 +12184,8 @@ export interface operations {
           'application/json': {
             transfer: components['schemas']['Transfer']
             timeline: components['schemas']['TimelineEntry'][]
+            /** @description Until when a withdrawal does not go out, because somebody got back into the account a short while ago. It goes out by itself after that. Null for every other transfer, and for one in review, which waits for a decision and not for a time. */
+            waitsUntil: string | null
           }
         }
       }
@@ -11887,6 +12967,8 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
        *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
@@ -12171,6 +13253,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
        *
        *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
@@ -12558,6 +13642,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
@@ -12958,6 +14044,8 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
       403: {
@@ -13345,6 +14433,8 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
        *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.
@@ -13523,6 +14613,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
        *
        *     `HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.
        *
@@ -13908,6 +15000,8 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
        *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.
@@ -14089,6 +15183,8 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
        *     `TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
@@ -14262,6 +15358,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
        *
        *     `TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.
        *
@@ -14652,6 +15750,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
        *
        *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
@@ -15051,6 +16151,8 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
        *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
@@ -15441,6 +16543,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
@@ -16133,6 +17237,8 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
        *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
@@ -16696,6 +17802,8 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
        *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `RECON_OWN_CUSTOMER`: The break is about the caller's own customer account. Someone else has to end it.
@@ -17069,6 +18177,8 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
        *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `APPROVAL_OWN_REQUEST`: The caller asked for it.
@@ -17254,6 +18364,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
@@ -17594,6 +18706,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
        */
       403: {
         headers: {
@@ -18041,6 +19155,8 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
        *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
@@ -18298,6 +19414,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
        *
        *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        */
@@ -19092,6 +20210,8 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
        *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        */
       403: {
@@ -19387,6 +20507,8 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
        *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
@@ -19559,6 +20681,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
@@ -19851,6 +20975,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
        *
        *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        */
@@ -20148,6 +21274,8 @@ export interface operations {
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
        *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
@@ -20320,6 +21448,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
@@ -20692,6 +21822,8 @@ export interface operations {
        *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
        *
        *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
        *
        *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
        */
@@ -21153,6 +22285,8 @@ export interface operations {
               idempotencyRecords: number
               /** @description Passkey challenges nobody answered in time. */
               passkeyChallenges: number
+              /** @description Links to a new password that ran out, and requests for one that led to none. */
+              passwordLinks: number
               /** @description Business applications that ended unverified, whose names were removed. */
               businessApplications: number
               /** @description Travel Rule records and removed addresses whose names were deleted. */
@@ -21231,6 +22365,8 @@ export interface operations {
               idempotencyRecords: number
               /** @description Passkey challenges nobody answered in time. */
               passkeyChallenges: number
+              /** @description Links to a new password that ran out, and requests for one that led to none. */
+              passwordLinks: number
               /** @description Business applications that ended unverified, whose names were removed. */
               businessApplications: number
               /** @description Travel Rule records and removed addresses whose names were deleted. */

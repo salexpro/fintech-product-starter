@@ -55,6 +55,7 @@ const factsOf = (
   customer: { verifiedAt: ago(100 * DAY_MS), setLevel: null },
   sales: [],
   holdDays: HOLD_DAYS,
+  recoveryHoldUntil: null,
   ...change,
   transfers,
 })
@@ -387,6 +388,9 @@ function byHand(
 ): bigint {
   const dollars = (one: { asset: string; amount: bigint }) =>
     one.asset === 'USD' ? one.amount * 10_000n : one.amount
+  if (facts.recoveryHoldUntil && at < facts.recoveryHoldUntil.getTime()) {
+    return 0n
+  }
   const { verifiedAt, setLevel } = facts.customer
   let level: LimitLevel = 'new'
   if (setLevel) level = setLevel
@@ -495,6 +499,10 @@ const facts = fc.record({
   ),
   now: fc.constant(NOW),
   holdDays: fc.constantFrom(0, HOLD_DAYS),
+  // Over, about to be over, or still on
+  recoveryHoldUntil: fc.option(
+    fc.integer({ min: -2, max: DAY_MS }).map((ms) => ago(-ms))
+  ),
   customer: fc.record({
     verifiedAt: age.map(ago),
     setLevel: fc.constantFrom(null, null, ...LIMIT_LEVELS),
@@ -509,12 +517,45 @@ const holdings = fc
   .map(([usd, acusd, pending]) => holding(usd, acusd, pending))
 const asset = fc.constantFrom('USD' as const, 'ACUSD' as const)
 
+describe('the hold after a recovery', () => {
+  const until = ago(-20 * HOUR_MS)
+
+  it('lets nothing leave until it is over, and then all there was', () => {
+    const facts = factsOf([], { recoveryHoldUntil: until })
+    const has = holding(usdOf(300))
+    expect(roomToSend('USD', facts, has)).toEqual({
+      now: 0n,
+      stop: 'RECOVERY_HOLD',
+      next: { at: until, more: usdOf(300) },
+    })
+    expect(roomToSend('USD', { ...facts, now: until }, has).now).toBe(
+      usdOf(300)
+    )
+  })
+
+  it('lets money in as before', () => {
+    expect(roomToDeposit(factsOf([], { recoveryHoldUntil: until }))).toEqual(
+      roomToDeposit(factsOf([]))
+    )
+  })
+
+  it('is what is said when a limit is used up as well', () => {
+    const facts = factsOf([sent({ amount: DAY_LIMIT })], {
+      recoveryHoldUntil: until,
+    })
+    expect(roomToSend('USD', facts, RICH).stop).toBe('RECOVERY_HOLD')
+    // Nobody is told that they have to wait for money they do not have
+    expect(roomToSend('USD', facts, holding(0n)).stop).toBe('BALANCE')
+  })
+})
+
 describe('the room, over any transfers', () => {
   it('is named after what still holds it in the last moment before more may leave', () => {
     let looked = 0
     fc.assert(
       fc.property(facts, holdings, asset, (facts, holdings, asset) => {
-        const usual = { ...facts }
+        // While a recovery is on, that is the reason whatever else there is
+        const usual = { ...facts, recoveryHoldUntil: null }
         const { stop, next } = roomToSend(asset, usual, holdings)
         if (!next) return
         const before = { ...usual, now: new Date(next.at.getTime() - 1) }
@@ -543,6 +584,7 @@ describe('the room, over any transfers', () => {
         // The rules can only change their mind at one of these moments
         const moments = [
           facts.customer.verifiedAt.getTime() + 30 * DAY_MS,
+          facts.recoveryHoldUntil?.getTime() ?? now,
           ...facts.transfers.flatMap(({ createdAt, settledAt }) => [
             createdAt.getTime() + DAY_MS,
             createdAt.getTime() + 30 * DAY_MS,

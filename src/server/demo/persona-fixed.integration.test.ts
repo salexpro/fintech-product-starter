@@ -22,6 +22,7 @@ import {
   withdrawalDestinations,
 } from '~server/db/schema'
 import { STRANGER_WALLET } from '~server/demo/world/cast'
+import { CODE_FOR_SIGN_IN_ONLY } from '~server/auth/better-auth/served-endpoints'
 import { setRouteRuntime } from '~server/http/runtime'
 import { addDestination } from '~server/transfers'
 import {
@@ -110,7 +111,9 @@ describe("a persona's sign-in", () => {
     expect(response.status).toBe(404)
   })
 
-  it('refuses to confirm an enrolment for a persona', async () => {
+  // The route of the app that does confirm one refuses a persona too
+  // (src/app/api/demo/demo.integration.test.ts)
+  it('confirms no enrolment through the endpoint of the sign-in form', async () => {
     const cookie = await samSignedIn()
     const response = await callAuth(testAuth, '/two-factor/verify-totp', {
       cookie,
@@ -118,8 +121,7 @@ describe("a persona's sign-in", () => {
     })
     expect(response.status).toBe(403)
     const body = await problemOf(response)
-    expect(body.code).toBe(DEMO_LIMIT_CODES.person_fixed)
-    expect(body.message).toMatch(/start as a new customer/)
+    expect(body.code).toBe(CODE_FOR_SIGN_IN_ONLY)
   })
 
   it('serves no way to turn the second factor off or change a password', async () => {

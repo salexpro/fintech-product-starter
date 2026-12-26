@@ -91,10 +91,11 @@ Better Auth stores and compares the code itself
 
 That limit only holds if the route is the only place a code can be
 tried. So the app refuses `/two-factor/verify-totp` for a caller who has
-a session and a confirmed authenticator, with the same answer for a
-right and a wrong code. The endpoint keeps its two real jobs: the code
-at sign-in, where there is no session yet and Better Auth counts wrong
-tries, and the code that confirms enrolment.
+a session, with the same answer for a right and a wrong code. The endpoint
+keeps one job: the code at sign-in, where there is no session yet and Better
+Auth counts wrong tries. The code that confirms enrolment goes to a route of
+the app, since the backup codes and an audit row have to be written with it
+([ADR 0027](0027-recovery-opens-the-door-not-the-safe.md)).
 
 The code generator is `@better-auth/utils/otp`, the function Better Auth
 itself calls, so the two can never disagree about what a valid code is.
@@ -144,13 +145,13 @@ on the server. Server calls are not affected by the list.
 - The app decrypts a secret that belongs to Better Auth's schema. An
   upgrade that changes how the secret is stored breaks step-up, and the
   contract suite and the spike test are there to say so first.
-- Backup codes, password reset and email verification are not wired.
-  Better Auth has them, and they are the next things to add. Each one
-  starts by adding its endpoints to the closed list, or by putting
-  them behind a route of the app.
-- A user cannot remove or replace an authenticator yet. Better Auth's
-  own endpoint for it is closed, because the password alone would be
-  enough. It needs a route behind the `security:change` step-up.
+- Email verification is not wired. Better Auth has it. It starts by adding
+  its endpoints to the closed list, or by putting them behind a route of the
+  app.
+- Backup codes, a new password and another authenticator app came later. They
+  are the app's own, since each has to hold the money for a day in the same
+  transaction ([ADR 0027](0027-recovery-opens-the-door-not-the-safe.md)).
+  Better Auth's endpoints for them stay closed.
 - Better Auth limits its own endpoints by client address, read from
   `x-forwarded-for`. That is right behind a proxy that overwrites the
   header, as Vercel does. Behind any other proxy, set

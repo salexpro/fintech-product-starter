@@ -63,6 +63,13 @@ import { GET as getMe } from '../v1/me/route'
 import { PUT as saveOnboardingDraft } from '../v1/onboarding/draft/route'
 import { GET as getOnboarding } from '../v1/onboarding/route'
 import { GET as listStepUpMethods } from '../v1/step-up/methods/route'
+import { POST as confirmAuthenticator } from '../v1/me/authenticator/confirm/route'
+import { POST as startOtherAuthenticator } from '../v1/me/authenticator/other/route'
+import { POST as renewBackupCodes } from '../v1/me/backup-codes/route'
+import { POST as signInWithBackupCode } from '../v1/recovery/backup-code/route'
+import { POST as readPasswordLink } from '../v1/recovery/password-link/read/route'
+import { POST as askForNewPassword } from '../v1/recovery/password-link/route'
+import { POST as setNewPassword } from '../v1/recovery/password/route'
 import { POST as verifyStepUp } from '../v1/step-up/verify/route'
 import { GET as getDemoAuthenticator } from './authenticator/route'
 import { GET as getDemoTour } from './tour/route'
@@ -1311,6 +1318,47 @@ describe('starting as a new customer', () => {
   })
 })
 
+describe('the ways back into an account', () => {
+  it('are not there in the demo, where nobody signs in with a password', async () => {
+    for (const [route, path, body] of [
+      [askForNewPassword, 'password-link', { email: 'jordan@example.org' }],
+      [readPasswordLink, 'password-link/read', { token: 'any' }],
+      [setNewPassword, 'password', { token: 'any', password: 'long enough' }],
+      [signInWithBackupCode, 'backup-code', { code: 'ABCDE-12345' }],
+    ] as const) {
+      const response = await call(
+        route as Handler,
+        'POST',
+        `/api/v1/recovery/${path}`,
+        { body }
+      )
+      expect(response.status, path).toBe(404)
+      expect(response.headers.get('set-cookie')).toBeNull()
+    }
+  })
+
+  it('leave the second factor of a demo person as it is', async () => {
+    const cookie = cookieOf(await signIn('jordan'))
+    for (const [route, path, body] of [
+      [renewBackupCodes, 'backup-codes', undefined],
+      [startOtherAuthenticator, 'authenticator/other', undefined],
+      [confirmAuthenticator, 'authenticator/confirm', { code: '123456' }],
+    ] as const) {
+      const response = await call(
+        route as Handler,
+        'POST',
+        `/api/v1/me/${path}`,
+        {
+          cookie,
+          body,
+        }
+      )
+      expect(response.status, path).toBe(403)
+      expect(await response.json()).toMatchObject({ code: 'DEMO_PERSON_FIXED' })
+    }
+  })
+})
+
 describe("a new customer's own authenticator app", () => {
   const startSetup = (cookie?: string, headers?: Record<string, string>) =>
     callRoute('startDemoAuthenticatorSetup', { cookie, headers })
@@ -1373,14 +1421,20 @@ describe("a new customer's own authenticator app", () => {
     expect(account.password).not.toContain(password)
 
     // The visitor's own app, holding the key they were shown, and the
-    // usual endpoint that confirms the setup
+    // usual route that confirms the setup and hands out the backup codes
     const secret = decodeStoredSecret(`base32:${body.manualKey}`)
-    const confirmed = await callAuth(testAuth, '/two-factor/verify-totp', {
-      cookie,
-      body: { code: await totpCode(secret, totpStep(new Date())) },
-    })
+    const confirmed = await call(
+      confirmAuthenticator as Handler,
+      'POST',
+      '/api/v1/me/authenticator/confirm',
+      { cookie, body: { code: await totpCode(secret, totpStep(clock)) } }
+    )
     expect(confirmed.status).toBe(200)
-    const enrolled = cookiesOf(confirmed, cookie)
+    expect(await confirmed.json()).toMatchObject({
+      backupCodes: expect.objectContaining({ length: 10 }),
+      nothingLeavesUntil: null,
+    })
+    const enrolled = cookie
     expect(
       (await testAuth.adapter.getSession(new Headers({ cookie: enrolled })))
         ?.user

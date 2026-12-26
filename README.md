@@ -41,7 +41,8 @@ why it matters, its code and its page.
 
 - **For customers:** sign-up with identity checks, for a person or a
   business. Bank deposits and withdrawals, a stablecoin to convert and to
-  send, share orders, and passkeys, to sign in and for each payment.
+  send, and share orders. Passkeys, to sign in and for each payment, and a
+  way back in after a lost phone.
 - **For staff:** queues for what a person has to decide, a second person's
   approval for large actions, a page per customer with a way to freeze the
   account, the bank's statements against the ledger, alerts, roles and an
@@ -75,6 +76,10 @@ why it matters, its code and its page.
 - **An account that is taken over** is frozen by one person with one press.
   Nothing leaves after that, whatever was on its way, and it takes two people
   to let it go on. [How](docs/flows/account-freeze.md)
+- **A thief who comes in as the owner who forgot.** A backup code or a link
+  to a new password opens the account and not the money: for 24 hours nothing
+  leaves, and the owner gets a mail. Asking for a link does not tell who has an
+  account. [How](docs/auth/recovery.md)
 - **Payments that stop, and nobody notices.** The app knows what is usual
   at this hour and writes to your team's chat, also when the queue that
   carries everything else is stopped. [How](docs/alerts.md)
@@ -240,8 +245,8 @@ one stops.
 - Inbound webhooks. Providers are polled for status, not called back.
 - Webhooks and partner routes for anything but transfers, and a
   partner API that writes ([what integrations leave out](docs/integrations.md#what-it-leaves-out)).
-- Backup codes, password reset, email verification, and a way back in
-  for someone who lost both their authenticator and their passkeys.
+- Email verification. An address is taken as it was given, nobody has to
+  prove that it is theirs, and it cannot be changed.
 - Reconciliation with the records of the custodian and the broker. Only
   the bank's statements are compared, and no correction is posted from
   there ([what it leaves out](docs/reconciliation.md#what-it-leaves-out)).
@@ -259,7 +264,8 @@ one stops.
   before the first journal
   ([what is not kept](docs/ledger-tigerbeetle.md#what-is-not-kept)).
 - Messages to customers. They see in the app that a payment is done, held
-  or sent back, and no email or push tells them.
+  or sent back, and no email or push tells them. The only mail is about
+  getting back into an account, and its provider is a mock.
 - Tracing and metrics. There are logs with a request id, and
   [alerts](docs/alerts.md) for money that stops.
 - Encryption of customer fields. Names, emails, wallet addresses and the

@@ -122,6 +122,9 @@ export function createClerkAdapter(): AuthAdapter {
     },
     // Clerk keeps passkeys itself, and signs in with them on its own screen
     passkeys: null,
+    // And so are the ways back in. Have it tell the app of one, or money can
+    // leave right after it (docs/auth/recovery.md)
+    recovery: null,
     sessions: {
       // Wire: clerkClient.sessions.revokeSession for each other session
       revokeOthers: async () => notWired('sessions.revokeOthers')(),

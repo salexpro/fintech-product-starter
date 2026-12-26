@@ -40,6 +40,8 @@ export interface RouteRuntime {
   readonly secondApprovalFrom: SecondApprovalFrom
   /** How many days a deposit cannot leave after it arrived. 0 is off. */
   readonly depositHoldDays: number
+  /** How many hours nothing leaves an account after a recovery. */
+  readonly recoveryHoldHours: number
   /** What a scheduler has to send to call a cron route. Unset turns them off. */
   readonly cronSecret: string | undefined
   /** After how long something is a problem, and how often it is said. */
@@ -83,6 +85,9 @@ const fromEnvironment: RouteRuntime = {
   },
   get depositHoldDays() {
     return serverEnv().DEPOSIT_HOLD_DAYS
+  },
+  get recoveryHoldHours() {
+    return serverEnv().RECOVERY_HOLD_HOURS
   },
   get cronSecret() {
     return serverEnv().CRON_SECRET

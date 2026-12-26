@@ -124,6 +124,7 @@ describe('GET /api/v1/me/limits', () => {
       },
       held: { amount: '0.00', clearAt: null, days: 5 },
       unsettled: { amount: '0.00', settlesAt: null },
+      recoveryHoldUntil: null,
     })
   })
 })

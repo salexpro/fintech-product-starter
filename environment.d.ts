@@ -28,6 +28,7 @@ declare namespace NodeJS {
     MOCK_SETTLE_SECONDS?: string
     BANK_RETURN_WINDOW_HOURS?: string
     DEPOSIT_HOLD_DAYS?: string
+    RECOVERY_HOLD_HOURS?: string
     DEMO_MODE?: 'on' | 'off'
     VERCEL_GIT_COMMIT_SHA?: string
     NEXT_PUBLIC_SITE_URL?: string

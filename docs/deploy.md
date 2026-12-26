@@ -112,18 +112,19 @@ the previews share the database. A setting changes a deployment only
 when it is built again, so set them before the first deploy or
 redeploy after.
 
-| Setting                 | Value                                                                                                      | Needed              |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------- |
-| `DEMO_MODE`             | `on`. Read at build time too: the prerendered landing page carries the way into the demo                   | yes                 |
-| `DATABASE_URL`          | the pooled connection string                                                                               | yes                 |
-| `DATABASE_URL_UNPOOLED` | the direct connection string                                                                               | for migrations      |
-| `AUTH_SECRET`           | 32 characters or more, made with `openssl rand -base64 32`. Demo mode refuses the public development value | yes                 |
-| `CRON_SECRET`           | 16 printable characters or more, with no spaces, such as `openssl rand -hex 32`                            | yes                 |
-| `NEXT_PUBLIC_SITE_URL`  | the address people browse, such as `https://demo.example.org`                                              | yes                 |
-| `MIGRATE_ON_DEPLOY`     | `on`, to apply migrations while the production deployment builds                                           | yes, for this setup |
-| `DATABASE_POOL_MAX`     | leave unset for 5                                                                                          | no                  |
-| `DEPOSIT_HOLD_DAYS`     | leave unset for 5: the days in which a deposit cannot leave. `0` turns that off ([limits](limits.md))      | no                  |
-| `ANALYTICS_ENABLED`     | `true` for Vercel Web Analytics on the marketing pages                                                     | no                  |
+| Setting                 | Value                                                                                                                              | Needed              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `DEMO_MODE`             | `on`. Read at build time too: the prerendered landing page carries the way into the demo                                           | yes                 |
+| `DATABASE_URL`          | the pooled connection string                                                                                                       | yes                 |
+| `DATABASE_URL_UNPOOLED` | the direct connection string                                                                                                       | for migrations      |
+| `AUTH_SECRET`           | 32 characters or more, made with `openssl rand -base64 32`. Demo mode refuses the public development value                         | yes                 |
+| `CRON_SECRET`           | 16 printable characters or more, with no spaces, such as `openssl rand -hex 32`                                                    | yes                 |
+| `NEXT_PUBLIC_SITE_URL`  | the address people browse, such as `https://demo.example.org`                                                                      | yes                 |
+| `MIGRATE_ON_DEPLOY`     | `on`, to apply migrations while the production deployment builds                                                                   | yes, for this setup |
+| `DATABASE_POOL_MAX`     | leave unset for 5                                                                                                                  | no                  |
+| `DEPOSIT_HOLD_DAYS`     | leave unset for 5: the days in which a deposit cannot leave. `0` turns that off ([limits](limits.md))                              | no                  |
+| `RECOVERY_HOLD_HOURS`   | leave unset for 24: the hours in which nothing leaves an account somebody got back into. At least 1 ([recovery](auth/recovery.md)) | no                  |
+| `ANALYTICS_ENABLED`     | `true` for Vercel Web Analytics on the marketing pages                                                                             | no                  |
 
 Choose `NEXT_PUBLIC_SITE_URL` with care: a passkey belongs to its exact
 host. Moving the site to another domain, or from `www.` to the bare

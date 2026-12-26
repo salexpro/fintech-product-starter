@@ -426,7 +426,13 @@ one order, and leaves out what it does not need:
    - whoever adds up what the customer moved, or changes what that comes to:
      a deposit that settles or comes back, a sale that fills, staff who let
      money go or change a level (`lockCustomerMoney`);
-   - a freeze, and letting the account go on (`lockCustomer`).
+   - a freeze, and letting the account go on (`lockCustomer`);
+   - each step by which somebody gets back into the account (`lockPerson`). It
+     takes the person's row right after it.
+
+   What lets somebody in comes after both: the sessions, a sign-in that waits
+   for its code, the authenticator app and the backup codes.
+
 3. **A request for a second person.**
 4. **The address of a send.** The request for the send takes it, and each step
    that hands something over, so the customer cannot remove it meanwhile. A

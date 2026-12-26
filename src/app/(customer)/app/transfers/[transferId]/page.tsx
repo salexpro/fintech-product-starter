@@ -54,7 +54,11 @@ export default async function TransferPage({
       answered(
         '/api/v1/transfers/{transferId}',
         { params: { path: { transferId } } },
-        { transfer: detail.view, timeline: detail.timeline }
+        {
+          transfer: detail.view,
+          timeline: detail.timeline,
+          waitsUntil: detail.waitsUntil?.toISOString() ?? null,
+        }
       ),
   ])
   const transfer = detail?.transfer

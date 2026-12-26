@@ -4,6 +4,9 @@
 /** Where a signed-in customer lands. */
 export const AFTER_SIGN_IN = '/app'
 export const SIGN_IN_PATH = '/sign-in'
+/** Where somebody asks for a link to a new password, and where it leads. */
+export const FORGOT_PASSWORD_PATH = '/forgot-password'
+export const NEW_PASSWORD_PATH = '/new-password'
 /**
  * Where a signed-out visitor goes instead in demo mode: the page that
  * signs them in as a demo person (src/app/(demo)/demo).

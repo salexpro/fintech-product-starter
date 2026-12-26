@@ -144,6 +144,12 @@ export async function demoPersonRefusal(input: {
       return caller && isDemoPersonaId(caller)
         ? refuse(DEMO_PERSON_FIXED_COPY.passkeys)
         : null
+    case 'renewBackupCodes':
+    case 'startOtherAuthenticator':
+    case 'confirmAuthenticator':
+      return caller && isDemoPersonaId(caller)
+        ? refuse(DEMO_PERSON_FIXED_COPY.signIn)
+        : null
     case 'removeDestination':
       return caller &&
         isDemoPersonaId(caller) &&

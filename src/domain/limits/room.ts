@@ -11,7 +11,7 @@ import {
 } from './levels'
 
 /**
- * How much a customer may move now: the room. Three rules say so, besides
+ * How much a customer may move now: the room. Four rules say so, besides
  * what the customer has.
  *
  * - **Limits over time** (levels.ts). A transfer takes its part from the
@@ -24,6 +24,9 @@ import {
  * - **Money that is not here yet.** A broker pays for shares on the next
  *   business day. Until then what a sale brought in can be traded and
  *   converted too, and cannot leave.
+ * - **A recovery.** For a day after somebody got back into the account
+ *   nothing leaves, or a thief who did would be gone with it before the
+ *   owner reads the mail (docs/auth/recovery.md).
  *
  * Everything here is pure and is given the time.
  */
@@ -32,6 +35,8 @@ import {
 export const ROOM_STOPS = [
   /** The customer has no more than this. */
   'BALANCE',
+  /** Somebody got back into the account a short while ago. */
+  'RECOVERY_HOLD',
   'LIMIT_24_HOURS',
   'LIMIT_30_DAYS',
   /** The bank can still take the rest back. */
@@ -46,6 +51,7 @@ export const ROOM_ERROR_CODES = {
   limit_reached: 'LIMIT_REACHED',
   deposit_not_cleared: 'DEPOSIT_NOT_CLEARED',
   sale_not_settled: 'SALE_NOT_SETTLED',
+  recovery_hold: 'RECOVERY_HOLD',
 } as const
 
 export interface Room {
@@ -88,6 +94,8 @@ export interface RoomFacts {
   sales: readonly RoomSale[]
   /** How long a deposit that arrived cannot leave. 0 turns the rule off. */
   holdDays: number
+  /** Until when nothing leaves after a recovery, or null. */
+  recoveryHoldUntil: Date | null
 }
 
 /** What the ledger has for the customer, in minor units. */
@@ -307,6 +315,21 @@ function settledBound(facts: RoomFacts, holdings: Holdings): Bound {
   }
 }
 
+/** Nothing until the hold of a recovery is over, and then all there is. */
+function recoveryBounds(
+  { recoveryHoldUntil: until, now }: RoomFacts,
+  has: bigint
+): Bound[] {
+  if (until === null || until.getTime() <= now.getTime()) return []
+  return [
+    {
+      stop: 'RECOVERY_HOLD',
+      left: 0n,
+      parts: [{ amount: has, freeAt: until.getTime() }],
+    },
+  ]
+}
+
 /**
  * The least that any bound leaves, and the first moment at which it is more.
  * Room only grows with time, so the parts are given back in the order they
@@ -354,9 +377,11 @@ export function roomToSend(
 ): Room {
   const has =
     asset === 'USD' ? holdings.usd.available : holdings.acusd.available
+  const recovery = recoveryBounds(facts, inDollars(asset, has))
   const room = roomUnder(
     [
       { stop: 'BALANCE', left: inDollars(asset, has), parts: [] },
+      ...recovery,
       ...limitBounds('withdrawal', facts),
       heldBound(facts, holdings),
       ...(asset === 'USD' ? [settledBound(facts, holdings)] : []),
@@ -365,7 +390,10 @@ export function roomToSend(
   )
   // Somebody who bought shares with all of it has nothing to send, and waits
   // for no rule
-  return has === 0n ? { ...room, stop: 'BALANCE' } : room
+  if (has === 0n) return { ...room, stop: 'BALANCE' }
+  // While it lasts nothing leaves at all. That comes before any rule about how
+  // much may, also one that is over later
+  return recovery.length > 0 ? { ...room, stop: 'RECOVERY_HOLD' } : room
 }
 
 /** How much may come in from a bank, in dollars. */

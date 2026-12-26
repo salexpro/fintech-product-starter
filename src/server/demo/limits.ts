@@ -152,6 +152,9 @@ export const DEMO_PERSON_GUARDED = [
   'addPasskey',
   'renamePasskey',
   'removePasskey',
+  'renewBackupCodes',
+  'startOtherAuthenticator',
+  'confirmAuthenticator',
   'saveBusinessDraft',
   'submitBusiness',
   // Asked by the gate of a customer (src/server/customers/ops-freeze.ts)
@@ -193,13 +196,23 @@ export const DEMO_JOURNEY_GATED = [
 
 /** Whether a route changes something, as the write budget counts it. */
 export function countsAsDemoWrite(
-  contract: Pick<RouteContract, 'method' | 'auth' | 'readsOnly'>
+  contract: Pick<RouteContract, 'method' | 'auth' | 'path' | 'readsOnly'>
 ): boolean {
   // A scheduler is not a visitor: the tick and the reset are never held back
   return (
-    contract.method !== 'GET' && contract.auth !== 'cron' && !contract.readsOnly
+    contract.method !== 'GET' &&
+    !contract.readsOnly &&
+    contract.auth !== 'cron' &&
+    !isClosedInDemo(contract)
   )
 }
+
+/**
+ * The ways back in for somebody who is not signed in. In demo mode they are
+ * not there (src/server/recovery/route.ts), as the sign-in form is not.
+ */
+export const isClosedInDemo = ({ path }: Pick<RouteContract, 'path'>) =>
+  path.startsWith('/api/v1/recovery/')
 
 /**
  * Counts one write against the demo's budgets: the caller's address,
@@ -268,7 +281,7 @@ export async function spendDemoWriteBudget(
  * Each says that it happens in demo mode only.
  */
 export function demoProblemsOf(
-  contract: Pick<RouteContract, 'method' | 'auth' | 'operationId'>
+  contract: Pick<RouteContract, 'method' | 'auth' | 'operationId' | 'path'>
 ): RouteProblem[] {
   if (!countsAsDemoWrite(contract)) return []
   const problems: RouteProblem[] = [

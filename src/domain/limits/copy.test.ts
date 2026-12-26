@@ -215,6 +215,7 @@ describe('the words of the card', () => {
       transfers: [deposit(1_000_00n, monday), deposit(200_00n, wednesday)],
       sales: [],
       holdDays: 5,
+      recoveryHoldUntil: null,
     }
     const holdings = {
       usd: { available: 1_200_00n, pending: 0n },

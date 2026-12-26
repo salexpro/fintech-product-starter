@@ -67,6 +67,7 @@ import { whyNotPayable } from './clear'
 import { handOverKey } from './handlers'
 import type { Transfer } from './moves'
 import { stuckTransfer } from './sweepers'
+import { waitsUntil } from './read'
 
 /**
  * What the ops console reads of transfers, for the routes under
@@ -634,6 +635,7 @@ export async function opsTransferView(
     attempt: transfer.attempt,
     resumes: transfer.resumes,
     nextAttemptAt: transfer.nextAttemptAt?.toISOString() ?? null,
+    waitsUntil: (await waitsUntil(tx, transfer))?.toISOString() ?? null,
     completedAt: transfer.completedAt?.toISOString() ?? null,
     settledAt: transfer.settledAt?.toISOString() ?? null,
     counterparty: await counterpartyOf(tx, transfer),

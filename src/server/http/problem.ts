@@ -2,6 +2,7 @@ import 'server-only'
 
 import type { RoomStop } from '~domain/limits/room'
 import {
+  API_ERROR_CODES,
   PROBLEM_CONTENT_TYPE,
   type FieldProblem,
   type Problem,
@@ -71,6 +72,14 @@ export class ApiProblem extends Error {
     this.ledger = init.ledger
   }
 }
+
+/** There is no session, or it has ended. */
+export const notSignedIn = () =>
+  new ApiProblem({
+    status: 401,
+    code: API_ERROR_CODES.unauthenticated,
+    detail: 'Sign in to continue.',
+  })
 
 export function problemBody(
   init: ProblemInit,

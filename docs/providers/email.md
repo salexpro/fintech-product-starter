@@ -1,6 +1,7 @@
 # Email
 
-Mail to a person who has an account here.
+Mail to a person who has an account here. Today that is the way back into an
+account and the news about it ([recovery](../auth/recovery.md)).
 
 - The port: `src/server/providers/email/port.ts`
 - The adapter: `mock.ts` next to it
@@ -35,7 +36,9 @@ Every mail goes out from the outbox, so it is neither lost with a process that
 dies nor sent for something that was rolled back. It goes in the lane of the
 deliveries, after the money's own work: a provider that is down holds no
 payment back. A provider that took a mail and did not say so gets it again
-under the same `id`.
+under the same `id`. The mail with a link to a new password is the exception.
+Each try of it has a link and an `id` of its own, so a person may get two, and
+both work ([why](../auth/recovery.md#the-link)).
 
 ## `mock`
 

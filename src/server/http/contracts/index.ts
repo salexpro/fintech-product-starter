@@ -120,6 +120,16 @@ import {
   renamePasskeyContract,
   startPasskeyEnrolmentContract,
 } from './passkeys'
+import {
+  askForNewPasswordContract,
+  confirmAuthenticatorContract,
+  getBackupCodesContract,
+  readPasswordLinkContract,
+  renewBackupCodesContract,
+  setNewPasswordContract,
+  signInWithBackupCodeContract,
+  startOtherAuthenticatorContract,
+} from './recovery'
 import { getPortfolioContract, getPortfolioHistoryContract } from './portfolio'
 import {
   listStepUpMethodsContract,
@@ -201,6 +211,7 @@ export * from './ops-reconciliation'
 export * from './orders'
 export * from './partner'
 export * from './passkeys'
+export * from './recovery'
 export * from './portfolio'
 export * from './step-up'
 export * from './system'
@@ -224,6 +235,14 @@ export const contracts: readonly RouteContract[] = [
   addPasskeyContract,
   renamePasskeyContract,
   removePasskeyContract,
+  askForNewPasswordContract,
+  readPasswordLinkContract,
+  setNewPasswordContract,
+  signInWithBackupCodeContract,
+  getBackupCodesContract,
+  renewBackupCodesContract,
+  startOtherAuthenticatorContract,
+  confirmAuthenticatorContract,
   listStepUpMethodsContract,
   startPasskeyStepUpContract,
   verifyStepUpContract,

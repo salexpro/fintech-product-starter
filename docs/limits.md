@@ -115,6 +115,13 @@ With the ledger in TigerBeetle, a run that was lost can leave the dollars of a
 sale there before its fill is recorded here. They are not held until the step
 has run again, which is at the next poll of the order.
 
+## After a recovery
+
+For a day after somebody got back into the account, nothing leaves it
+(`RECOVERY_HOLD_HOURS`). Money can come in, and be traded and converted.
+[Getting back into an account](auth/recovery.md) has the reason, and every step
+that starts that day.
+
 ## When there is no room
 
 A withdrawal, a send on chain and a deposit are refused with 409. The answer
@@ -134,7 +141,8 @@ has the reason in words and the same as data:
 
 - `LIMIT_REACHED`: a limit over time. `DEPOSIT_NOT_CLEARED`: the bank can
   still take the rest back. `SALE_NOT_SETTLED`: the broker has not paid the
-  rest yet. `INSUFFICIENT_FUNDS` comes before all of them, for more than the
+  rest yet. `RECOVERY_HOLD`: somebody got back into the account a short while
+  ago. `INSUFFICIENT_FUNDS` comes before all of them, for more than the
   customer has.
 - `now` is what may leave instead, and `stop` is the rule that keeps it from
   being more.

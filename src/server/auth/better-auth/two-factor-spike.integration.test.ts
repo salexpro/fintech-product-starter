@@ -2,10 +2,10 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { SESSION_COOKIE_NAMES } from '~lib/auth/session-cookie'
+import { withTx } from '~server/db/client'
 import { authSession, authUser } from '~server/db/schema'
 import {
   callAuth,
-  cookiesOf,
   createTestAuth,
   createTestUser,
   currentTotp,
@@ -19,11 +19,11 @@ import { createTestDb, type TestDb } from '~test/setup/test-db'
 // can step-up use it as a plain "is this code right" check?
 //
 // It cannot. For a user with a confirmed authenticator it answered right
-// or wrong with no count of wrong tries and no memory of used codes. The
-// app now refuses that caller (served-endpoints.ts and its test), so
-// what is left to pin here is the one in-session use the app keeps:
-// confirming enrolment. If an upgrade changes it, read the ADR again
-// before changing the test.
+// or wrong with no count of wrong tries and no memory of used codes. For
+// one who is enrolling it finished the enrolment, and the app needs more
+// to happen then: backup codes and an audit row, in one transaction. So the
+// app refuses the endpoint inside a session (served-endpoints.ts), whoever
+// calls, and confirms the enrolment itself (second-factor.ts).
 
 let t: TestDb
 let testAuth: TestAuth
@@ -49,7 +49,7 @@ const setsSessionCookie = (response: Response) =>
     )
 
 describe('verify-totp inside a session, for a user who is enrolling', () => {
-  it('finishes the enrolment and replaces the session', async () => {
+  it('is refused, and the app finishes the enrolment itself', async () => {
     const user = await createTestUser(testAuth, t)
     const cookie = await signIn(testAuth, user)
     const [before] = await sessionsOf(user.id)
@@ -74,30 +74,32 @@ describe('verify-totp inside a session, for a user who is enrolling', () => {
     // text it encodes, which is what the code is made from.
     const { base32 } = await import('@better-auth/utils/base32')
     const plain = new TextDecoder().decode(base32.decode(secret!))
+    const code = await currentTotp(plain)
     const response = await callAuth(testAuth, '/two-factor/verify-totp', {
       cookie,
-      body: { code: await currentTotp(plain) },
+      body: { code },
     })
 
-    expect(response.status).toBe(200)
-    expect(setsSessionCookie(response)).toBe(true)
-    const after = await sessionsOf(user.id)
-    expect(after).toHaveLength(1)
-    expect(after[0].id).not.toBe(before.id)
+    // The library would finish the enrolment here, with no backup codes and
+    // no audit row, and put another session in place of this one
+    expect(response.status).toBe(403)
+    expect(setsSessionCookie(response)).toBe(false)
+    expect((await sessionsOf(user.id)).map(({ id }) => id)).toEqual([before.id])
 
-    const [enrolled] = await t.db
-      .select()
-      .from(authUser)
-      .where(eq(authUser.id, user.id))
-    expect(enrolled.twoFactorEnabled).toBe(true)
-
-    // The old cookie is dead, the new one works
-    expect(
-      await testAuth.adapter.getSession(new Headers({ cookie }))
-    ).toBeNull()
-    const fresh = await testAuth.adapter.getSession(
-      new Headers({ cookie: cookiesOf(response, cookie) })
+    const session = await testAuth.adapter.getSession(new Headers({ cookie }))
+    const confirmed = await withTx(t.db, (tx) =>
+      testAuth.adapter.recovery!.authenticator.confirm(
+        tx,
+        session!,
+        code,
+        new Date()
+      )
     )
-    expect(fresh?.user).toMatchObject({ id: user.id, twoFactorEnabled: true })
+    expect(confirmed).toMatchObject({ ok: true, isReplacement: false })
+    const enrolled = await testAuth.adapter.getSession(new Headers({ cookie }))
+    expect(enrolled).toMatchObject({
+      id: before.id,
+      user: { id: user.id, twoFactorEnabled: true },
+    })
   })
 })

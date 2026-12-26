@@ -53,6 +53,14 @@ Their tests are in `src/server/auth/adapters/adapters.test.ts`.
    make users and sessions in a test tenant. The adapter is done when
    that suite passes.
 
+## Getting back into an account
+
+Auth0 has its own screens for a forgotten password and a lost phone, so the app's
+are off with it (`recovery` is null in the adapter). What the app adds is not
+theirs to do: after a recovery nothing leaves the account for a day. **The app
+has to be told of each one**, from a log stream, or money can leave a minute after it.
+[What to call](recovery.md#with-another-provider).
+
 ## What does not change
 
 The routes, the pages, the step-up guard, `step_up_grants`,

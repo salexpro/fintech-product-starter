@@ -68,6 +68,14 @@ record as the reference, before you rely on "spent once".
     make users and sessions in a test instance. The adapter is done when
     that suite passes.
 
+## Getting back into an account
+
+Clerk has its own screens for a forgotten password and a lost phone, so the app's
+are off with it (`recovery` is null in the adapter). What the app adds is not
+theirs to do: after a recovery nothing leaves the account for a day. **The app
+has to be told of each one**, from a webhook, or money can leave a minute after it.
+[What to call](recovery.md#with-another-provider).
+
 ## What does not change
 
 The routes, the pages, the step-up guard, `step_up_grants`,

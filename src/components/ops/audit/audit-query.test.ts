@@ -35,9 +35,14 @@ describe('actionWords', () => {
     expect(
       Object.fromEntries(AUDIT_ACTIONS.map((a) => [a, actionWords(a)]))
     ).toEqual({
+      'auth.account.recovered': 'Got back into an account',
+      'auth.authenticator.added': 'Authenticator app set up',
+      'auth.backup_codes.made': 'New backup codes',
       'auth.passkey.added': 'Passkey added',
       'auth.passkey.removed': 'Passkey removed',
       'auth.passkey.renamed': 'Passkey renamed',
+      'auth.password_link.sent': 'Link to a new password sent',
+      'auth.recovery.failed': 'Wrong code, not signed in',
       'auth.sessions.revoked': 'Sessions signed out',
       'auth.step_up.bypassed': 'Request without step-up',
       'auth.step_up.failed': 'Step-up failed',

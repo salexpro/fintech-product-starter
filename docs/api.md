@@ -28,7 +28,14 @@ request that fails a step is answered there and goes no further.
 
 A route of the ops console (under `/api/ops/`) also refuses, in step 1,
 a credential that is not a person's session: 403
-`OPS_SESSION_REQUIRED`, whatever its roles.
+`OPS_SESSION_REQUIRED`, whatever its roles. And for a day it takes no
+change from a person who got back into their own account, but a freeze: 403
+`RECOVERY_HOLD` ([recovery](auth/recovery.md)).
+
+A body can take minutes to come, and somebody can hold it back on purpose.
+So once it is there the session is read again, and one that has ended
+meanwhile is refused with 401. The permission and the hold of a recovery are
+asked for again in the transaction.
 
 A route of the partner API (under `/api/partner/`) reads an API key in
 step 1 instead of a session, and nothing else. See

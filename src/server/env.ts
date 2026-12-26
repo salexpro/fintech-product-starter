@@ -248,6 +248,17 @@ export const serverEnvSchema = z.object({
     unit: 'days',
   }),
   /**
+   * How long nothing leaves an account after somebody got back into it, in
+   * hours. It can be shorter than a day and cannot be turned off. Read it
+   * through getRouteRuntime().recoveryHoldHours (docs/auth/recovery.md).
+   */
+  RECOVERY_HOLD_HOURS: wholeNumber({
+    min: 1,
+    max: 720,
+    fallback: 24,
+    unit: 'hours',
+  }),
+  /**
    * The share at which a person counts as an owner of a business, in
    * hundredths of a percent. 2500 is 25%, which is also the most it
    * takes. An application keeps the one it was sent under.

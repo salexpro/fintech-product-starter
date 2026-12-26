@@ -13,6 +13,9 @@
       "name": "Account"
     },
     {
+      "name": "Recovery"
+    },
+    {
       "name": "Step-up"
     },
     {
@@ -1320,6 +1323,1050 @@
           },
           "503": {
             "description": "`STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recovery/password-link": {
+      "post": {
+        "operationId": "askForNewPassword",
+        "summary": "Ask for a link to a new password",
+        "description": "The answer is the same for every address, and comes as fast: nobody is looked up before it is sent. If there is an account, its owner gets a mail with a link that works once, for 20 minutes.",
+        "tags": ["Recovery"],
+        "security": [],
+        "x-rate-limit": {
+          "limit": 10,
+          "windowSeconds": 600
+        },
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  }
+                },
+                "required": ["email"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Taken. It says nothing about whether there is an account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recovery/password-link/read": {
+      "post": {
+        "operationId": "readPasswordLink",
+        "summary": "What a link to a new password still needs",
+        "description": "For the page the link opens. It uses nothing up. The token is in the body, so that it is in no address and in no log.",
+        "tags": ["Recovery"],
+        "security": [],
+        "x-rate-limit": {
+          "limit": 30,
+          "windowSeconds": 600
+        },
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "description": "What follows the `#` in the link of the mail."
+                  }
+                },
+                "required": ["token"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The link works.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "needsCode": {
+                      "type": "boolean",
+                      "description": "The account has a second factor, and the new password counts only with it."
+                    }
+                  },
+                  "required": ["needsCode"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`PASSWORD_LINK_NOT_GOOD`: The link was used, is too old, had too many wrong codes, or never was one. All of these read the same.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recovery/password": {
+      "post": {
+        "operationId": "setNewPassword",
+        "summary": "Set a new password with a link",
+        "description": "Signs the person in and ends every other session. An account with a second factor needs a code of its app, or a backup code, which is used up. After 5 wrong codes the link is worth nothing. The lock after ten wrong codes at sign-in does not count here, and a right code ends it.",
+        "tags": ["Recovery"],
+        "security": [],
+        "x-rate-limit": {
+          "limit": 20,
+          "windowSeconds": 600
+        },
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "description": "What follows the `#` in the link of the mail."
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 128
+                  },
+                  "proof": {
+                    "description": "The second factor, where `needsCode` was true. Not read for an account without one.",
+                    "type": "object",
+                    "properties": {
+                      "method": {
+                        "type": "string",
+                        "enum": ["totp", "backup_code"]
+                      },
+                      "code": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "required": ["method", "code"]
+                  }
+                },
+                "required": ["token", "password"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new password counts, and the person is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackIn"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`PASSWORD_LINK_NOT_GOOD`: The link was used, is too old, had too many wrong codes, or never was one. All of these read the same.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.\n\n`RECOVERY_CODE_WRONG`: The code is wrong or was used before. Both read the same, and both count as a wrong try.\n\n`RECOVERY_CODE_REQUIRED`: The account has a second factor, and `proof` is missing.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recovery/backup-code": {
+      "post": {
+        "operationId": "signInWithBackupCode",
+        "summary": "Sign in with a backup code instead of the authenticator app",
+        "description": "The second step of a sign-in, for somebody without their phone. It needs the cookie the right password gave a moment ago. A backup code is good here once, and never for a payment.",
+        "tags": ["Recovery"],
+        "security": [],
+        "x-rate-limit": {
+          "limit": 20,
+          "windowSeconds": 600
+        },
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": ["code"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The person is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackIn"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`SIGN_IN_AGAIN`: No sign-in waits for a code, or it waited longer than ten minutes. Begin with the password.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.\n\n`RECOVERY_CODE_WRONG`: The code is wrong or was used before. Both read the same, and both count as a wrong try.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`SECOND_FACTOR_LOCKED`: Ten wrong codes in a row. No code signs anybody in for 15 minutes, a right one included.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/backup-codes": {
+      "get": {
+        "operationId": "getBackupCodes",
+        "summary": "How many backup codes the caller has left",
+        "tags": ["Recovery"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 60,
+          "windowSeconds": 60
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "How many still work. Never the codes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "backupCodes": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "left": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10
+                            },
+                            "madeAt": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            }
+                          },
+                          "required": ["left", "madeAt"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Null for a person who never had any."
+                    }
+                  },
+                  "required": ["backupCodes"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "renewBackupCodes",
+        "summary": "Make new backup codes",
+        "description": "They end every code from before. They are in the first answer only: a repeat under the same key says that they were made, with `backupCodes: null`. Somebody who never saw them asks for new ones.",
+        "tags": ["Recovery"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-step-up": "backup_codes:renew",
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 10,
+          "windowSeconds": 600
+        },
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The new codes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "backupCodes": {
+                      "anyOf": [
+                        {
+                          "minItems": 10,
+                          "maxItems": 10,
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Shown once. The server keeps hashes, so nobody can read them again."
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The codes. Null on a repeat of the request."
+                    }
+                  },
+                  "required": ["backupCodes"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.\n\n`STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`AUTHENTICATOR_REQUIRED`: The caller has no authenticator app to back up.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/authenticator/other": {
+      "post": {
+        "operationId": "startOtherAuthenticator",
+        "summary": "Start setting up another authenticator app",
+        "description": "For a session that began with a backup code at most 60 minutes ago, and for no other. The app the account has goes on working until the new one gave its first code.",
+        "tags": ["Recovery"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 20,
+          "windowSeconds": 600
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "What the new app takes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "uri": {
+                      "type": "string",
+                      "description": "The otpauth:// address, for a QR code."
+                    },
+                    "manualKey": {
+                      "type": "string",
+                      "description": "The same secret, to type into the app by hand."
+                    }
+                  },
+                  "required": ["uri", "manualKey"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`NOT_A_RECOVERED_SESSION`: This session did not begin with a backup code, or that is too long ago.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/authenticator/confirm": {
+      "post": {
+        "operationId": "confirmAuthenticator",
+        "summary": "Turn an authenticator app on with its first code",
+        "description": "For the first app of an account and for one that takes the place of a lost one. The second ends the old app, the old backup codes, every passkey and every other session, and nothing leaves the account for a day. After staff took a second factor away, the next app counts as the second kind too.",
+        "tags": ["Recovery"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 20,
+          "windowSeconds": 600
+        },
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": ["code"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The app is on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "backupCodes": {
+                      "minItems": 10,
+                      "maxItems": 10,
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Shown once. The server keeps hashes, so nobody can read them again."
+                    },
+                    "nothingLeavesUntil": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Null for an app that takes the place of no other."
+                    }
+                  },
+                  "required": ["backupCodes", "nothingLeavesUntil"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`AUTHENTICATOR_SETUP_NOT_STARTED`: No setup is under way. Start again.\n\n`AUTHENTICATOR_ALREADY_ON`: No setup is under way, and the app of the caller is on. So it is after a first code whose answer got lost, with the backup codes in it: `renewBackupCodes` makes new ones.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.\n\n`RECOVERY_CODE_WRONG`: The code is wrong or was used before. Both read the same, and both count as a wrong try.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4812,7 +5859,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.\n\n`DESTINATION_COOLING_OFF`: The address was added too recently. `detail` says from when it can be used.\n\n`DESTINATION_DETAILS_NEEDED`: The address was added before the app asked who receives there. Remove it and add it again.\n\n`INSUFFICIENT_FUNDS`: The customer does not have the amount available. Nothing was locked.\n\n`LIMIT_REACHED`: The amount is over what is left of a limit for 24 hours or for 30 days. `room` says how much may move now and when more may. Nothing was written.\n\n`DEPOSIT_NOT_CLEARED`: A bank can still take back a deposit of the last days, and the customer would no longer have the money. `room` says how much may leave now and when more may. Nothing was written.\n\n`SALE_NOT_SETTLED`: The broker has not paid yet for shares that were sold. `room` says how much may leave now and when more may. Nothing was written.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.\n\n`DESTINATION_COOLING_OFF`: The address was added too recently. `detail` says from when it can be used.\n\n`DESTINATION_DETAILS_NEEDED`: The address was added before the app asked who receives there. Remove it and add it again.\n\n`INSUFFICIENT_FUNDS`: The customer does not have the amount available. Nothing was locked.\n\n`LIMIT_REACHED`: The amount is over what is left of a limit for 24 hours or for 30 days. `room` says how much may move now and when more may. Nothing was written.\n\n`DEPOSIT_NOT_CLEARED`: A bank can still take back a deposit of the last days, and the customer would no longer have the money. `room` says how much may leave now and when more may. Nothing was written.\n\n`SALE_NOT_SETTLED`: The broker has not paid yet for shares that were sold. `room` says how much may leave now and when more may. Nothing was written.\n\n`RECOVERY_HOLD`: Somebody got back into the account a short while ago. Nothing leaves until that hold is over, and `room` says when. Nothing was written.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5054,9 +6101,22 @@
                       "items": {
                         "$ref": "#/components/schemas/TimelineEntry"
                       }
+                    },
+                    "waitsUntil": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Until when a withdrawal does not go out, because somebody got back into the account a short while ago. It goes out by itself after that. Null for every other transfer, and for one in review, which waits for a decision and not for a time."
                     }
                   },
-                  "required": ["transfer", "timeline"],
+                  "required": ["transfer", "timeline", "waitsUntil"],
                   "additionalProperties": false
                 }
               }
@@ -6005,7 +7065,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6321,7 +7381,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`LEVEL_OWN_CUSTOMER`: They are the caller's own limits. Someone else has to change them.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`LEVEL_OWN_CUSTOMER`: They are the caller's own limits. Someone else has to change them.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6804,7 +7864,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7338,7 +8398,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7808,7 +8868,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7996,7 +9056,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`HOLD_OWN_CUSTOMER`: The hold is about the caller's own customer account. Someone else has to decide it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8459,7 +9519,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8647,7 +9707,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8832,7 +9892,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`TRAVEL_RULE_OWN_CUSTOMER`: The record is about the caller's own customer account. Someone else has to decide it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9332,7 +10392,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`TRANSFER_OWN_CUSTOMER`: The transfer is about the caller's own customer account. Someone else has to resolve it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`TRANSFER_OWN_CUSTOMER`: The transfer is about the caller's own customer account. Someone else has to resolve it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9837,7 +10897,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10335,7 +11395,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11156,7 +12216,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11844,7 +12904,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`RECON_OWN_CUSTOMER`: The break is about the caller's own customer account. Someone else has to end it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`RECON_OWN_CUSTOMER`: The break is about the caller's own customer account. Someone else has to end it.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12282,7 +13342,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`APPROVAL_OWN_REQUEST`: The caller asked for it.\n\n`APPROVAL_OWN_ACCOUNT`: It is about the caller's own roles.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`APPROVAL_OWN_REQUEST`: The caller asked for it.\n\n`APPROVAL_OWN_ACCOUNT`: It is about the caller's own roles.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12467,7 +13527,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12871,7 +13931,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13430,7 +14490,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13714,7 +14774,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14872,7 +15932,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15301,7 +16361,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15483,7 +16543,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15894,7 +16954,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -16301,7 +17361,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -16487,7 +17547,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -16933,7 +17993,7 @@
             }
           },
           "403": {
-            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -17509,6 +18569,12 @@
                           "maximum": 9007199254740991,
                           "description": "Passkey challenges nobody answered in time."
                         },
+                        "passwordLinks": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Links to a new password that ran out, and requests for one that led to none."
+                        },
                         "businessApplications": {
                           "type": "integer",
                           "minimum": 0,
@@ -17527,6 +18593,7 @@
                         "rateLimitBuckets",
                         "idempotencyRecords",
                         "passkeyChallenges",
+                        "passwordLinks",
                         "businessApplications",
                         "travelRuleNames"
                       ],
@@ -17634,6 +18701,12 @@
                           "maximum": 9007199254740991,
                           "description": "Passkey challenges nobody answered in time."
                         },
+                        "passwordLinks": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991,
+                          "description": "Links to a new password that ran out, and requests for one that led to none."
+                        },
                         "businessApplications": {
                           "type": "integer",
                           "minimum": 0,
@@ -17652,6 +18725,7 @@
                         "rateLimitBuckets",
                         "idempotencyRecords",
                         "passkeyChallenges",
+                        "passwordLinks",
                         "businessApplications",
                         "travelRuleNames"
                       ],
@@ -18729,7 +19803,8 @@
           "ops:approval:decide",
           "ops:limits:change",
           "ops:customer:freeze",
-          "ops:customer:unfreeze"
+          "ops:customer:unfreeze",
+          "backup_codes:renew"
         ],
         "description": "What a step-up verification is for."
       },
@@ -19579,6 +20654,16 @@
               "PASSKEY_ALREADY_ADDED",
               "PASSKEY_LIMIT_REACHED",
               "PASSKEY_ENROLMENT_OFF",
+              "SIGN_IN_AGAIN",
+              "RECOVERY_CODE_WRONG",
+              "SECOND_FACTOR_LOCKED",
+              "PASSWORD_LINK_NOT_GOOD",
+              "RECOVERY_CODE_REQUIRED",
+              "NOT_A_RECOVERED_SESSION",
+              "AUTHENTICATOR_SETUP_NOT_STARTED",
+              "AUTHENTICATOR_ALREADY_ON",
+              "AUTHENTICATOR_REQUIRED",
+              "NO_SECOND_FACTOR",
               "CUSTOMER_REQUIRED",
               "ACCOUNT_CLOSED",
               "ACCOUNT_RESTRICTED",
@@ -19620,6 +20705,7 @@
               "LIMIT_REACHED",
               "DEPOSIT_NOT_CLEARED",
               "SALE_NOT_SETTLED",
+              "RECOVERY_HOLD",
               "LEVEL_UNCHANGED",
               "LEVEL_OWN_CUSTOMER",
               "TRANSFER_NOT_PARKED",
@@ -19719,7 +20805,7 @@
             "maximum": 9007199254740991
           },
           "room": {
-            "description": "With LIMIT_REACHED, DEPOSIT_NOT_CLEARED and SALE_NOT_SETTLED.",
+            "description": "With LIMIT_REACHED, DEPOSIT_NOT_CLEARED, SALE_NOT_SETTLED and RECOVERY_HOLD.",
             "$ref": "#/components/schemas/Room"
           },
           "ledger": {
@@ -19743,12 +20829,13 @@
             "type": "string",
             "enum": [
               "BALANCE",
+              "RECOVERY_HOLD",
               "LIMIT_24_HOURS",
               "LIMIT_30_DAYS",
               "DEPOSIT_NOT_CLEARED",
               "SALE_NOT_SETTLED"
             ],
-            "description": "What keeps it from being more. `BALANCE`: the customer has no more. `LIMIT_24_HOURS` and `LIMIT_30_DAYS`: the limits over time. `DEPOSIT_NOT_CLEARED`: the bank can still take the rest back. `SALE_NOT_SETTLED`: the broker has not paid for the rest yet."
+            "description": "What keeps it from being more. `BALANCE`: the customer has no more. `RECOVERY_HOLD`: somebody got back into the account a short while ago, and nothing leaves until it is over. `LIMIT_24_HOURS` and `LIMIT_30_DAYS`: the limits over time. `DEPOSIT_NOT_CLEARED`: the bank can still take the rest back. `SALE_NOT_SETTLED`: the broker has not paid for the rest yet."
           },
           "next": {
             "anyOf": [
@@ -20042,6 +21129,19 @@
             "required": ["amount", "settlesAt"],
             "additionalProperties": false,
             "description": "What shares were sold for and the broker has not paid yet, in dollars. It can be traded and converted, and cannot leave."
+          },
+          "recoveryHoldUntil": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Until when nothing leaves, because somebody got back into the account a short while ago. Null when that is over, or never was."
           }
         },
         "required": [
@@ -20050,7 +21150,8 @@
           "withdrawal",
           "deposit",
           "held",
-          "unsettled"
+          "unsettled",
+          "recoveryHoldUntil"
         ],
         "additionalProperties": false,
         "description": "How much a customer may move, how far it is used, and what may move now."
@@ -20225,6 +21326,33 @@
         ],
         "additionalProperties": false,
         "description": "What navigator.credentials.create takes, as JSON. Bytes are base64url."
+      },
+      "BackIn": {
+        "type": "object",
+        "properties": {
+          "nothingLeavesUntil": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "description": "No withdrawal goes out before this, whoever asks for it. The owner of the account was told by mail."
+          },
+          "needsAuthenticator": {
+            "type": "boolean",
+            "description": "A backup code let the person in. This session can set up another authenticator app without a code of the old one."
+          },
+          "backupCodesLeft": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "nothingLeavesUntil",
+          "needsAuthenticator",
+          "backupCodesLeft"
+        ],
+        "additionalProperties": false,
+        "description": "The person is signed in. The cookie of the new session comes with it, and every other session has ended."
       },
       "StepUpMethod": {
         "type": "string",
@@ -22502,6 +23630,19 @@
             "additionalProperties": false,
             "description": "What shares were sold for and the broker has not paid yet, in dollars. It can be traded and converted, and cannot leave."
           },
+          "recoveryHoldUntil": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Until when nothing leaves, because somebody got back into the account a short while ago. Null when that is over, or never was."
+          },
           "set": {
             "anyOf": [
               {
@@ -22564,6 +23705,7 @@
           "deposit",
           "held",
           "unsettled",
+          "recoveryHoldUntil",
           "set",
           "actions",
           "approval",
@@ -25015,6 +26157,19 @@
             ],
             "description": "When the provider is asked next. Null while nothing waits."
           },
+          "waitsUntil": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Until when a withdrawal is not handed over, because the customer got back into their account a short while ago. Nobody can end that early. Null for every other transfer."
+          },
           "completedAt": {
             "anyOf": [
               {
@@ -25387,6 +26542,7 @@
           "attempt",
           "resumes",
           "nextAttemptAt",
+          "waitsUntil",
           "completedAt",
           "settledAt",
           "counterparty",

@@ -28,6 +28,27 @@ export type OutboxStatus = (typeof OUTBOX_STATUSES)[number]
 export const DEFAULT_MAX_ATTEMPTS = 33
 
 /**
+ * Thrown by a handler whose time has not come: the event goes back in the
+ * queue until then, as if nobody had taken it. No attempt is counted, so a
+ * long wait never ends in a dead event, and an event that never ran still
+ * reads as one. Whatever the handler wrote is undone.
+ *
+ * The handler has to ask again when it runs. The clocks of the app and the
+ * database may differ, and what it waits for may have moved.
+ */
+export class NotYetError extends Error {
+  override name = 'NotYetError'
+
+  constructor(
+    /** From when it is worth running again, by the clock of the app. */
+    readonly until: Date,
+    why: string
+  ) {
+    super(why)
+  }
+}
+
+/**
  * How old a claim that no running handler holds must be before another
  * drain takes it back. Counted from the claim, and from the start of
  * the run once the handler has started. Its attempt counts only if its

@@ -4,7 +4,7 @@ import type { z } from 'zod'
 
 import type { Permission } from '~domain/authz/permissions'
 import type { ApiKeyScope } from '~domain/integrations/api-keys'
-import type { StepUpScope } from '~domain/step-up/policy'
+import { isOpenInStaffHold, type StepUpScope } from '~domain/step-up/policy'
 import type { ProblemCode } from '~lib/api/problem'
 import { demoProblemsOf } from '~server/demo/limits'
 
@@ -268,6 +268,8 @@ const describe = {
   crossSite: 'A browser sent this write from another site.',
   stepUpRequired:
     'There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.',
+  staffHold:
+    'The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.',
   stepUpNotSupported:
     'The credential cannot show a prompt, so it can never verify.',
   stepUpUnavailable: 'The grant could not be checked. Nothing was changed.',
@@ -291,6 +293,22 @@ const describe = {
 
 /** Whether a path is one of the ops console's routes. */
 export const isOpsPath = (path: string) => path.startsWith('/api/ops/')
+
+/**
+ * Whether the route is closed to a member of staff who got back into their own
+ * account a short while ago: whatever the console changes, but a freeze.
+ * Whoever took over a reviewer has more than one account to empty.
+ */
+export const isClosedInStaffHold = ({
+  path,
+  method,
+  readsOnly,
+  stepUp,
+}: RouteContract): boolean =>
+  isOpsPath(path) &&
+  method !== 'GET' &&
+  !readsOnly &&
+  !(stepUp && isOpenInStaffHold(stepUp))
 
 /** Whether a path is one of the partner API's routes, which take a key. */
 export const isPartnerPath = (path: string) => path.startsWith('/api/partner/')
@@ -354,6 +372,11 @@ export function problemsOf(contract: RouteContract): RouteProblem[] {
       status: 403,
       code: 'FORBIDDEN',
       description: describe.forbidden,
+    },
+    isClosedInStaffHold(contract) && {
+      status: 403,
+      code: 'RECOVERY_HOLD',
+      description: describe.staffHold,
     },
     contract.rateLimit !== null && {
       status: 429,

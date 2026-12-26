@@ -93,7 +93,7 @@ export function givesJourney<Contract extends RouteContract>(
  * what defineRoute answers with, so a 404 from here reads like any
  * other.
  */
-function callerRequestId(request: Request): string {
+export function callerRequestId(request: Request): string {
   const given = request.headers.get('x-request-id')
   return given && /^[A-Za-z0-9_.-]{8,64}$/.test(given)
     ? given
@@ -101,7 +101,7 @@ function callerRequestId(request: Request): string {
 }
 
 /** The same test as defineRoute's for a write with a session. */
-function isCrossSite(request: Request): boolean {
+export function isCrossSite(request: Request): boolean {
   const fetchSite = request.headers.get('sec-fetch-site')
   if (fetchSite !== null) {
     return fetchSite !== 'same-origin' && fetchSite !== 'none'

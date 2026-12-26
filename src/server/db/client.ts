@@ -114,7 +114,10 @@ export const IMMEDIATE_POOL_MAX = 2
  * would move until the connect timeout. Here a statement waits only for
  * others like it, and each is short: one insert, update, delete or read
  * by key. Never open a transaction on it, or run a statement that waits
- * for a lock an open request can hold.
+ * for a lock an open request can hold. A recovery is the exception. It may
+ * hold a row that is counted or used up here, such as the tries at a second
+ * factor (countTry in second-factor.ts), but it needs nothing more from this
+ * pool by then, and is about to end.
  *
  * It is small and made on first use, as the mock providers' pool is.
  */

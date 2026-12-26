@@ -306,6 +306,12 @@ export const createWithdrawalContract = defineContract({
       description:
         'The broker has not paid yet for shares that were sold. `room` says how much may leave now and when more may. Nothing was written.',
     },
+    {
+      status: 409,
+      code: ROOM_ERROR_CODES.recovery_hold,
+      description:
+        'Somebody got back into the account a short while ago. Nothing leaves until that hold is over, and `room` says when. Nothing was written.',
+    },
   ],
 })
 
@@ -370,6 +376,10 @@ export const getTransferContract = defineContract({
       body: z.object({
         transfer: transferSchema,
         timeline: z.array(timelineEntrySchema),
+        waitsUntil: z.iso.datetime().nullable().meta({
+          description:
+            'Until when a withdrawal does not go out, because somebody got back into the account a short while ago. It goes out by itself after that. Null for every other transfer, and for one in review, which waits for a decision and not for a time.',
+        }),
       }),
     },
   },

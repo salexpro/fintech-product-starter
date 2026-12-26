@@ -154,6 +154,10 @@ export const opsTransferSchema = z
     nextAttemptAt: z.iso.datetime().nullable().meta({
       description: 'When the provider is asked next. Null while nothing waits.',
     }),
+    waitsUntil: z.iso.datetime().nullable().meta({
+      description:
+        'Until when a withdrawal is not handed over, because the customer got back into their account a short while ago. Nobody can end that early. Null for every other transfer.',
+    }),
     completedAt: z.iso.datetime().nullable(),
     settledAt: z.iso.datetime().nullable(),
     counterparty: z

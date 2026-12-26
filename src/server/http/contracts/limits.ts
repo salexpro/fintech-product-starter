@@ -90,6 +90,10 @@ const limitsShape = {
       description:
         'What shares were sold for and the broker has not paid yet, in dollars. It can be traded and converted, and cannot leave.',
     }),
+  recoveryHoldUntil: time.nullable().meta({
+    description:
+      'Until when nothing leaves, because somebody got back into the account a short while ago. Null when that is over, or never was.',
+  }),
 }
 
 export const limitsSchema = z.object(limitsShape).meta({

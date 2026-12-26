@@ -25,7 +25,7 @@ import {
 import type { StepUpScope } from '~domain/step-up/policy'
 import { siteConfig } from '~lib/site'
 import type { Db, Executor } from '~server/db/client'
-import { authPasskey, authPasskeyChallenge, authUser } from '~server/db/schema'
+import { authPasskey, authPasskeyChallenge } from '~server/db/schema'
 
 import type {
   AuthSession,
@@ -36,6 +36,7 @@ import type {
   StepUpTarget,
   StepUpVerification,
 } from '../adapter'
+import { lockSession } from './user-lock'
 
 /**
  * What a passkey has to be, for the plugin's sign-in and for the app.
@@ -362,11 +363,9 @@ export function createPasskeys({
 
       // Two enrolments of one person take turns, so both cannot be the
       // tenth
-      await executor
-        .select({ id: authUser.id })
-        .from(authUser)
-        .where(eq(authUser.id, userId))
-        .for('update')
+      if (!(await lockSession(executor, session))) {
+        return { ok: false, reason: 'session_ended' }
+      }
       if ((await countOf(executor, userId)) >= MAX_PASSKEYS) {
         return { ok: false, reason: 'limit_reached' }
       }

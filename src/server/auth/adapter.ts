@@ -9,6 +9,7 @@ import type { StepUpMethod, StepUpScope } from '~domain/step-up/policy'
 import type { Executor } from '~server/db/client'
 
 import type { AuthProvider } from './provider'
+import type { RecoveryAuth } from './recovery-auth'
 
 /**
  * The seam between the app and its identity provider.
@@ -158,7 +159,15 @@ export type StartEnrolmentResult =
 
 export type EnrolPasskeyResult =
   | { ok: true; passkey: Passkey }
-  | { ok: false; reason: 'not_verified' | 'limit_reached' | 'already_added' }
+  | {
+      ok: false
+      reason:
+        | 'not_verified'
+        | 'limit_reached'
+        | 'already_added'
+        /** A recovery ended the session while the request was under way. */
+        | 'session_ended'
+    }
 
 /**
  * A person's own passkeys. Every method that takes `db` runs on the
@@ -238,6 +247,12 @@ export interface AuthAdapter {
    */
   readonly passkeys: PasskeyAuth | null
 
+  /**
+   * The ways back into an account. Null with a provider that has its own,
+   * on its own screens (docs/auth/recovery.md says what is lost then).
+   */
+  readonly recovery: RecoveryAuth | null
+
   sessions: {
     /**
      * Ends every session of the user except the given one and returns
@@ -246,9 +261,10 @@ export interface AuthAdapter {
      */
     revokeOthers(db: Executor, session: AuthSession): Promise<number>
     /**
-     * Ends every session of a user, on staff's word and not their own, and
-     * returns how many ended. For a frozen account. On the caller's
-     * transaction, as revokeOthers.
+     * Ends every session of a user and returns how many ended, with what
+     * could still become one: a sign-in that waits for its code. For a
+     * frozen account and for a recovery. On the caller's transaction, as
+     * revokeOthers.
      */
     revokeAll(db: Executor, userId: string): Promise<number>
   }

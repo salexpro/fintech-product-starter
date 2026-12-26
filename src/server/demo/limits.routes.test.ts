@@ -24,7 +24,11 @@ import { contractOf, type RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
 import { createMemoryAuth } from '~test/support/memory-auth'
 
-import { countsAsDemoWrite, DEMO_CHECKED_OPERATIONS } from './limits'
+import {
+  countsAsDemoWrite,
+  DEMO_CHECKED_OPERATIONS,
+  isClosedInDemo,
+} from './limits'
 import { DETAILS } from '~test/support/business'
 
 // Every route of the app, run through defineRoute with demo mode on and
@@ -39,6 +43,12 @@ vi.mock('~server/demo/mode', () => ({ demoMode: () => demo.on }))
 vi.mock('~server/authz/roles', async (importOriginal) => ({
   ...(await importOriginal<typeof import('~server/authz/roles')>()),
   accessOf: async () => ({ roles: [...ROLES], permissions: [...PERMISSIONS] }),
+}))
+
+// And nobody has just got back into their account, which closes the console
+vi.mock('~server/recovery/hold', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~server/recovery/hold')>()),
+  recoveryHoldOfUser: async () => null,
 }))
 
 /** Every bucket counted, and the budgets the test has spent. */
@@ -352,7 +362,11 @@ describe('with demo mode on', () => {
     async (_name, contract) => {
       buckets.spent.add('address')
       const { response, code, problem } = await call(contract)
-      if (isWrite(contract)) {
+      if (isClosedInDemo(contract)) {
+        // Nobody signs in to the demo, so nobody has to get back in
+        expect(response.status).toBe(404)
+        expect(buckets.keys).toEqual([])
+      } else if (isWrite(contract)) {
         expect(response.status).toBe(429)
         expect(code).toBe(DEMO_LIMIT_CODES.address_rate_limited)
         expect(response.headers.get('retry-after')).toBe('42')

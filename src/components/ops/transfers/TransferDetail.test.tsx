@@ -100,6 +100,7 @@ const parked: OpsTransfer = {
   attempt: 0,
   resumes: 0,
   nextAttemptAt: null,
+  waitsUntil: null,
   completedAt: null,
   settledAt: null,
   counterparty: {

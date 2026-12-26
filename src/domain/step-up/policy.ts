@@ -26,6 +26,7 @@ export const STEP_UP_SCOPES = [
   'ops:limits:change',
   'ops:customer:freeze',
   'ops:customer:unfreeze',
+  'backup_codes:renew',
 ] as const
 export type StepUpScope = (typeof STEP_UP_SCOPES)[number]
 
@@ -60,7 +61,8 @@ export interface StepUpRule {
  * payment on, so it is about that one event.
  *
  * Adding a passkey makes a new way to sign in and to verify, so one
- * verification covers one passkey. There is nothing to name yet.
+ * verification covers one passkey. There is nothing to name yet. New backup
+ * codes are ten ways to sign in, and are paid for the same way.
  *
  * Settings, keys, webhook endpoints and the switches of background work
  * come in groups, so one verification covers a short session of them.
@@ -85,6 +87,7 @@ export const STEP_UP_POLICY: Record<StepUpScope, StepUpRule> = {
   'ops:limits:change': { windowSeconds: 300, covers: 'request' },
   'ops:customer:freeze': { windowSeconds: 300, covers: 'request' },
   'ops:customer:unfreeze': { windowSeconds: 300, covers: 'request' },
+  'backup_codes:renew': { windowSeconds: 300, covers: 'write' },
 }
 
 /** Whether a code for the scope has to say which request it is for. */
@@ -94,6 +97,15 @@ export const coversOneRequest = (scope: StepUpScope): boolean =>
 /** Whether a grant for the scope is spent by the write it lets through. */
 export const isSingleUse = (scope: StepUpScope): boolean =>
   STEP_UP_POLICY[scope].covers !== 'window'
+
+/**
+ * Whether a member of staff may do it in the hours after they got back into
+ * their own account. Everything else that the console changes is closed to them
+ * then (docs/adr/0027). Freezing an account only stops money, and whoever is
+ * on call may be alone.
+ */
+export const isOpenInStaffHold = (scope: StepUpScope): boolean =>
+  scope === 'ops:customer:freeze'
 
 /** What the person is told they are verifying for. */
 export const STEP_UP_SCOPE_LABELS: Record<StepUpScope, string> = {
@@ -116,6 +128,7 @@ export const STEP_UP_SCOPE_LABELS: Record<StepUpScope, string> = {
   'ops:limits:change': 'change the limits of a customer',
   'ops:customer:freeze': 'freeze an account',
   'ops:customer:unfreeze': 'ask to let an account go on',
+  'backup_codes:renew': 'make new backup codes',
 }
 
 /** How a second factor can be proven. Also a CHECK on `step_up_grants`. */

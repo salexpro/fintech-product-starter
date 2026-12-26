@@ -106,7 +106,11 @@ export const authVerification = pgTable(
   (table) => [index('auth_verification_identifier_idx').on(table.identifier)]
 )
 
-/** A user's authenticator secret and backup codes, both encrypted. */
+/**
+ * A user's authenticator secret, encrypted. The plugin's own list of backup
+ * codes is next to it and stays empty: the app keeps them as hashes, in
+ * `auth_backup_code`.
+ */
 export const authTwoFactor = pgTable(
   'auth_two_factor',
   {
@@ -220,5 +224,91 @@ export const authPasskeyChallenge = pgTable(
     index('auth_passkey_challenge_user_idx').on(table.userId),
     index('auth_passkey_challenge_session_idx').on(table.sessionId),
     index('auth_passkey_challenge_expires_idx').on(table.expiresAt),
+  ]
+)
+
+/**
+ * A person's backup codes, as hashes (src/server/auth/better-auth/
+ * backup-codes.ts). Better Auth does not know this table, nor the three
+ * after it. New codes take the place of all the old ones.
+ */
+export const authBackupCode = pgTable(
+  'auth_backup_code',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => authUser.id, { onDelete: 'cascade' }),
+    /** The same for all the codes made together. In base64url. */
+    salt: text('salt').notNull(),
+    /** scrypt of the code with the salt, in base64url. */
+    hash: text('hash').notNull(),
+    createdAt: timestamptz('created_at').notNull(),
+    /** Set by the one use a code is good for. */
+    usedAt: timestamptz('used_at'),
+  },
+  (table) => [uniqueIndex('auth_backup_code_key').on(table.userId, table.hash)]
+)
+
+/**
+ * A session that began with a backup code and has set up no new
+ * authenticator yet. Only such a session may do that without a code of the
+ * old one, and not for long. The row goes with the session, or once the new
+ * one works.
+ */
+export const authRecoveredSession = pgTable('auth_recovered_session', {
+  sessionId: text('session_id')
+    .primaryKey()
+    .references(() => authSession.id, { onDelete: 'cascade' }),
+  /**
+   * The secret of the new authenticator, encrypted as the old one is.
+   * Null until the person starts to set it up. It counts for nothing until
+   * its first code.
+   */
+  newSecret: text('new_secret'),
+  /** Until when it may. */
+  expiresAt: timestamptz('expires_at').notNull(),
+})
+
+/**
+ * Somebody asked for a new password for an address. Written for every
+ * address, whoever has it, and deleted by the background work that looks it
+ * up. So the request itself cannot tell whether there is such a person, not
+ * even by the time it takes.
+ */
+export const authPasswordRequest = pgTable('auth_password_request', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  email: text('email').notNull(),
+  createdAt: timestamptz('created_at').notNull(),
+})
+
+/** A link to a new password that went out by mail. Good for one new password. */
+export const authPasswordLink = pgTable(
+  'auth_password_link',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /**
+     * No foreign key: it would make the write wait for a recovery of the
+     * same person, on the small pool that must never wait for one
+     * (getImmediateDb). A row is gone within a day anyway.
+     */
+    userId: text('user_id').notNull(),
+    /** What asked for it. A try that fails makes another link for the same. */
+    requestId: uuid('request_id').notNull(),
+    /** SHA-256 of the token in the link, as hex. The token is kept nowhere. */
+    tokenHash: text('token_hash').notNull().unique(),
+    /** How many codes were tried with it. */
+    tries: integer('tries').notNull().default(0),
+    createdAt: timestamptz('created_at').notNull(),
+    expiresAt: timestamptz('expires_at').notNull(),
+  },
+  (table) => [
+    check(
+      'auth_password_link_token_hash_check',
+      sql`${table.tokenHash} ~ '^[0-9a-f]{64}$'`
+    ),
+    index('auth_password_link_user_idx').on(table.userId),
+    // For the purge
+    index('auth_password_link_expires_idx').on(table.expiresAt),
   ]
 )

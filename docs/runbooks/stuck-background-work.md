@@ -289,6 +289,20 @@ its handler was registered with. It will not run again on its own.
    once. Reload the event: it should be done within a moment. If it is
    pending again with one attempt more, the cause is not fixed.
 
+**"Mail about a recovery due" cannot wait long.** It tells an owner that
+somebody got back into their account, and the time in which nothing leaves it
+runs out without the mail too. In the audit log, "Got back into an account"
+from the same moment says whose account it is. If the mail will not go out in
+time, or the address is refused, call them. "Mail about new backup codes due" is
+the same for new codes. The page of the event has the person's id.
+
+**"Link to a new password asked for" is about everybody.** The mail service was
+down for an hour or more, or does not take the key, so nobody who forgot their
+password gets back in. Put that right first. The first person will have asked
+again by then: a request older than three hours sends nothing when it is
+requeued. The error can be that the request ran out before a mail could go out.
+The log lines `outbox.handler.failed` of the tries before it have the reason.
+
 Without the console, `requeueDead` does the same from a script:
 
 ```ts

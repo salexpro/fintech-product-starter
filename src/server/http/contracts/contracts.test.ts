@@ -61,6 +61,27 @@ describe('the contracts of the app', () => {
       }
     }
   })
+
+  it('leave staff who just got back into their account to look and to freeze, and nothing else', () => {
+    const open = contracts
+      .filter(({ path }) => path.startsWith('/api/ops/'))
+      .filter((contract) =>
+        problemsOf(contract).every(({ code }) => code !== 'RECOVERY_HOLD')
+      )
+    expect(
+      open
+        .filter(({ method }) => method !== 'GET')
+        .map(({ operationId }) => operationId)
+        .sort()
+    ).toEqual(['freezeCustomer', 'searchOpsCustomers'])
+    expect(open).toEqual(
+      expect.arrayContaining(
+        contracts.filter(
+          ({ path, method }) => path.startsWith('/api/ops/') && method === 'GET'
+        )
+      )
+    )
+  })
 })
 
 describe("the refusal of another visitor's tour", () => {

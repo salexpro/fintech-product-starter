@@ -20,9 +20,11 @@ Better Auth uses it for two things:
 
 - It **signs the session cookie**. A cookie signed with another secret
   is not a session.
-- It **encrypts every authenticator secret** in `auth_two_factor`, and
-  the backup codes next to them. The app's own step-up check decrypts
-  them with the same key (`src/server/auth/better-auth/adapter.ts`).
+- It **encrypts every authenticator secret** in `auth_two_factor`. The app's
+  own step-up check decrypts them with the same key
+  (`src/server/auth/better-auth/second-factor.ts`).
+
+Backup codes do not depend on it. They are hashes with a salt of their own.
 
 The app derives one more key from it, under a label of its own: the
 key that **encrypts the signing secret of every webhook endpoint**
@@ -36,7 +38,8 @@ key that **encrypts the signing secret of every webhook endpoint**
   replaced: a secret encrypted with the old value cannot be read with
   the new one. Each person would have to set up their authenticator
   app again, and until then they cannot pass a second factor, at
-  sign-in or for step-up.
+  sign-in or for step-up. **A backup code still signs them in**, and leads to
+  setting the app up again. Nothing leaves their account for a day after it.
 - **Webhooks stop going out** if the old secret is simply replaced.
   Each try fails with "The signing secret could not be read" and sends
   nothing. An admin gives each endpoint a new secret in

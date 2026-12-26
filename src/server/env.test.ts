@@ -61,6 +61,7 @@ const defaults = {
   MOCK_SETTLE_SECONDS: 20,
   DESTINATION_COOL_OFF_HOURS: 24,
   DEPOSIT_HOLD_DAYS: 5,
+  RECOVERY_HOLD_HOURS: 24,
   BENEFICIAL_OWNER_THRESHOLD_BPS: 2500,
   KYB_RETENTION_DAYS: 1827,
   TRAVEL_RULE_EXCHANGE_FROM: 0,
@@ -271,6 +272,13 @@ describe('parseServerEnv', () => {
       0,
       90,
       'must be a whole number of days from 0 to 90',
+    ],
+    [
+      'RECOVERY_HOLD_HOURS',
+      24,
+      1,
+      720,
+      'must be a whole number of hours from 1 to 720',
     ],
   ] as const
 

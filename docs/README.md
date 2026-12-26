@@ -43,7 +43,8 @@ table, with why it matters, its code and its page.
   [TigerBeetle](runbooks/tigerbeetle.md),
   [the nightly reset](runbooks/demo-reset.md) and
   [rotating a secret](runbooks/secret-rotation.md).
-- Auth: [Better Auth](auth/better-auth.md), the default, and the
+- Auth: [Better Auth](auth/better-auth.md), the default,
+  [getting back into an account](auth/recovery.md), and the
   stubs for [Auth0](auth/auth0.md) and [Clerk](auth/clerk.md).
 - [The threat model](security.md), [reporting a problem](../SECURITY.md)
   and [contributing](../CONTRIBUTING.md).
@@ -79,3 +80,4 @@ Each says what was decided, what was turned down and what it costs.
 - [0024: totals of the past are worked out](adr/0024-totals-are-worked-out.md)
 - [0025: what may leave is worked out when it is asked for](adr/0025-what-may-leave.md)
 - [0026: one person freezes an account, two let it go on](adr/0026-one-person-freezes-two-let-it-go-on.md)
+- [0027: recovery opens the door, not the safe](adr/0027-recovery-opens-the-door-not-the-safe.md)

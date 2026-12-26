@@ -8,6 +8,7 @@ import { registerIntegrationHandlers } from '~server/integrations/handlers'
 import { askForResult, openCheck } from '~server/onboarding/checks'
 import { APPLICATION_EVENTS } from '~server/onboarding/events'
 import { registerOrderHandlers } from '~server/orders/handlers'
+import { registerRecoveryHandlers } from '~server/recovery/handlers'
 import { registerTransferHandlers } from '~server/transfers/handlers'
 
 /** An event as its handler sees it. */
@@ -63,8 +64,8 @@ export interface HandlerOptions {
   /**
    * Which drain runs it. `main`, the default, is the drain every run of
    * background work starts with. A handler that waits on a system
-   * outside this one, such as a webhook to another company's server,
-   * goes in a lane of its own, drained after the money's work, so the
+   * outside this one, such as a webhook to another company's server or a
+   * mail, goes in a lane of its own, drained after the money's work, so the
    * money's events never queue behind it (OUTBOX_LANES). Its call still
    * holds its transaction open, so a slow one can delay the next run
    * by as long as the call may take (ADR 0015).
@@ -73,8 +74,8 @@ export interface HandlerOptions {
 }
 
 /**
- * The drains of the outbox. `deliveries` is drained by the webhook
- * sweeper with its share of a run, after the money's own work
+ * The drains of the outbox. `deliveries`, the webhooks and the mail, is
+ * drained by the webhook sweeper with its share of a run, after the money's own work
  * (src/server/integrations/sweeper.ts).
  */
 export const OUTBOX_LANES = ['main', 'deliveries'] as const
@@ -149,3 +150,7 @@ registerTransferHandlers(outboxHandlers)
 // What other systems are told, and the webhooks that tell them:
 // src/server/integrations/handlers.ts
 registerIntegrationHandlers(outboxHandlers)
+
+// The mail to somebody who wants back in, and to the owner of an account
+// somebody got back into: src/server/recovery/handlers.ts
+registerRecoveryHandlers(outboxHandlers)

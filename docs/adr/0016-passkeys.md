@@ -62,13 +62,12 @@ installed version (1.7.27):
 
 - Someone with a passkey signs in and passes step-up without typing a
   code. Everyone else sees no change.
-- Losing the passkey or the authenticator leaves the other. Losing both
-  locks the person out, since the app has no recovery yet.
-- A forgotten password counts as a loss too. Password and code are one
-  way in, and it takes both. Someone who signs in with a passkey may not
-  notice that they no longer know the password, and is then one lost
-  device from a lockout. The app has no password reset, so the security
-  page says it, and recovery is the next thing to build.
+- Losing the passkey or the authenticator leaves the other. When this was
+  decided, losing both locked the person out, and so did a forgotten password.
+  Since then there are backup codes and a link by mail
+  ([ADR 0027](0027-recovery-opens-the-door-not-the-safe.md)). Setting up another
+  app after a backup code ends every passkey: they may be on the phone that is
+  lost.
 - Moving the site to another domain makes every passkey useless.
 - Removing a passkey does not end the sessions it opened, and does not
   delete it from the device. The page says both.
@@ -77,4 +76,4 @@ installed version (1.7.27):
 - With Auth0 or Clerk, passkeys live on their side. The adapter's
   `passkeys` is null there, and the app shows no card for them.
 - Left out: accounts with only a passkey, passkeys offered in the email
-  field, the same passkey on several domains, and recovery.
+  field, and the same passkey on several domains.

@@ -159,6 +159,12 @@ import {
 import { GET as listFundingSources } from './v1/funding-sources/route'
 import { GET as getCapabilities } from './v1/me/capabilities/route'
 import { GET as getLimits } from './v1/me/limits/route'
+import { POST as confirmAuthenticator } from './v1/me/authenticator/confirm/route'
+import { POST as startOtherAuthenticator } from './v1/me/authenticator/other/route'
+import {
+  GET as getBackupCodes,
+  POST as renewBackupCodes,
+} from './v1/me/backup-codes/route'
 import { GET as getMe } from './v1/me/route'
 import { PATCH as renamePasskey } from './v1/me/passkeys/[passkeyId]/route'
 import { POST as removePasskey } from './v1/me/passkeys/[passkeyId]/remove/route'
@@ -221,6 +227,10 @@ const handlers: Record<string, Handler> = {
   addPasskey,
   renamePasskey,
   removePasskey,
+  getBackupCodes,
+  renewBackupCodes,
+  startOtherAuthenticator,
+  confirmAuthenticator,
   listStepUpMethods,
   startPasskeyStepUp,
   verifyStepUp,
@@ -711,6 +721,14 @@ const samples: Record<string, (target: Person) => Sample> = {
   removePasskey: () => ({
     params: { passkeyId: crypto.randomUUID() },
     alsoAccept: [404],
+  }),
+  getBackupCodes: () => ({}),
+  // Nobody here has an authenticator app, or came in with a backup code
+  renewBackupCodes: () => ({ alsoAccept: [409] }),
+  startOtherAuthenticator: () => ({ alsoAccept: [409] }),
+  confirmAuthenticator: () => ({
+    body: { code: '000000' },
+    alsoAccept: [409],
   }),
   listStepUpMethods: () => ({}),
   startPasskeyStepUp: () => ({

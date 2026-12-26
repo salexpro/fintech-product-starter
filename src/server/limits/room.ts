@@ -67,6 +67,7 @@ import { ApiProblem } from '~server/http/problem'
 import { getRouteRuntime } from '~server/http/runtime'
 import { customerBalances } from '~server/ledger/balances'
 import { isLockOfLostRun } from '~server/ledger/post'
+import { recoveryHoldOf } from '~server/recovery/hold'
 import { aboutOf, lockJournal, type Transfer } from '~server/transfers/moves'
 
 /**
@@ -223,6 +224,7 @@ async function factsFor(
     ),
     sales: await salesOf(db, { customerId, now, journey }),
     holdDays,
+    recoveryHoldUntil: await recoveryHoldOf(db, customerId, now),
   }
 }
 
@@ -287,8 +289,8 @@ function without(transfer: Transfer, { usd, acusd }: Holdings): Holdings {
  * there, and comes again under its key. The money that is missing then is its
  * own. So nothing is refused before the ledger was asked for that.
  *
- * @throws ApiProblem 409 LIMIT_REACHED, DEPOSIT_NOT_CLEARED or
- * SALE_NOT_SETTLED, with the room there is, and 409 INSUFFICIENT_FUNDS for
+ * @throws ApiProblem 409 LIMIT_REACHED, DEPOSIT_NOT_CLEARED, SALE_NOT_SETTLED
+ * or RECOVERY_HOLD, with the room there is, and 409 INSUFFICIENT_FUNDS for
  * more than the customer has
  */
 export async function requireRoom(
@@ -323,11 +325,11 @@ export async function requireRoom(
   throw new ApiProblem({
     status: 409,
     code:
-      room.stop === 'DEPOSIT_NOT_CLEARED'
-        ? ROOM_ERROR_CODES.deposit_not_cleared
-        : room.stop === 'SALE_NOT_SETTLED'
-          ? ROOM_ERROR_CODES.sale_not_settled
-          : ROOM_ERROR_CODES.limit_reached,
+      room.stop === 'DEPOSIT_NOT_CLEARED' ||
+      room.stop === 'SALE_NOT_SETTLED' ||
+      room.stop === 'RECOVERY_HOLD'
+        ? room.stop
+        : ROOM_ERROR_CODES.limit_reached,
     detail: roomRefusal({
       kind,
       asset,
@@ -395,5 +397,6 @@ export async function limitsOf(
       amount: usedDollars(unsettled.amount),
       settlesAt: unsettled.settlesAt?.toISOString() ?? null,
     },
+    recoveryHoldUntil: facts.recoveryHoldUntil?.toISOString() ?? null,
   }
 }

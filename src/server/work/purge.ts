@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { purgePasswordLinks } from '~server/auth/better-auth/password-links'
 import { purgeExpiredPasskeyChallenges } from '~server/auth/better-auth/passkeys'
 import { purgeExpiredGrants } from '~server/auth/step-up-grants'
 import { purgeBusinessApplications } from '~server/business/purge'
@@ -18,6 +19,8 @@ export interface PurgeResult {
   idempotencyRecords: number
   /** Passkey challenges nobody answered in time. */
   passkeyChallenges: number
+  /** Links to a new password, and requests for one, nobody can use now. */
+  passwordLinks: number
   /** Business applications whose names were removed. */
   businessApplications: number
   /** Travel Rule records and removed addresses whose names were deleted. */
@@ -48,6 +51,7 @@ export async function purgeExpiredRows(
     rateLimitBuckets: await purgeRateLimitBuckets(db, now),
     idempotencyRecords: await purgeIdempotencyRecords(db, { now }),
     passkeyChallenges: await purgeExpiredPasskeyChallenges(db, now),
+    passwordLinks: await purgePasswordLinks(db, now),
     businessApplications: await purgeBusinessApplications(db, now),
     travelRuleNames: await purgeTravelRuleNames(db, now),
   }

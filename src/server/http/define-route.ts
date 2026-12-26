@@ -9,6 +9,8 @@ import { requestHash } from '~domain/idempotency/hash'
 import { IDEMPOTENCY_ERROR_CODES } from '~domain/idempotency/outcome'
 import { isIdempotencyKey } from '~domain/idempotency/key'
 import { ledgerAheadMessage } from '~domain/ledger/words'
+import { freeFrom } from '~domain/limits/copy'
+import { ROOM_ERROR_CODES } from '~domain/limits/room'
 import type { Json } from '~domain/shared/json'
 import { STEP_UP_SCOPE_LABELS } from '~domain/step-up/policy'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
@@ -57,10 +59,16 @@ import {
   LedgerOutcomeUnknownError,
   LedgerUnreachableError,
 } from '~server/ledger/errors'
+import { recoveryHoldOfUser } from '~server/recovery/hold'
 
-import { ContractError, isOpsPath, type RouteContract } from './contract'
+import {
+  ContractError,
+  isClosedInStaffHold,
+  isOpsPath,
+  type RouteContract,
+} from './contract'
 import { assertCronCaller } from './cron-auth'
-import { ApiProblem, problemResponse } from './problem'
+import { ApiProblem, notSignedIn, problemResponse } from './problem'
 import { readBodyText } from './read-body'
 import { readWithContract } from './read-request'
 import { clientAddressKey, hitRateLimit } from './rate-limit'
@@ -77,9 +85,11 @@ import { getRouteRuntime } from './runtime'
  * The contract says what the route needs, and this function enforces
  * it, in one order for every route:
  *
- *   1. auth          a session, the caller's roles, the permission. Or,
- *                    for a cron route, the scheduler's secret, and for
- *                    a partner route, an API key and its scope
+ *   1. auth          a session, the caller's roles, the permission, and
+ *                    for a write of the console that the caller did not
+ *                    just get back into their account. Or, for a cron
+ *                    route, the scheduler's secret, and for a partner
+ *                    route, an API key and its scope
  *   2. rate limit    per caller and operation: per person, or per
  *                    session in demo mode. In demo mode a write also
  *                    spends the demo's budgets per address, session
@@ -128,6 +138,9 @@ type ResourceOf<Contract extends RouteContract> =
     ? { resource: { type: Contract['resource']; id: string } }
     : { resource?: never }
 
+/** Fields that are in the first answer and kept nowhere, by name. */
+type ShownOnce = Record<string, string | readonly string[]>
+
 /** What a successful handler returns: one of the contract's responses. */
 export type RouteResult<Contract extends RouteContract> = {
   [Status in keyof Contract['responses'] & number]: {
@@ -139,7 +152,7 @@ export type RouteResult<Contract extends RouteContract> = {
      * such as a new secret. The body holds each as null, and that is
      * what the idempotency record stores and a replay answers with.
      */
-    once?: Record<string, string>
+    once?: ShownOnce
   } & ResourceOf<Contract>
 }[keyof Contract['responses'] & number]
 
@@ -229,6 +242,39 @@ const REQUEST_ID_PATTERN = /^[A-Za-z0-9_.-]{8,64}$/
 function requestIdOf(request: Request): string {
   const given = request.headers.get('x-request-id')
   return given && REQUEST_ID_PATTERN.test(given) ? given : crypto.randomUUID()
+}
+
+/** Refuses somebody whose roles do not hold the route's permission. */
+function assertPermitted(
+  { permission }: RouteContract,
+  permissions: readonly Permission[]
+): void {
+  if (permission === null || permissions.includes(permission)) return
+  throw new ApiProblem({
+    status: 403,
+    code: API_ERROR_CODES.forbidden,
+    detail: 'Your role does not allow this.',
+  })
+}
+
+/**
+ * Refuses what a member of staff who got back into their own account a short
+ * while ago may not do yet (isClosedInStaffHold).
+ */
+async function assertNotInStaffHold(
+  contract: RouteContract,
+  db: Executor,
+  { user }: AuthSession,
+  now: Date
+): Promise<void> {
+  if (!isClosedInStaffHold(contract)) return
+  const until = await recoveryHoldOfUser(db, user.id, now)
+  if (!until) return
+  throw new ApiProblem({
+    status: 403,
+    code: ROOM_ERROR_CODES.recovery_hold,
+    detail: `You got back into your account a short while ago. Until ${freeFrom(until, until, 'UTC')} you can look at everything here and freeze an account. Somebody else has to do the rest.`,
+  })
 }
 
 /**
@@ -503,13 +549,7 @@ function buildRoute<Contract extends RouteContract>(
     if (contract.auth === 'session') {
       if (isWrite) assertSameSite(request)
       session = await runtime.auth.getSession(request.headers)
-      if (!session) {
-        throw new ApiProblem({
-          status: 401,
-          code: API_ERROR_CODES.unauthenticated,
-          detail: 'Sign in to continue.',
-        })
-      }
+      if (!session) throw notSignedIn()
       credentialKind = runtime.auth.credentialKind(session)
       // The ops console is for people. A machine credential, such as an
       // API key from a later adapter, is refused whatever its roles.
@@ -521,13 +561,8 @@ function buildRoute<Contract extends RouteContract>(
         })
       }
       ;({ roles, permissions } = await accessOf(runtime.db, session.user.id))
-      if (contract.permission && !permissions.includes(contract.permission)) {
-        throw new ApiProblem({
-          status: 403,
-          code: API_ERROR_CODES.forbidden,
-          detail: 'Your role does not allow this.',
-        })
-      }
+      assertPermitted(contract, permissions)
+      await assertNotInStaffHold(contract, runtime.db, session, now)
     } else if (isCron) {
       // A scheduler, not a person: no session, no roles, and no
       // same-site check, which is about cookies (see cron-auth.ts)
@@ -589,6 +624,12 @@ function buildRoute<Contract extends RouteContract>(
 
     // 3. The request
     const input = await readInput(contract, request, context)
+    // A body can take minutes to come. A session that has ended meanwhile, as
+    // it does when the owner gets back into the account, does nothing more
+    if (session && contract.request.body) {
+      const isThere = await runtime.auth.getSession(request.headers)
+      if (!isThere) throw notSignedIn()
+    }
     if (demo && demoWrite) {
       const refusal =
         demoBodyRefusal(contract.operationId, input.body) ??
@@ -624,6 +665,18 @@ function buildRoute<Contract extends RouteContract>(
         })
       }
       const executor = (): Executor => tx ?? runtime.db
+      // Both are asked again where the change is made: while a body was
+      // coming, somebody can have taken their roles, or the hold began
+      if (session) {
+        if (contract.permission && contract.request.body) {
+          ;({ roles, permissions } = await accessOf(
+            executor(),
+            session.user.id
+          ))
+          assertPermitted(contract, permissions)
+        }
+        await assertNotInStaffHold(contract, executor(), session, now)
+      }
       // What a scheduled run writes is the platform's own doing
       const auditBase = isCron
         ? ({
@@ -699,14 +752,13 @@ function buildRoute<Contract extends RouteContract>(
       if (demo && !opsRoute && tx && journeyRecord) {
         await recordJourney(tx, request, journeyRecord)
       }
-      const { once } = result as { once?: Record<string, string> }
+      const { once } = result as { once?: ShownOnce }
       if (once) shownOnce = { status: result.status, fields: once }
       return { ...result, body, resource }
     }
 
     // What the first answer adds to the body it stores (RouteResult.once)
-    let shownOnce: { status: number; fields: Record<string, string> } | null =
-      null
+    let shownOnce: { status: number; fields: ShownOnce } | null = null
     const withOnce = (status: number, body: unknown): unknown => {
       if (!shownOnce || typeof body !== 'object' || body === null) return body
       return contract.responses[status].body.parse({

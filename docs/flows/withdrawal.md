@@ -85,8 +85,9 @@ deposits and sales that have not settled keep back
 ([what may leave](../limits.md)). Without it the answer is 409:
 `LIMIT_REACHED` for a limit of 24 hours or 30 days, `DEPOSIT_NOT_CLEARED`
 for money the bank can still take back, `SALE_NOT_SETTLED` for money the
-broker has not paid yet. Each says how much may leave now and when more
-may. For more than the customer has it is
+broker has not paid yet, and `RECOVERY_HOLD` for a day after somebody got
+back into the account ([recovery](../auth/recovery.md)). Each says how much
+may leave now and when more may. For more than the customer has it is
 409 `INSUFFICIENT_FUNDS`, and the ledger refuses the lock too, should an
 order have taken the money in between.
 

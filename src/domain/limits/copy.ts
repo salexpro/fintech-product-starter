@@ -108,6 +108,8 @@ export function roomReason({
   switch (room.stop) {
     case 'BALANCE':
       return `You have ${formatMoney(room.now, asset)} available.`
+    case 'RECOVERY_HOLD':
+      return 'You got back into your account a short while ago. To keep your money safe, none of it leaves yet.'
     case 'LIMIT_24_HOURS':
       return `Your limit is ${usd(limits.day)} in 24 hours.`
     case 'LIMIT_30_DAYS':

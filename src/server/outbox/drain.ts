@@ -20,6 +20,7 @@ import {
   aggregateLockKey,
   DEFAULT_MAX_ATTEMPTS,
   handlerPausedSwitch,
+  NotYetError,
   OUTBOX_PAUSED_SWITCH,
   STALE_CLAIM_MS,
 } from '~domain/outbox/events'
@@ -81,7 +82,10 @@ export interface DrainResult {
   retried: number
   /** Failed for the last time. */
   dead: number
-  /** Claimed, then given back untouched because the budget ran out. */
+  /**
+   * Claimed, then given back untouched: the budget ran out, or the handler
+   * said that its time has not come (NotYetError).
+   */
   released: number
   /** Claims another worker had taken over by the time this one got there. */
   lost: number
@@ -317,6 +321,8 @@ const toEvent = (row: ClaimedRow): OutboxEvent => ({
  *   own, not when the event is claimed.
  * - A handler that throws is retried later, with a wait that grows per
  *   attempt, and the event is marked `dead` after `maxAttempts`.
+ * - A handler that throws NotYetError puts its event back until the time it
+ *   names. That is no attempt, and no failure.
  * - A dead event holds back the later events of its aggregate until an
  *   operator requeues it, so steps never run out of order.
  * - A claim that is `staleClaimMs` old and that no running handler
@@ -441,6 +447,7 @@ export async function drain(
       if (outcome === 'done') result.done += 1
       else if (outcome === 'dead') result.dead += 1
       else if (outcome === 'retry') result.retried += 1
+      else if (outcome === 'not_yet') result.released += 1
       else result.lost += 1
     }
     if (result.outOfTime) break
@@ -455,7 +462,7 @@ interface FailureSettings {
   delayMs: number
 }
 
-type Recorded = 'retry' | 'dead' | 'lost'
+type Recorded = 'retry' | 'dead' | 'lost' | 'not_yet'
 
 async function handle(
   db: Db,
@@ -490,6 +497,10 @@ async function handle(
         await tx.transaction((savepoint) => handler(savepoint, toEvent(row)))
       } catch (error) {
         failure = { error }
+      }
+      if (failure?.error instanceof NotYetError) {
+        const { until } = failure.error
+        return { outcome: await putOff(tx, row, until, onFailure.workerId) }
       }
       if (failure) {
         return {
@@ -585,6 +596,34 @@ async function recordFailure(
   if (!isLast) return 'retry'
   await auditDead(tx, row.id)
   return 'dead'
+}
+
+/** Puts an event back until its time comes, as if nobody had taken it. */
+async function putOff(
+  tx: Tx,
+  row: ClaimedRow,
+  until: Date,
+  workerId: string
+): Promise<Recorded> {
+  // On the database's clock, which decides when an event is due. At least a
+  // second, or this drain would take it again at once, over and over
+  const waitMs = Math.max(
+    until.getTime() - getRouteRuntime().now().getTime(),
+    1_000
+  )
+  const updated = await tx
+    .update(outboxEvents)
+    .set({
+      status: 'pending',
+      attempts: sql`${outboxEvents.attempts} - 1`,
+      nextAttemptAt: sql`clock_timestamp() + ${waitMs} * interval '1 millisecond'`,
+      claimedBy: null,
+      claimedAt: null,
+      startedAt: null,
+    })
+    .where(stillMine(row, workerId))
+    .returning({ id: outboxEvents.id })
+  return updated.length === 0 ? 'lost' : 'not_yet'
 }
 
 /**

@@ -4,7 +4,11 @@ import {
   screeningEventPayload,
   screeningEventType,
 } from '~domain/compliance/screening'
-import { DEFAULT_MAX_ATTEMPTS, ranBefore } from '~domain/outbox/events'
+import {
+  DEFAULT_MAX_ATTEMPTS,
+  NotYetError,
+  ranBefore,
+} from '~domain/outbox/events'
 import { statusDueAttempt, TRANSFER_EVENTS } from '~domain/transfers/events'
 import { providerMayHaveOf } from '~domain/transfers/ops-gate'
 import { reasonFromProvider, TRANSFER_REASONS } from '~domain/transfers/reasons'
@@ -32,6 +36,7 @@ import {
   PROVIDER_ERROR_CODES,
 } from '~server/providers/errors'
 import { providerKey } from '~server/providers/key'
+import { recoveryHoldOf } from '~server/recovery/hold'
 import { timelineOf } from '~server/transitions/record'
 import { onTravelRuleDue } from '~server/travel-rule/handler'
 import {
@@ -400,6 +405,10 @@ export const onTransferCreated: TransferHandler = async (tx, event, run) => {
  * money given back. One it may have is parked, as above. A bank payout
  * goes to an account that cannot be removed.
  *
+ * For a day after somebody got back into the account the payout waits. It
+ * goes out by itself then: whoever recovered may well be who asked for it,
+ * and who did not has been told by mail (src/server/recovery).
+ *
  * A run that was lost may have given the money back, because the provider
  * refused. Then this one ends the transfer too, and asks the provider for
  * nothing (leftByLostRun).
@@ -457,6 +466,13 @@ export const onTransferCleared: TransferHandler = async (tx, event, run) => {
       },
     })
     return
+  }
+  // After a recovery nothing leaves for a day, and what was on its way waits
+  // for it to end. The customer is held (whyNotPaidOut), so nobody gets back
+  // into the account between this answer and the call
+  const holdUntil = await recoveryHoldOf(tx, transfer.customerId, clock())
+  if (holdUntil !== null) {
+    throw new NotYetError(holdUntil, 'Nothing leaves so soon after a recovery')
   }
   await submitToProvider(tx, transfer, event, run)
 }

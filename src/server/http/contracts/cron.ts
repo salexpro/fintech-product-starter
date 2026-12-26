@@ -109,6 +109,10 @@ const dailyBody = z.object({
     passkeyChallenges: count.meta({
       description: 'Passkey challenges nobody answered in time.',
     }),
+    passwordLinks: count.meta({
+      description:
+        'Links to a new password that ran out, and requests for one that led to none.',
+    }),
     businessApplications: count.meta({
       description:
         'Business applications that ended unverified, whose names were removed.',

@@ -40,6 +40,7 @@ From `src/domain/step-up/policy.ts`:
 | `ops:outbox:requeue`      | 300 seconds   | The one request it was asked for |
 | `webhook:manage`          | 300 seconds   | Every write in the window        |
 | `passkey:add`             | 300 seconds   | The next write, whichever it is  |
+| `backup_codes:renew`      | 300 seconds   | The next write, whichever it is  |
 | `ops:travel-rule:approve` | 300 seconds   | The one request it was asked for |
 | `ops:approval:decide`     | 300 seconds   | The one request it was asked for |
 | `ops:limits:change`       | 300 seconds   | The one request it was asked for |
@@ -123,6 +124,7 @@ These routes use step-up in this version:
 | `POST /api/v1/me/sessions/revoke-others`                   | `security:change`         | Signs out the person's other places                            |
 | `POST /api/v1/me/passkeys/options`                         | `passkey:add`             | Starts adding a passkey, one code per passkey                  |
 | `POST /api/v1/me/passkeys/{passkeyId}/remove`              | `security:change`         | Removes a passkey                                              |
+| `POST /api/v1/me/backup-codes`                             | `backup_codes:renew`      | Makes new backup codes, one code per set                       |
 | `POST /api/v1/withdrawals`                                 | `withdrawal:create`       | Sends money out, one code per send                             |
 | `POST /api/v1/destinations`                                | `destination:add`         | Adds an address to send ACUSD to                               |
 | `POST /api/ops/v1/users/{userId}/roles`                    | `ops:role:assign`         | Changes a member of staff's roles                              |
@@ -263,8 +265,9 @@ whether the proof holds, and stores a grant if it does.
 - A user can try ten times in ten minutes. Each failed try writes an
   audit row. This route is the only place a signed-in user with an
   authenticator can try a code. The auth provider's own endpoint for
-  checking a code is served for sign-in and for confirming enrolment,
-  and refused for that user. Its endpoints for showing the authenticator
+  checking a code is served for sign-in, and refused inside a session. A
+  backup code is no proof here: it signs somebody in, and approves nothing
+  ([recovery](auth/recovery.md)). Its endpoints for showing the authenticator
   secret or turning the second factor off are not served at all (see
   [ADR 0008](adr/0008-auth-behind-an-adapter.md)).
 - Evidence from a hosted provider can be minutes old when it arrives. A

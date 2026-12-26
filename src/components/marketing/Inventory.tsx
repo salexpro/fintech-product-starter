@@ -105,9 +105,9 @@ export const NOT_BUILT: readonly GapGroup[] = [
         readme: 'Encryption of customer fields',
       },
       {
-        gap: 'A way back in after a lost phone',
-        why: 'Backup codes, password reset and email verification.',
-        readme: 'Backup codes, password reset, email verification',
+        gap: 'An email address that is confirmed',
+        why: 'Nobody has to prove that an address is theirs, and nobody can change it.',
+        readme: 'Email verification',
       },
       {
         gap: 'A content security policy that blocks',
@@ -121,7 +121,7 @@ export const NOT_BUILT: readonly GapGroup[] = [
     gaps: [
       {
         gap: 'Messages to customers',
-        why: 'They see in the app that a payment is done or held. No email or push tells them.',
+        why: 'They see in the app that a payment is done or held. A mail comes only when somebody got back into their account.',
         readme: 'Messages to customers',
       },
       {

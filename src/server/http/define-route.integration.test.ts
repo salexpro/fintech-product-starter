@@ -361,6 +361,37 @@ function write(
   )
 }
 
+/** The same write, with a body that comes once `meanwhile` is over. */
+function writeSlowly(
+  caller: Caller,
+  body: unknown,
+  meanwhile: () => Promise<unknown>
+) {
+  const slow = new ReadableStream<Uint8Array>(
+    {
+      // Only once the route has let them in, and waits for the rest
+      async pull(controller) {
+        await meanwhile()
+        controller.enqueue(new TextEncoder().encode(JSON.stringify(body)))
+        controller.close()
+      },
+    },
+    { highWaterMark: 0 }
+  )
+  const headers = new Headers(caller.headers)
+  headers.set('content-type', 'application/json')
+  headers.set(IDEMPOTENCY_KEY_HEADER, crypto.randomUUID())
+  return writeRoute(
+    new Request(`${ORIGIN}/api/test/notes`, {
+      method: 'POST',
+      headers,
+      body: slow,
+      duplex: 'half',
+    } as RequestInit),
+    noParams
+  )
+}
+
 const problemOf = async (response: Response) => {
   expect(response.headers.get('content-type')).toBe(PROBLEM_CONTENT_TYPE)
   return (await response.json()) as Problem
@@ -588,6 +619,17 @@ describe('the order of checks', () => {
     expect(sent).toBeLessThan(200_000)
   })
 
+  it('3. the request: does nothing for a session that ended while its body was coming', async () => {
+    const caller = await admin()
+    const body = { note: 'came-too-late' }
+    await grant(caller, body)
+    const response = await writeSlowly(caller, body, () =>
+      memory.adapter.sessions.revokeAll(t.db, caller.session.user.id)
+    )
+    expect(response.status).toBe(401)
+    expect(await writesOf(body.note)).toEqual([])
+  })
+
   it('3. the request: is checked before step-up, so nobody verifies for a request that cannot work', async () => {
     const caller = await admin()
     const response = await write(caller, { note: '' })
@@ -675,6 +717,21 @@ describe('the order of checks', () => {
       note: 'after-verify',
       by: caller.session.user.id,
     })
+  })
+
+  it('6. the handler: does not run for somebody whose roles were taken away while the body was coming', async () => {
+    const caller = await admin()
+    const userId = caller.session.user.id
+    const body = { note: 'no-role-any-more' }
+    await grant(caller, body)
+    const response = await writeSlowly(caller, body, () =>
+      withTx(t.db, (tx) =>
+        setRoles(tx, { userId, roles: [], grantedBy: 'test' })
+      )
+    )
+    expect(response.status).toBe(403)
+    expect((await problemOf(response)).code).toBe('FORBIDDEN')
+    expect(await writesOf(body.note)).toEqual([])
   })
 })
 

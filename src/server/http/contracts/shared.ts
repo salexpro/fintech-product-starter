@@ -134,7 +134,7 @@ export const roomSchema = z
     }),
     stop: z.enum(ROOM_STOPS).meta({
       description:
-        'What keeps it from being more. `BALANCE`: the customer has no more. `LIMIT_24_HOURS` and `LIMIT_30_DAYS`: the limits over time. `DEPOSIT_NOT_CLEARED`: the bank can still take the rest back. `SALE_NOT_SETTLED`: the broker has not paid for the rest yet.',
+        'What keeps it from being more. `BALANCE`: the customer has no more. `RECOVERY_HOLD`: somebody got back into the account a short while ago, and nothing leaves until it is over. `LIMIT_24_HOURS` and `LIMIT_30_DAYS`: the limits over time. `DEPOSIT_NOT_CLEARED`: the bank can still take the rest back. `SALE_NOT_SETTLED`: the broker has not paid for the rest yet.',
     }),
     next: z
       .object({
@@ -185,7 +185,7 @@ export const problemSchema = z
     retryAfterSeconds: z.int().optional(),
     room: roomSchema.optional().meta({
       description:
-        'With LIMIT_REACHED, DEPOSIT_NOT_CLEARED and SALE_NOT_SETTLED.',
+        'With LIMIT_REACHED, DEPOSIT_NOT_CLEARED, SALE_NOT_SETTLED and RECOVERY_HOLD.',
     }),
     ledger: z.literal('unreachable').optional().meta({
       description:

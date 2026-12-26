@@ -93,15 +93,45 @@ known and not closed. To report a problem, see
   [Freezing an account](flows/account-freeze.md),
   [the runbook](runbooks/account-takeover.md),
   [`standing.ts`](../src/server/customers/standing.ts)
+- **A thief comes in through the way back in.** Whoever holds the mailbox,
+  the phone or a photo of the backup codes can recover an account as its
+  owner would. So a recovery opens the account and not the money: for 24
+  hours nothing leaves it, a payment that was on its way included, and the
+  owner gets a mail for each step. A new password takes the link and the
+  second factor. A link is random, kept as a hash, good once and for 20
+  minutes. A backup code is kept as a `scrypt` hash, good once, counted with
+  the wrong codes of the app, and approves nothing. Each step ends every
+  other session in its own transaction, with a sign-in that is under way at
+  that moment. A request that was under way in one leaves no app, no passkey
+  and no backup codes.
+  [Getting back into an account](auth/recovery.md),
+  [ADR 0027](adr/0027-recovery-opens-the-door-not-the-safe.md),
+  [`record.ts`](../src/server/recovery/record.ts),
+  [`late-sign-in.ts`](../src/server/auth/better-auth/late-sign-in.ts)
+- **Somebody finds out who has an account.** Asking for a new password is
+  answered the same for every address. The route writes the address down and
+  looks nobody up, so there is no difference in time either: background work
+  does the rest and deletes the address. A person has three links at a time at
+  most.
+  [The link](auth/recovery.md#the-link)
+- **Somebody with the password locks the owner out.** Ten wrong codes lock the
+  codes at sign-in for 15 minutes, and they can do it again. A new password
+  through a link is not stopped by that lock and ends it. The link has a count
+  of its own: 15 guesses an hour for whoever reads the mail as well.
+  [The link](auth/recovery.md#the-link)
+- **A member of staff is taken over by a recovery.** For the same 24 hours
+  they can look and freeze an account, and the console takes no other change
+  from them. The route builder asks, so no route can leave it out.
+  [`define-route.ts`](../src/server/http/define-route.ts)
 - **A stolen session uses the identity provider's own endpoints.**
   Better Auth registers endpoints that would show the authenticator
   secret, turn the second factor off or end other sessions with no
   step-up, and add or delete a passkey. The app serves a closed list of
   seven and answers 404 to the rest, and a test asks the installed version for every endpoint it
-  has. Its code check is refused to a signed-in user with an
-  authenticator, so a signed-in session cannot use it to guess codes
-  outside the step-up limit. At sign-in, Better Auth's own limits
-  apply.
+  has. Its code check is refused inside a session, so a signed-in session
+  cannot use it to guess codes outside the step-up limit. At sign-in,
+  Better Auth's own limits apply, and its offer to trust a browser for 30
+  days without a code is refused.
   [ADR 0008](adr/0008-auth-behind-an-adapter.md#only-the-endpoints-the-app-uses-are-served),
   [`served-endpoints.ts`](../src/server/auth/better-auth/served-endpoints.ts)
 - **Another site makes the browser send a write.** Besides the
@@ -506,7 +536,8 @@ known and not closed. To report a problem, see
   `AUTH_SECRET`.
 - `AUTH_SECRET` signs the session cookies and encrypts the stored
   authenticator secrets. Replacing it signs everyone out and makes every
-  authenticator unreadable. [Rotating a secret](runbooks/secret-rotation.md)
+  authenticator unreadable. Backup codes go on working.
+  [Rotating a secret](runbooks/secret-rotation.md)
   has the steps for it, `CRON_SECRET` and the database password.
 - Settings are documented by name, never by value.
 
@@ -714,11 +745,15 @@ Stated plainly, as they are today:
 - **No lockout per account.** Wrong passwords are limited per client
   address only, so guesses spread over many addresses are not stopped by
   locking the account.
-- **No account recovery.** There is no password reset, no email check,
-  and no backup codes, and a person cannot replace a lost authenticator.
-  Someone who loses it and has a passkey still gets in with that. After
-  that, or after a forgotten password, the passkey is the only way in,
-  and losing its device locks them out.
+- **The mailbox is a key.** An address is never confirmed by a mail, and
+  cannot be changed. For somebody with no second factor, whoever reads their
+  mail can set a new password. The hold keeps the money for a day, and the
+  mail about it goes to the same mailbox.
+- **Nobody is told of a new passkey.** It takes a fresh code of the app. The mail
+  is for recoveries and for new backup codes.
+- **A hosted provider recovers without the hold.** With Auth0 or Clerk the app
+  does not hear of a new password until somebody wires it
+  ([how](auth/recovery.md#with-another-provider)).
 - **An owner on staff can read and decide the application they are named
   in.** Only the applicant has a sign-in the app ties to a business. A
   member of staff who is an owner or a director of it, and not the

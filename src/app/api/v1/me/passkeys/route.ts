@@ -10,7 +10,7 @@ import {
   listPasskeysContract,
 } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
-import { ApiProblem } from '~server/http/problem'
+import { ApiProblem, notSignedIn } from '~server/http/problem'
 
 export const GET = defineRoute(listPasskeysContract)(async ({
   auth,
@@ -56,6 +56,7 @@ export const POST = defineRoute(addPasskeyContract)(async ({
           detail: 'This passkey was added before.',
         }),
       limit_reached: passkeyLimitReached,
+      session_ended: notSignedIn,
     }[result.reason]()
   }
   const { passkey } = result
