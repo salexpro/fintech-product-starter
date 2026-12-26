@@ -642,6 +642,11 @@ describe('readPastedAmount', () => {
     })
   })
 
+  it('takes an amount from a padded line, however wide the line is', () => {
+    const line = `${' '.repeat(120)}1,234.56${' '.repeat(120)}`
+    expect(readPastedAmount(line, 2)).toEqual({ ok: true, value: '1234.56' })
+  })
+
   const locales = [
     'en-US',
     'en-GB',

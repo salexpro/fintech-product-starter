@@ -575,8 +575,9 @@ export function readPastedAmount(
   maxDecimals: number,
   { currency }: ReadPastedAmountOptions = {}
 ): PastedAmount {
-  if (text.length > LONGEST_PASTE) return { ok: false, reason: 'invalid' }
-  const around = AROUND.exec(text.trim())?.groups
+  const pasted = text.trim()
+  if (pasted.length > LONGEST_PASTE) return { ok: false, reason: 'invalid' }
+  const around = AROUND.exec(pasted)?.groups
   if (
     !around ||
     !isCurrencyMarker(around.lead, currency) ||
