@@ -290,8 +290,10 @@ the answers into buttons:
 - **Names of customers.** The lists of transfers, orders, conversions and
   approvals say whose record each row is: the approved legal name of a
   business, or the name a person signs in with (`customerNames` in
-  `src/server/ops/people.ts`). The id is in the title, and the name leads to
-  what else the list has of them. A name is personal data. A list has it
+  `src/server/ops/people.ts`). The id is in the title. Wherever the console
+  names a customer, the name leads to [their page](#customers), which has the
+  way on to all their transfers, orders and conversions. A name is personal
+  data. A list has it
   only where its permission also opens the page of a record, which names
   the customer, so nobody reads a name in a list that they could not read
   one click further. Travel Rule records are kept more closely. The name in
@@ -383,7 +385,8 @@ Each area of the console adds its screens the same way.
    with a default. A yes or no filter is a string enum, since true and
    false do not come back from a URL as written. `FilterBar` and
    `CursorPager` in `src/components/data` show them, and the cursor
-   stays in the URL.
+   stays in the URL. What can be a name or an email address does not go
+   there: `CustomersList` shows how to leave it out.
    Keep the page before on screen while the next one loads
    (`placeholderData: keepPreviousData` on the query), but not across a
    filter that changes the columns, as `ApprovalsQueue` does it. Focus moves
@@ -780,6 +783,48 @@ payout, the page says to ask the provider first. Each warning is said
 again in the confirm of the way out it is about. The runbook has the
 steps: [A parked transfer](runbooks/stuck-background-work.md#a-parked-transfer).
 
+## Customers
+
+`/ops/customers` finds a customer by a whole email address, the start of a
+name or an id (`src/domain/customers/search.ts`). Without a search it lists
+everybody, the newest first, and the filter leaves the frozen accounts alone.
+Every staff role reads it. Nobody finds their own account in it.
+
+What is typed there is a name or an email address, so it goes out in the body
+of a request and is never part of a URL, which servers, proxies and browsers
+keep. The tab remembers it for a few minutes, so that Back from a customer
+returns to what was found.
+
+`/ops/customers/[customerId]` is the page somebody has open while the customer
+is on the phone. It reads in the order of every detail page:
+
+- **On top** who it is, whether the account is active, frozen or closed, and
+  what they may do now, by the rules their own app asks. For a frozen account
+  it is who froze it, when and why.
+- **Account** has the one action that fits. A freeze takes one person, and its
+  dialog says how much of what is under way stops, and what is too late to
+  stop. Letting the account go on takes two: the button only asks.
+- **Money** has the total as large as on the customer's own page, and of each
+  asset what is free, set aside or on its way. When the ledger does not
+  answer, the card says so, and the button still works.
+- **Under way** is all that has not ended, each with what a freeze does to it,
+  and once the account is frozen, with what it did. A payment that screening
+  holds is among it.
+- **Limits** is how much they may move, and how far that is used
+  ([below](#the-limits-of-a-customer)).
+- **Beside it** is how they sign in, whether their checks passed, and the
+  addresses they can send to, the newest first, each with the day it was
+  added. One that was added last night is what a stranger leaves behind.
+- **The past** is what has ended, the story of the status once there is one,
+  and the audit trail. Who opened the page is in the audit log and not in the
+  trail.
+
+What a freeze does, and why nothing leaves after it, is in
+[Freezing an account](flows/account-freeze.md). What to do in which order when
+an account was taken over is in the
+[runbook](runbooks/account-takeover.md). The screens are in
+`src/components/ops/customers`.
+
 ## The limits of a customer
 
 How much a customer may move goes by their level
@@ -792,7 +837,8 @@ An admin puts a customer on another level with a reason from a list and a
 fresh code, which is good for that customer and that level alone. The change
 counts from the next deposit or withdrawal on. Raised takes a second person
 while `SECOND_APPROVAL_FROM` is set, and waits under
-[Approvals](#approvals) until then.
+[Approvals](#approvals) until then. The card for it is
+`src/components/ops/customers/LevelCard.tsx`.
 
 Lowering a level stops nothing that was asked for already. It counts
 against the lower limit, so nothing more leaves until there is room again.

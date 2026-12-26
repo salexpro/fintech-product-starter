@@ -81,9 +81,6 @@ export const conversionListQueryOptions = (
     readPolicy('listOpsConversions')
   )
 
-/** The start of the key of every page of the list, to refresh them all. */
-export const conversionListsKey = ['get', CONVERSION_LIST_PATH] as const
-
 /** One conversion, with its cache key. */
 export const opsConversionQueryOptions = (conversionId: string) =>
   $api.queryOptions(

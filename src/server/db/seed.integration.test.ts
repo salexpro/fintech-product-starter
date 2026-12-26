@@ -50,11 +50,12 @@ beforeAll(async () => {
 afterAll(() => t.close())
 
 describe('the personas', () => {
-  it('are six, at least one for each role', () => {
+  it('are seven, at least one for each role', () => {
     expect(PERSONAS.map((persona) => [persona.name, persona.roles])).toEqual([
       ['Jordan Lee', ['customer']],
       ['Sam Patel', ['customer']],
       ['Dana Ortiz', ['customer']],
+      ['Casey Wells', ['customer']],
       ['Riley Chen', ['ops_reviewer']],
       ['Morgan Diaz', ['ops_admin']],
       ['Avery Kim', ['auditor']],
@@ -105,7 +106,7 @@ describe('seedPersonas', () => {
     const expected = PERSONAS.filter((persona) =>
       persona.roles.includes('customer')
     ).map((persona) => persona.id)
-    expect(expected).toHaveLength(3)
+    expect(expected).toHaveLength(4)
     expect(rows.map((row) => row.userId).sort()).toEqual(expected.sort())
 
     for (const customer of rows) {
@@ -123,7 +124,7 @@ describe('seedPersonas', () => {
       PERSONAS.filter((persona) => persona.verified).map(
         (persona) => persona.key
       )
-    ).toEqual(['jordan', 'dana'])
+    ).toEqual(['jordan', 'dana', 'casey'])
     // Only a customer has a record to verify
     for (const persona of PERSONAS) {
       if (persona.verified) expect(persona.roles).toContain('customer')
@@ -284,7 +285,9 @@ describe('seedPersonas', () => {
     expect(byId(after.customers)).toEqual(byId(before.customers))
     expect(byId(after.customerAccounts)).toEqual(byId(before.customerAccounts))
     expect(after.verifications).toBe(before.verifications)
-    expect(after.verifications).toBe(2)
+    expect(after.verifications).toBe(
+      PERSONAS.filter((persona) => persona.verified).length
+    )
     const [{ users }] = await t.db
       .select({ users: count() })
       .from(authUser)

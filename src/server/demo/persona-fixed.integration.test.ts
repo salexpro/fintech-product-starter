@@ -21,6 +21,7 @@ import {
   userRoles,
   withdrawalDestinations,
 } from '~server/db/schema'
+import { STRANGER_WALLET } from '~server/demo/world/cast'
 import { setRouteRuntime } from '~server/http/runtime'
 import { addDestination } from '~server/transfers'
 import {
@@ -225,6 +226,21 @@ describe('the addresses the demo world gives a persona', () => {
     expect(problem.code).toBe(DEMO_LIMIT_CODES.person_fixed)
     expect(problem.detail).toMatch(/came with the demo/)
     expect(await onTheList(watchedWallet)).toBe(true)
+  })
+
+  it('nor can the one a stranger left in an account: it tells the story', async () => {
+    const left = await withTx(t.db, (tx) =>
+      addDestination(tx, {
+        customerId,
+        ...STRANGER_WALLET,
+        details: OWN_WALLET,
+        actor: { type: 'system' },
+        now: worldTime,
+        coolOffHours: 0,
+      })
+    )
+    expect((await remove(left.id)).status).toBe(403)
+    expect(await onTheList(left.id)).toBe(true)
   })
 
   it('leaves an address a visitor added right after a reset free to remove', async () => {

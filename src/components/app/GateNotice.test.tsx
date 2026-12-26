@@ -25,7 +25,6 @@ describe('GateNotice', () => {
     ['IDENTITY_NOT_VERIFIED', 'Verify your identity', '/app/onboarding'],
     ['SECOND_FACTOR_REQUIRED', 'Set it up', '/app/settings/security'],
     ['IDENTITY_DECLINED', 'Contact support', 'mailto:support@example.org'],
-    ['ACCOUNT_RESTRICTED', 'Contact support', 'mailto:support@example.org'],
   ] as const)('for %s it leads to where that changes', (reason, name, href) => {
     render(<GateNotice capability={closed(reason)} />)
     expect(screen.getByRole('link', { name })).toHaveAttribute('href', href)
@@ -57,7 +56,7 @@ describe('GateNotice', () => {
     )
   })
 
-  it('has words for every reason there is, but the one the page itself says', () => {
+  it('has words for every reason there is, but those said elsewhere on the page', () => {
     const silent = INELIGIBLE_REASONS.filter((reason) => {
       const { container, unmount } = render(
         <GateNotice capability={closed(reason)} />
@@ -66,6 +65,9 @@ describe('GateNotice', () => {
       unmount()
       return isEmpty
     })
-    expect(silent).toEqual([CUSTOMER_ERROR_CODES.required])
+    expect(silent).toEqual([
+      CUSTOMER_ERROR_CODES.required,
+      'ACCOUNT_RESTRICTED',
+    ])
   })
 })

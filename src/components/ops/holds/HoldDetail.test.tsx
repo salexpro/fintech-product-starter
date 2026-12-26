@@ -249,13 +249,19 @@ describe('HoldDetail: the snapshot', () => {
       /^Withdrawal of \$250\.66, Jordan Lee$/
     )
     expect(screen.getByText('Open')).toBeVisible()
-    // In the title and in the card, as a link to what else there is of them
+    // In the title and in the card, as a link to the page of the customer
     for (const link of screen.getAllByRole('link', { name: 'Jordan Lee' })) {
       expect(link).toHaveAttribute(
         'href',
-        `/ops/transfers?view=all&customer=${openHold.customer.id}`
+        `/ops/customers/${openHold.customer.id}`
       )
     }
+    expect(
+      screen.getByRole('link', { name: 'All their transfers' })
+    ).toHaveAttribute(
+      'href',
+      `/ops/transfers?view=all&customer=${openHold.customer.id}`
+    )
     expect(screen.getByRole('region', { name: 'Transfer' })).toHaveTextContent(
       /ToBank account\*\*\*\*4321/
     )

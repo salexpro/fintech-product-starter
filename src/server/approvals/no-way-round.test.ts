@@ -37,8 +37,12 @@ describe('the functions that act', () => {
       'executeRoleChange',
       ['app/api/ops/v1/users/[userId]/roles/route.ts', DECIDE],
     ],
-    // One person freezes. Only an approved request lets an account go on
-    ['freezeAccount', ['server/customers/ops-freeze.ts']],
+    // One person freezes, and the demo starts with an account that is frozen.
+    // Only an approved request lets one go on
+    [
+      'freezeAccount',
+      ['server/customers/ops-freeze.ts', 'server/demo/world/build.ts'],
+    ],
     ['unfreezeAccount', ['server/customers/ops-freeze.ts']],
     ['executeUnfreeze', [DECIDE]],
     ['setCustomerStatus', ['server/customers/freeze.ts']],

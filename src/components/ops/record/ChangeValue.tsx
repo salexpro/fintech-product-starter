@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { AmountDisplay, ShortId } from '@acme/ui'
 import { Code } from '~components/ops/Code'
 import { amountDisplayOf } from '~components/ops/format'
+import { CustomerName } from '~components/ops/list-parts'
 import { aggregateLabel } from '~components/ops/outbox/outbox-query'
 import type { ApprovalAction } from '~domain/approvals/request'
 import { ROLE_LABELS } from '~domain/authz/roles'
@@ -57,6 +58,8 @@ const LABELS: Partial<
   overlap: SECRET_OVERLAP_LABELS,
   eventTypes: WEBHOOK_EVENT_LABELS,
   type: BREAK_TYPE_LABELS,
+  // The status of an account, as its page says it
+  status: { restricted: 'Frozen' },
   // A switch is on or off
   value: { Yes: 'On', No: 'Off' },
 }
@@ -161,6 +164,7 @@ export function ChangeValue({
   if (field === 'amount' && asset) {
     return <AmountDisplay value={value} {...amountDisplayOf(asset)} />
   }
+  if (field === 'customerId') return <CustomerName id={value} name={null} />
   if (IDS.has(field)) return <ShortId value={value} label="id" />
   switch (field) {
     case 'reason':

@@ -32,8 +32,8 @@ export const kybApplicationQueryOptions = (applicationId: string) =>
     readPolicy('getKybApplication')
   )
 
-/** The start of every key of the lists, to refresh them all. */
-export const kybListsKey = ['listKybApplications'] as const
+/** The start of every key of the lists. */
+const kybListsKey = ['listKybApplications'] as const
 
 /** One page of one list, with its cache key. */
 export const kybListQueryOptions = (page: {

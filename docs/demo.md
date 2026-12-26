@@ -1,7 +1,7 @@
 # Demo mode
 
 Demo mode turns a deployment into the public demo: simulated money and
-market data, six made-up people a visitor can be with one click, and a
+market data, seven made-up people a visitor can be with one click, and a
 database that starts fresh every night. It is one setting, `DEMO_MODE`,
 and it is off unless you turn it on.
 
@@ -82,7 +82,7 @@ touch the database.
 
 ## The personas
 
-The six demo people are plain data in `src/domain/demo/personas.ts`:
+The seven demo people are plain data in `src/domain/demo/personas.ts`:
 who they are, their roles, and what a visitor finds as each of them.
 That file is safe to show in the browser. Their password and
 authenticator secrets are public on purpose and still stay on the
@@ -106,7 +106,7 @@ make.
 ## The demo database
 
 The first build sets up the demo's database: the reference data, the
-six personas, the world, and the row in `demo_meta` that makes it the
+seven personas, the world, and the row in `demo_meta` that makes it the
 demo's. A deployment makes it through its reset route (see the reset,
 below), and a database on this machine through `pnpm demo:seed`. Both
 run in demo mode only, and are safe to run again.
@@ -364,7 +364,7 @@ role.
 
 | Route                                | Who may call it                         | Rate limit                                              |
 | ------------------------------------ | --------------------------------------- | ------------------------------------------------------- |
-| `POST /api/demo/sign-in`             | Anyone                                  | 3 a minute per address                                  |
+| `POST /api/demo/sign-in`             | Anyone                                  | 20 a minute per address                                 |
 | `POST /api/demo/visitors`            | Anyone                                  | 10 a minute per address, and the caps                   |
 | `GET /api/demo/authenticator`        | A demo person with an authenticator app | 300 a minute per session                                |
 | `POST /api/demo/authenticator/setup` | A visitor who started as a new customer | 10 in 10 minutes per session, 5 in all per new customer |
@@ -416,6 +416,27 @@ Every visitor who picks Jordan is the same Jordan. So:
   not. A hold, transfer, order, conversion, or identity or business
   application a visitor made can be worked as staff only from the browser that made
   it ([Each tour belongs to its browser](#each-tour-belongs-to-its-browser)).
+
+### The frozen account
+
+The account of Casey Wells is the one that is frozen when the demo starts
+fresh. Somebody else got in, saved an address of their own and sent 350.00
+ACUSD to it. Casey called, and Riley Chen froze the account while a second
+send, of 480.00 ACUSD, was on its way. That one stopped, and is parked.
+
+It is there to be tried, from both sides:
+
+- **As Casey.** Everything is there to look at, every form is closed, and one
+  line over every page says that the account is paused, and not why.
+- **As Morgan.** Under `/ops/customers`, the filter "Frozen" has it. The page
+  tells the story: the address and the day it was added, the send that is
+  gone, the one that stopped. Morgan can ask to let the account go on.
+- **As Riley.** Approve the request, or freeze the account again.
+
+Like every record of the world, it is as the last visitor left it, until the
+nightly reset. A freeze and its end sign everybody out who is in as Casey, and
+the demo page is where they arrive. No other shared person can be frozen. A
+new customer can, from the browser that started them.
 
 ### Where it lives
 
@@ -476,6 +497,10 @@ what to do when a reset fails in
   approved, with an authenticator and the same two addresses. The
   business has $2,400.00, from one deposit that settled. Its record is
   written by the seed (`src/server/business/seed.ts`).
+- **Casey Wells** has an authenticator, the same two addresses and the one a
+  stranger added, about $700, 550 ACUSD and 2 ACME. Of the ACUSD, 480.00 are
+  set aside for the send that stopped. The account is frozen
+  ([the frozen account](#the-frozen-account)).
 - **Riley Chen, Morgan Diaz and Avery Kim** have their roles and
   authenticators, and no customer records.
 - **Eight made-up customers** give the ops console its work. They have no
@@ -498,9 +523,10 @@ data, in `src/server/demo/world/past.ts`:
 - **Elena Ruiz** has three deposits, two withdrawals, orders for ORBT and
   NOVA, and dollars turned into ACUSD and some of them back.
 - **Ines Moreau** has two deposits, three withdrawals and 2 ACME.
-- **Dana Ortiz** has the one deposit of her business, and **Tomas Varga,
-  Kofi Mensah and Mara Lind** the money that their part in the last days
-  needs.
+- **Dana Ortiz** has the one deposit of the bakery, **Casey Wells** two
+  deposits, dollars turned into ACUSD, 2 ACME and a withdrawal, and **Tomas
+  Varga, Kofi Mensah and Mara Lind** the money that their part in the last
+  days needs.
 
 The dates move with the reset. They count back from the last Friday
 before the last days, so a payday is a Friday whatever day the reset runs
@@ -516,20 +542,20 @@ through the next day: they leave all of it alone.
 
 ### What waits in the ops console
 
-| Queue                     | Waiting | What it is                                                                                                                                                                             |
-| ------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Identity reviews          | 1       | Noor Haddad's application, which the check sent to a reviewer                                                                                                                          |
-| Business reviews          | 1       | Mila Brandt's application for Example Freight, whose details differ from the register                                                                                                  |
-| Holds                     | 1       | Tomas Varga's withdrawal of $640.66, which screening holds                                                                                                                             |
-| Travel Rule reviews       | 1       | Mara Lind's send of 85.00 ACUSD to a provider that is not on the list                                                                                                                  |
-| Approvals                 | 1       | Morgan asked to mark Kofi Mensah's send of 120.17 ACUSD failed. Riley can approve it, or Morgan withdraw it                                                                            |
-| Parked transfers          | 3       | Jordan's $90.17 withdrawal; Priya Nair's deposit of $600.14, sent back after she spent it, which takes two people to keep settled or mark returned; Kofi Mensah's send of 120.17 ACUSD |
-| Other stuck transfers     | 1       | Ines Moreau's withdrawal of $320.00, held back by its dead event                                                                                                                       |
-| Dead outbox events        | 1       | That withdrawal's `transfer.created`, which died while screening was down. Requeue it and the withdrawal goes on                                                                       |
-| Stuck orders              | 1       | Elena Ruiz's limit buy of 5 NOVA, placed more than two days before and no longer asked about                                                                                           |
-| Stuck conversions         | 1       | Elena Ruiz's conversion of $250.00, submitted more than a day before and no longer asked about                                                                                         |
-| Differences with the bank | 2       | $1.00 the bank kept from Elena Ruiz's deposit of $310.18, and a credit of $75.00 no record fits                                                                                        |
-| Emergency stop            | Off     |                                                                                                                                                                                        |
+| Queue                     | Waiting | What it is                                                                                                                                                                                                                                           |
+| ------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity reviews          | 1       | Noor Haddad's application, which the check sent to a reviewer                                                                                                                                                                                        |
+| Business reviews          | 1       | Mila Brandt's application for Example Freight, whose details differ from the register                                                                                                                                                                |
+| Holds                     | 1       | Tomas Varga's withdrawal of $640.66, which screening holds                                                                                                                                                                                           |
+| Travel Rule reviews       | 1       | Mara Lind's send of 85.00 ACUSD to a provider that is not on the list                                                                                                                                                                                |
+| Approvals                 | 1       | Morgan asked to mark Kofi Mensah's send of 120.17 ACUSD failed. Riley can approve it, or Morgan withdraw it                                                                                                                                          |
+| Parked transfers          | 4       | Jordan's $90.17 withdrawal; Priya Nair's deposit of $600.14, sent back after it was spent, which takes two people to keep settled or mark returned; Kofi Mensah's send of 120.17 ACUSD; Casey Wells's send of 480.00 ACUSD, which the freeze stopped |
+| Other stuck transfers     | 1       | Ines Moreau's withdrawal of $320.00, held back by its dead event                                                                                                                                                                                     |
+| Dead outbox events        | 1       | That withdrawal's `transfer.created`, which died while screening was down. Requeue it and the withdrawal goes on                                                                                                                                     |
+| Stuck orders              | 1       | Elena Ruiz's limit buy of 5 NOVA, placed more than two days before and no longer asked about                                                                                                                                                         |
+| Stuck conversions         | 1       | Elena Ruiz's conversion of $250.00, submitted more than a day before and no longer asked about                                                                                                                                                       |
+| Differences with the bank | 2       | $1.00 the bank kept from Elena Ruiz's deposit of $310.18, and a credit of $75.00 no record fits                                                                                                                                                      |
+| Emergency stop            | Off     |                                                                                                                                                                                                                                                      |
 
 The console's home shows these counts, and each list shows the same
 records.
@@ -576,8 +602,8 @@ transaction, and only the build sees its clock and that transaction
 every query from it, so a mock call that missed its deadline cannot write
 later through a connection the pool has handed to someone else.
 
-What Jordan did last, and what waits for a decision, happens in the half
-hour before the reset. The stuck order and the stuck conversion are placed
+What Jordan did last, what waits for a decision and the freeze happen in the
+half hour before the reset. The stuck order and the stuck conversion are placed
 more than two days and more than one day before, so that by the reset they
 are past the age at which background work asks about them. The day before
 that order has nothing but two deposits, and agrees with the bank. Those
@@ -587,8 +613,8 @@ set the way the integration tests set them: the outbox's retries of the
 two payouts whose provider is down for every try run out (their last
 attempt then parks them for real), and Ines Moreau's event dies.
 
-**The three months before are written.** Played, their 59 records make
-about 24,000 round trips to the database, two minutes at 5 ms each, and a
+**The three months before are written.** Played, their 64 records make
+about 26,000 round trips to the database, two minutes at 5 ms each, and a
 reset has fifty seconds. So `written.ts` works out the rows the flows
 would have left and writes them in batches, one INSERT for each table, in
 fewer than 200 round trips:
@@ -611,10 +637,10 @@ it to the database: the steps of a timeline, the journals, the audit log
 and the outbox events. Only `updated_at` can say the moment of the reset.
 
 The build checks itself before it commits: the ledger balances, every
-record is in its planned state, the past is as long as it should be and
-nothing in it waits, the outbox holds nothing unfinished but the one dead
-event, each queue holds what the table above says, and the bank and the
-ledger differ by the two planned breaks and nothing else. A world that
+record is in its planned state, one account is frozen, the past is as long as
+it should be and nothing in it waits, the outbox holds nothing unfinished but
+the one dead event, each queue holds what the table above says, and the bank
+and the ledger differ by the two planned breaks and nothing else. A world that
 comes out differently is not kept.
 
 ### The reset
@@ -652,7 +678,7 @@ included: the later one then gives up and says another reset is
 running), 45 seconds for one statement, 30 seconds of silence from the
 client, as from a function that was frozen, and 50 seconds in all where
 Postgres has `transaction_timeout`. A reset takes about two seconds next
-to its database, whatever the database held, and makes about 2,750
+to its database, whatever the database held, and makes about 3,100
 round trips to it: 16 seconds at 5 ms each, and a few seconds behind a
 pooler in the same region. A test holds it under 3,500.
 
@@ -855,28 +881,28 @@ refused with `DEMO_PERSON_FIXED` and a sentence that says why
 visitor who started as a new customer is not a persona, and keeps every
 one of them.
 
-| A visitor as       | Tries to                                                                              | In demo mode                                                                                             |
-| ------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| An ops admin       | change a persona's roles                                                              | refused                                                                                                  |
-| An ops admin       | change the roles of a made-up customer of the world                                   | refused: their records fill the queues for the next visitor                                              |
-| An ops admin       | take the customer role from anyone                                                    | refused: their records would be out of reach. Asking for a staff role for a new customer still works.    |
-| A reviewer, admin  | freeze the account of a persona, or of a made-up customer of the world                | refused: every visitor needs them. The account of somebody who started as a new customer can be frozen   |
-| Any persona        | set up an authenticator, or confirm one                                               | refused, and told to start as a new customer to try it                                                   |
-| Any persona        | add, rename or remove a passkey                                                       | refused: it would sign one visitor in for all. The page says to start as a new customer to try it        |
-| Any persona        | turn the second factor off, or change the password                                    | not served at all, in any mode: the endpoints are closed                                                 |
-| Anyone             | sign in with a password, a persona's or anyone's                                      | not served in demo mode: the personas are entered from `/demo` only                                      |
-| Anyone             | sign in with a passkey                                                                | not served in demo mode: the demo shows a passkey at step-up                                             |
-| Any persona        | sign out the other sessions                                                           | refused: they are other visitors                                                                         |
-| A customer persona | remove an address the demo world gave them                                            | refused: the tour needs "Watched wallet". Adding addresses and removing their own additions still works. |
-| A customer persona | save, send or answer the checks of onboarding, or save or send a business application | refused, and told to start as a new customer to go through it                                            |
-| An ops admin       | turn on the emergency stop, or pause a type of event                                  | allowed for one switch each hour, all switches together, and turned back off on its own (below)          |
+| A visitor as       | Tries to                                                                              | In demo mode                                                                                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| An ops admin       | change a persona's roles                                                              | refused                                                                                                                                       |
+| An ops admin       | change the roles of a made-up customer of the world                                   | refused: their records fill the queues for the next visitor                                                                                   |
+| An ops admin       | take the customer role from anyone                                                    | refused: their records would be out of reach. Asking for a staff role for a new customer still works.                                         |
+| A reviewer, admin  | freeze the account of a persona, or of a made-up customer of the world                | refused: every visitor needs them. The account of Casey Wells is there to be frozen, and so is that of somebody who started as a new customer |
+| Any persona        | set up an authenticator, or confirm one                                               | refused, and told to start as a new customer to try it                                                                                        |
+| Any persona        | add, rename or remove a passkey                                                       | refused: it would sign one visitor in for all. The page says to start as a new customer to try it                                             |
+| Any persona        | turn the second factor off, or change the password                                    | not served at all, in any mode: the endpoints are closed                                                                                      |
+| Anyone             | sign in with a password, a persona's or anyone's                                      | not served in demo mode: the personas are entered from `/demo` only                                                                           |
+| Anyone             | sign in with a passkey                                                                | not served in demo mode: the demo shows a passkey at step-up                                                                                  |
+| Any persona        | sign out the other sessions                                                           | refused: they are other visitors                                                                                                              |
+| A customer persona | remove an address the demo world gave them                                            | refused: the tour needs "Watched wallet". Adding addresses and removing their own additions still works.                                      |
+| A customer persona | save, send or answer the checks of onboarding, or save or send a business application | refused, and told to start as a new customer to go through it                                                                                 |
+| An ops admin       | turn on the emergency stop, or pause a type of event                                  | allowed for one switch each hour, all switches together, and turned back off on its own (below)                                               |
 
 An address counts as the world's by what it is: one of the two the
 world gives, by its name and its address (`PERSONA_ADDRESSES` in
-`src/server/db/seed.ts`). In the demo a visitor names an address from a
-list that holds neither name, so one they add is always theirs to
-remove. The linked bank accounts are a fixed list, and no route removes
-one.
+`src/server/db/seed.ts`), or the one a stranger left in the account of
+Casey Wells. In the demo a visitor names an address from a list that
+holds none of these names, so one they add is always theirs to remove.
+The linked bank accounts are a fixed list, and no route removes one.
 
 Every other write a persona can make was gone through too. These change
 what the next visitor finds, and are left as they are, because they are
@@ -1294,7 +1320,7 @@ runs last.
 - **A fresh database for each spec file.** The global setup builds a
   template once per run, the way a local database is built:
   `pnpm db:migrate`, then `pnpm db:seed`, which adds the reference data
-  and the six personas with no balances, about two seconds. It adds the
+  and the seven personas with no balances, about two seconds. It adds the
   personas only to a database on this machine, so the run's database
   has to be on one, and the setup stops with a plain sentence when the
   personas are missing after the seed. It is not the demo world of `pnpm demo:seed`. Before the

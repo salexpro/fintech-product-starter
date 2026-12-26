@@ -4061,6 +4061,11 @@ export interface components {
         before: string | null
         after: string | null
       }[]
+      /** @description Who the user ids in `changes` are, such as who asked for it. Left out when there are none. */
+      people?: {
+        id: string
+        name: string | null
+      }[]
     }
     KybApplicationSummary: {
       /** Format: uuid */
@@ -6287,6 +6292,11 @@ export interface components {
         label: string
         before: string | null
         after: string | null
+      }[]
+      /** @description Who the user ids in `changes` are, such as who asked for it. Left out when there are none. */
+      people?: {
+        id: string
+        name: string | null
       }[]
       /** @description The record the row is about. */
       target: components['schemas']['OpsRecordRef']
@@ -21429,7 +21439,8 @@ export interface operations {
            * @description The short name of a demo person.
            * @enum {string}
            */
-          persona: 'jordan' | 'sam' | 'dana' | 'riley' | 'morgan' | 'avery'
+          persona:
+            'jordan' | 'sam' | 'dana' | 'casey' | 'riley' | 'morgan' | 'avery'
         }
       }
     }
@@ -21445,7 +21456,8 @@ export interface operations {
              * @description The short name of a demo person.
              * @enum {string}
              */
-            persona: 'jordan' | 'sam' | 'dana' | 'riley' | 'morgan' | 'avery'
+            persona:
+              'jordan' | 'sam' | 'dana' | 'casey' | 'riley' | 'morgan' | 'avery'
             name: string
           }
         }

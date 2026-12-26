@@ -709,7 +709,7 @@ const auditTargetSchema = recordRefSchema.meta({
 })
 
 export const auditEntrySummarySchema = auditTrailEntrySchema
-  .omit({ changes: true })
+  .omit({ changes: true, people: true })
   .extend({ target: auditTargetSchema })
   .meta({
     id: 'AuditEntrySummary',

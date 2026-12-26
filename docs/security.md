@@ -91,6 +91,7 @@ known and not closed. To report a problem, see
   every step and at the same moment. Every session and every unused code of
   the user ends with it.
   [Freezing an account](flows/account-freeze.md),
+  [the runbook](runbooks/account-takeover.md),
   [`standing.ts`](../src/server/customers/standing.ts)
 - **A stolen session uses the identity provider's own endpoints.**
   Better Auth registers endpoints that would show the authenticator
@@ -410,6 +411,10 @@ known and not closed. To report a problem, see
   masked. [`redact.ts`](../src/domain/audit/redact.ts),
   [`last-error.ts`](../src/domain/outbox/last-error.ts),
   [errors](api.md#errors)
+- **A name or an email address ends up in an access log.** Staff look for
+  a customer by either, and servers, proxies and browsers keep the URL of
+  a request. So what they type goes out in the body, and is in no URL.
+  [Customers](ops.md#customers)
 - **The names behind a business outlive their purpose.** They are kept
   in two tables whose rows can be deleted, and never in the audit log, the
   transitions log, the outbox, the idempotency records or a log line,

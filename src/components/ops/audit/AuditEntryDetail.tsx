@@ -90,6 +90,7 @@ function EntryView({ entry }: { entry: AuditEntry }) {
   const badge = SEVERITY_BADGES[entry.severity as AuditSeverity]
   const { target, actor } = entry
   const { asset, changes } = shownChanges(entry.changes)
+  const names = namesOf([actor, ...(entry.people ?? [])])
   const kind = TARGET_LABELS[target.type as AuditEntityType] ?? target.type
 
   return (
@@ -155,7 +156,7 @@ function EntryView({ entry }: { entry: AuditEntry }) {
         {changes.length > 0 ? (
           <Section title="What changed" flush>
             <DataTable
-              columns={columnsOf(changes, asset, namesOf([actor]))}
+              columns={columnsOf(changes, asset, names)}
               rows={changes}
               rowKey={(change) => change.field}
               caption="What changed, in the fields that are safe to show"

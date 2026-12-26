@@ -27,7 +27,7 @@ interface DemoWorldInput {
 }
 
 /**
- * Puts the reference data and the six personas in place in `tx`, with
+ * Puts the reference data and the seven personas in place in `tx`, with
  * their roles, credentials and addresses, as of the first day of the
  * world built at `now`: verified before the history starts. Safe to run
  * on a database that has them already.

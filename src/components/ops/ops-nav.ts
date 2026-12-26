@@ -59,6 +59,11 @@ export const OPS_NAV: readonly OpsNavGroup[] = [
   {
     label: 'Records',
     links: [
+      {
+        href: '/ops/customers',
+        label: 'Customers',
+        permission: 'ops:customers:read',
+      },
       { href: '/ops/orders', label: 'Orders', permission: 'ops:orders:read' },
       // Conversions are read with the orders permission: one area, two lists
       {

@@ -129,15 +129,12 @@ describe('ConversionsList', () => {
     ])
   })
 
-  it('leads from a customer to all of their conversions', async () => {
+  it('leads from a customer to their page', async () => {
     renderList()
     const [customer] = await screen.findAllByRole('link', {
       name: 'Jordan Lee',
     })
-    expect(customer).toHaveAttribute(
-      'href',
-      `/ops/conversions?view=all&id=${CUSTOMER}`
-    )
+    expect(customer).toHaveAttribute('href', `/ops/customers/${CUSTOMER}`)
   })
 
   it('sends the filters of the URL, and writes a new one to it', async () => {

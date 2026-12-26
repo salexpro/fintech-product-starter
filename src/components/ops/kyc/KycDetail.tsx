@@ -20,7 +20,6 @@ import {
   RecordLayout,
   RecordPage,
 } from '~components/ops/record/RecordPage'
-import { customerTransfersHref } from '~components/ops/transfers/transfers-query'
 import {
   EMPLOYMENT_STATUS_LABELS,
   EXPECTED_ACTIVITY_LABELS,
@@ -225,7 +224,6 @@ function KycView({ detail }: { detail: KycApplicationDetail }) {
   const inReview = application.state === 'in_review'
   const [wasInReview, setWasInReview] = useState(inReview)
   if (inReview && !wasInReview) setWasInReview(true)
-  const href = customerTransfersHref(application.customerId)
 
   return (
     <>
@@ -234,7 +232,6 @@ function KycView({ detail }: { detail: KycApplicationDetail }) {
         owner={{
           id: application.customerId,
           name: applicantName(application),
-          href,
         }}
         status={<StatusPill {...KYC_STATE_PILLS[application.state]} />}
       >
@@ -249,7 +246,6 @@ function KycView({ detail }: { detail: KycApplicationDetail }) {
                 name: application.applicant.name,
                 email: application.applicant.email,
               }}
-              href={href}
             />
             <Section title="Check">
               <Facts>

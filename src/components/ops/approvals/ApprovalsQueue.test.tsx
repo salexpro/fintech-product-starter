@@ -148,7 +148,7 @@ describe('ApprovalsQueue', () => {
     ])
   })
 
-  it('leads to the request, and from its customer to their transfers', async () => {
+  it('leads to the request, and from its customer to their page', async () => {
     show()
     const table = within(await screen.findByRole('table'))
     expect(table.getByRole('link', { name: 'Release a hold' })).toHaveAttribute(
@@ -157,7 +157,7 @@ describe('ApprovalsQueue', () => {
     )
     expect(table.getByRole('link', { name: 'Jordan Lee' })).toHaveAttribute(
       'href',
-      `/ops/transfers?view=all&customer=${CUSTOMER}`
+      `/ops/customers/${CUSTOMER}`
     )
     // A user whose roles would change has no records to lead to
     expect(table.queryByRole('link', { name: 'Avery Kim' })).toBeNull()

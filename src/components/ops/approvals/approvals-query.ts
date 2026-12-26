@@ -48,7 +48,7 @@ export const APPROVAL_PILLS = {
 export const joinsAmount = (action: Approval['action']) =>
   action === 'travel_rule.approve' ? 'for' : 'of'
 
-/** The page of the record a request is about. A role and a level have none. */
+/** The page of the record a request is about. A user has none. */
 export function subjectLink(
   subject: Approval['subject']
 ): { href: string; label: string } | null {
@@ -65,8 +65,12 @@ export function subjectLink(
         href: `/ops/travel-rule/${subject.id}`,
         label: 'Open the Travel Rule record',
       }
-    case 'user':
     case 'customer':
+      return {
+        href: `/ops/customers/${subject.id}`,
+        label: 'Open the customer',
+      }
+    case 'user':
       return null
   }
 }

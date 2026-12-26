@@ -1,6 +1,6 @@
 // Writes reference data (assets, instruments and platform ledger
-// accounts) to the database in DATABASE_URL, and the six demo personas
-// with their roles, and two withdrawal addresses for the verified
+// accounts) to the database in DATABASE_URL, and the seven demo personas
+// with their roles, and two withdrawal addresses for each verified
 // customer. It adds no balances. Run it with: pnpm db:seed
 //
 // The personas have a public password and public authenticator secrets.

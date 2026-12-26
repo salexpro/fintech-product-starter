@@ -11,7 +11,8 @@ deposits keeps money from leaving that the bank can still take back.
   `GET /api/ops/v1/customers/{customerId}/limits` and
   `POST /api/ops/v1/customers/{customerId}/level` for staff
 - Screens: the card and the line under the amount in
-  `src/components/limits`
+  `src/components/limits`, the card for staff in
+  `src/components/ops/customers`
 - The decision: [ADR 0025](adr/0025-what-may-leave.md)
 
 The smallest and the largest amount of one transfer are another rule, the

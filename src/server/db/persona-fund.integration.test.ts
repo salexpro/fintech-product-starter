@@ -230,7 +230,7 @@ describe('fundPersona', () => {
 
   it('refuses a persona it does not know', async () => {
     expect(await refusal(fund({ key: 'alex', amount: '1' }))).toBe(
-      'There is no persona called "alex". The customers are jordan, sam and dana.'
+      'There is no persona called "alex". The customers are jordan, sam, dana and casey.'
     )
   })
 
@@ -240,7 +240,7 @@ describe('fundPersona', () => {
       const before = await journalCount()
       const message = await refusal(fund({ key, amount: '100' }))
       expect(message).toMatch(
-        /has no customer record: staff hold no balances\. The customers are jordan, sam and dana\./
+        /has no customer record: staff hold no balances\. The customers are jordan, sam, dana and casey\./
       )
       expect(await journalCount()).toBe(before)
     }
@@ -306,7 +306,7 @@ describe('fundPersona', () => {
 describe('the usage text', () => {
   it('names the customers, the assets, and what is left out and why', () => {
     expect(PERSONA_FUND_USAGE).toMatch(
-      /^Usage: pnpm persona:fund <jordan\|sam\|dana> <amount> \[USD\|ACUSD\]/
+      /^Usage: pnpm persona:fund <jordan\|sam\|dana\|casey> <amount> \[USD\|ACUSD\]/
     )
     expect(PERSONA_FUND_USAGE).toMatch(/Shares are not supported/)
     expect(PERSONA_FUND_USAGE).toMatch(/no transfer behind them/)

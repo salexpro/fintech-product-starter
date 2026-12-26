@@ -42,15 +42,10 @@ function wayOn(reason: IneligibleReason, kind: CustomerKind): Way | null {
         body: 'We cannot take a new application here.',
         link: SUPPORT,
       }
-    case 'ACCOUNT_RESTRICTED':
-      return {
-        title: 'Your account is paused',
-        body: 'You can see everything and move nothing.',
-        link: SUPPORT,
-      }
     case 'ACCOUNT_CLOSED':
       return { title: 'This account is closed', body: 'Nothing can be moved.' }
-    // Said by the page itself, which then has no form to show
+    // ACCOUNT_RESTRICTED is said over every page of the app (PausedLine), and
+    // CUSTOMER_REQUIRED by the page itself, which then has no form to show
     default:
       return null
   }

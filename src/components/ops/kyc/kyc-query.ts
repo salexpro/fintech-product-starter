@@ -36,8 +36,8 @@ export const kycApplicationQueryOptions = (applicationId: string) =>
     readPolicy('getKycApplication')
   )
 
-/** The start of every key of the application lists, to refresh them all. */
-export const kycListsKey = ['listKycReviewQueue'] as const
+/** The start of every key of the application lists. */
+const kycListsKey = ['listKycReviewQueue'] as const
 
 /** One page of one list: the filters, and where the page starts. */
 export interface KycListPage {

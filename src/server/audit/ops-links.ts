@@ -3,10 +3,11 @@ import 'server-only'
 /**
  * The page of the ops console that shows a record, by the kind of
  * record an outbox event or an audit row names. Each area's detail page
- * lives at `/ops/<area>/<id>`. A kind with no page, such as a customer,
- * gets no link.
+ * lives at `/ops/<area>/<id>`. A kind with no page, such as a user, gets
+ * no link.
  */
 const OPS_PAGES: Readonly<Record<string, string>> = {
+  customer: '/ops/customers',
   transfer: '/ops/transfers',
   order: '/ops/orders',
   conversion: '/ops/conversions',

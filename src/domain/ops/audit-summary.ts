@@ -73,6 +73,25 @@ export interface AuditChange {
   after: string | null
 }
 
+/** The fields that hold the user id of somebody besides who acted. */
+const PERSON_FIELDS: ReadonlySet<AuditSummaryField> = new Set([
+  'requestedBy',
+  'takenBy',
+])
+
+/**
+ * The user ids the changes of a row hold, so that a screen can say who they
+ * are: a row keeps ids, and a person reads names.
+ */
+export const peopleIn = (changes: readonly AuditChange[]): string[] => [
+  ...new Set(
+    changes
+      .filter(({ field }) => PERSON_FIELDS.has(field))
+      .flatMap(({ before, after }) => [before, after])
+      .filter((id) => id !== null)
+  ),
+]
+
 /** The longest text a summary shows of one value. */
 const MAX_TEXT = 120
 

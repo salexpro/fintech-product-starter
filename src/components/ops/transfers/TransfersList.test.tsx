@@ -183,15 +183,12 @@ describe('TransfersList: the parked view', () => {
     ])
   })
 
-  it('leads from a customer to all of their transfers', async () => {
+  it('leads from a customer to their page', async () => {
     renderList()
     const [customer] = await screen.findAllByRole('link', {
       name: 'Jordan Lee',
     })
-    expect(customer).toHaveAttribute(
-      'href',
-      `/ops/transfers?view=all&customer=${CUSTOMER}`
-    )
+    expect(customer).toHaveAttribute('href', `/ops/customers/${CUSTOMER}`)
   })
 
   it('pages with the cursor in the URL, and Back returns to the first page', async () => {

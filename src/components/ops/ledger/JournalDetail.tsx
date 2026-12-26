@@ -10,7 +10,7 @@ import {
   type DataTableColumn,
 } from '@acme/ui'
 import { amountDisplayOf } from '~components/ops/format'
-import { RowLink } from '~components/ops/list-parts'
+import { customerHref, RowLink } from '~components/ops/list-parts'
 import {
   Fact,
   Facts,
@@ -89,6 +89,11 @@ function amountOfJournal({ entries }: Journal): Entry | null {
     : null
 }
 
+/** The customers whose accounts it moved: one, or none. */
+const customersOf = ({ entries }: Journal): string[] => [
+  ...new Set(entries.flatMap(({ account }) => account.customerId ?? [])),
+]
+
 function JournalView({ journal }: { journal: Journal }) {
   const one = amountOfJournal(journal)
   return (
@@ -131,6 +136,11 @@ function JournalView({ journal }: { journal: Journal }) {
             >
               Every journal of this record
             </MoreLink>
+            {customersOf(journal).map((id) => (
+              <MoreLink key={id} href={customerHref(id)}>
+                Open the customer
+              </MoreLink>
+            ))}
             {journal.reversesJournalId && (
               <MoreLink href={`/ops/ledger/${journal.reversesJournalId}`}>
                 The journal it undoes

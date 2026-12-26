@@ -10,7 +10,10 @@ import { Fact, Facts } from './parts'
 import { Postings } from './Postings'
 import { RecordHeader, RecordLayout, RecordPage } from './RecordPage'
 
-const HREF = '/ops/transfers?view=all&customer=c-1'
+const ALL = {
+  href: '/ops/transfers?view=all&customer=c-1',
+  label: 'All their transfers',
+}
 
 /** A query of a record as useQuery answers it. */
 const query = (over: object = {}) => ({
@@ -85,11 +88,11 @@ describe('RecordPage', () => {
 })
 
 describe('RecordHeader', () => {
-  it('names the customer in the title, as a link to what else there is of them', () => {
+  it('names the customer in the title, as a link to their page', () => {
     render(
       <RecordHeader
         title="Withdrawal of $25.00"
-        owner={{ id: 'c-1', name: 'Jordan Lee', href: HREF }}
+        owner={{ id: 'c-1', name: 'Jordan Lee' }}
       />
     )
     expect(
@@ -100,7 +103,7 @@ describe('RecordHeader', () => {
     ).toBeVisible()
     expect(screen.getByRole('link', { name: 'Jordan Lee' })).toHaveAttribute(
       'href',
-      HREF
+      '/ops/customers/c-1'
     )
   })
 })
@@ -149,17 +152,20 @@ describe('CustomerCard', () => {
     render(
       <CustomerCard
         customer={{ ...customer, businessName: 'Example Freight GmbH' }}
-        href={HREF}
-        more="All their transfers"
+        more={ALL}
       />
     )
     const card = screen.getByRole('region', { name: 'Customer' })
     expect(card).toHaveTextContent(/BusinessExample Freight GmbH/)
     expect(card).toHaveTextContent(/ApplicantMila Brandt/)
-    for (const name of ['Example Freight GmbH', 'All their transfers']) {
+    // By name to their page, and on to more of what this page is about
+    for (const [name, href] of [
+      ['Example Freight GmbH', `/ops/customers/${customer.id}`],
+      [ALL.label, ALL.href],
+    ]) {
       expect(within(card).getByRole('link', { name })).toHaveAttribute(
         'href',
-        HREF
+        href
       )
     }
   })
@@ -168,32 +174,28 @@ describe('CustomerCard', () => {
     const { rerender } = render(
       <CustomerCard
         customer={{ ...customer, status: 'restricted', verified: false }}
-        href={HREF}
       />
     )
-    for (const words of ['Restricted', 'Not verified']) {
+    for (const words of ['Frozen', 'Not verified']) {
       expect(screen.getByText(words)).toHaveClass('bg-warning-10')
     }
     rerender(
       <CustomerCard
         customer={{ ...customer, status: 'active', verified: true }}
-        href={HREF}
       />
     )
     expect(screen.getByText('Active')).not.toHaveClass('bg-warning-10')
     expect(screen.getByText('Verified')).not.toHaveClass('bg-warning-10')
   })
 
-  it('has no line for a name the reader is not told', () => {
-    render(
-      <CustomerCard
-        customer={{ ...customer, name: null, email: null }}
-        href={HREF}
-      />
-    )
+  it('has no line for a name the reader is not told, and still leads to the customer', () => {
+    render(<CustomerCard customer={{ ...customer, name: null, email: null }} />)
     expect(screen.getAllByRole('term').map((term) => term.textContent)).toEqual(
       ['Customer id']
     )
+    expect(
+      screen.getByRole('link', { name: 'Open the customer' })
+    ).toHaveAttribute('href', `/ops/customers/${customer.id}`)
   })
 })
 

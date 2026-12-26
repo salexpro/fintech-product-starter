@@ -31,7 +31,6 @@ import {
 } from '~lib/url-state'
 
 import {
-  customerTransfersHref,
   KIND_LABELS,
   TRANSFER_STATE_PILLS,
   transferListQueryOptions,
@@ -218,11 +217,7 @@ function columnsOf(view: View): Column[] {
     width: '9rem',
     onSmall: 'line',
     cell: ({ customerId, customerName }) => (
-      <CustomerName
-        id={customerId}
-        name={customerName}
-        href={customerTransfersHref(customerId)}
-      />
+      <CustomerName id={customerId} name={customerName} />
     ),
   }
   // The parked queue has it in a column, and the others next to the state

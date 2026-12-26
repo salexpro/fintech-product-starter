@@ -83,9 +83,6 @@ export const orderListQueryOptions = (
     readPolicy('listOpsOrders')
   )
 
-/** The start of the key of every page of the list, to refresh them all. */
-export const orderListsKey = ['get', ORDER_LIST_PATH] as const
-
 /** One order, with its cache key. */
 export const opsOrderQueryOptions = (orderId: string) =>
   $api.queryOptions(

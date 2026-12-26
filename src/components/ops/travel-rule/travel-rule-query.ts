@@ -33,9 +33,6 @@ export const travelRuleListQueryOptions = (query: TravelRuleListQuery) =>
     readPolicy('listTravelRule')
   )
 
-/** The start of every key of the lists, to refresh them all at once. */
-export const travelRuleListsKey = ['get', '/api/ops/v1/travel-rule'] as const
-
 const PILLS = {
   recorded: 'pending',
   sent: 'processing',

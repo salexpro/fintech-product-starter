@@ -1,7 +1,7 @@
 import type { Role } from '~domain/authz/roles'
 
 /**
- * The people of the demo. All six are made up. They exist so that
+ * The people of the demo. All seven are made up. They exist so that
  * every role can be tried, on a laptop and on the public demo.
  *
  * This file is plain data and holds no secret. Keep it out of client
@@ -17,6 +17,7 @@ export const PERSONA_KEYS = [
   'jordan',
   'sam',
   'dana',
+  'casey',
   'riley',
   'morgan',
   'avery',
@@ -77,6 +78,18 @@ export const PERSONAS: readonly Persona[] = [
     verified: true,
     business: true,
     about: 'A customer that is a business, checked and approved',
+  },
+  {
+    key: 'casey',
+    id: 'persona_casey_wells',
+    name: 'Casey Wells',
+    email: 'casey.wells@example.org',
+    roles: ['customer'],
+    authenticator: true,
+    verified: true,
+    business: false,
+    about:
+      'A customer whose account the demo has frozen, after a stranger got in',
   },
   {
     key: 'riley',

@@ -1,6 +1,7 @@
 import { eq, like } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { FREEZABLE_PERSONA_ID } from '~domain/demo/person-fixed'
 import type { components } from '~lib/api/schema.gen'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import { provisionUser } from '~server/auth/better-auth/provision'
@@ -27,10 +28,11 @@ import { POST as signInAsPersona } from './sign-in/route'
 import { POST as startDemoVisitor } from './visitors/route'
 import { POST as freezeCustomer } from '../ops/v1/customers/[customerId]/freeze/route'
 import { GET as getOpsCustomer } from '../ops/v1/customers/[customerId]/route'
+import { GET as getCapabilities } from '../v1/me/capabilities/route'
 
 // Freezing an account in the demo, where every visitor who picks Riley is
 // the same Riley: nobody can take a person away from the other visitors, and
-// everybody can try it on a customer of their own.
+// everybody can try it on Casey Wells, or on a customer of their own.
 
 vi.mock('~server/demo/mode', () => ({ demoMode: () => true }))
 // Nothing here is written through the framework's cookie store
@@ -51,6 +53,7 @@ const handlers: Record<string, Handler> = {
   startDemoVisitor,
   freezeCustomer,
   getOpsCustomer,
+  getCapabilities,
 }
 
 let t: TestDb
@@ -145,6 +148,14 @@ function browser() {
       expect(response.status).toBe(200)
       return (await response.json()) as Schemas['OpsCustomer']
     },
+    capabilities: async () => {
+      const response = await send('getCapabilities', {})
+      expect(response.status).toBe(200)
+      const { capabilities } = (await response.json()) as {
+        capabilities: Schemas['Capabilities']
+      }
+      return capabilities
+    },
     freeze: async (customerId: string, expectedVersion: number) => {
       const response = await send('freezeCustomer', {
         params: { customerId },
@@ -179,7 +190,7 @@ describe('freezing an account in the demo', () => {
       expect(actions.freeze, userId).toMatchObject({
         allowed: false,
         reason: 'DEMO_PERSON_FIXED',
-        message: expect.stringContaining('start as a new customer'),
+        message: expect.stringContaining('Try it on Casey Wells'),
       })
       expect(await visitor.freeze(id, version), userId).toEqual({
         status: 403,
@@ -187,6 +198,26 @@ describe('freezing an account in the demo', () => {
       })
       expect(await statusOf(id)).toBe('active')
     }
+  })
+
+  it('is there to be tried on Casey Wells, by every visitor and from both sides', async () => {
+    const { id, version } = (await customerOfUser(t.db, FREEZABLE_PERSONA_ID))!
+    const casey = browser()
+    await casey.continueAs('casey')
+    expect((await casey.capabilities()).withdraw).toEqual({ allowed: true })
+
+    const staff = browser()
+    await staff.continueAs('riley')
+    expect((await staff.page(id)).actions.freeze).toEqual({ allowed: true })
+    expect((await staff.freeze(id, version)).status).toBe(200)
+    expect(await statusOf(id)).toBe('restricted')
+
+    // Signed out by it, and in again to look: the app is paused
+    await casey.continueAs('casey')
+    expect((await casey.capabilities()).withdraw).toEqual({
+      allowed: false,
+      reason: 'ACCOUNT_RESTRICTED',
+    })
   })
 
   it('is for the browser in which the customer was started', async () => {

@@ -164,7 +164,6 @@ function Found({ hold }: { hold: Hold }) {
 function HoldView({ hold }: { hold: Hold }) {
   const headingId = useId()
   const { customer, decision } = hold
-  const href = customerTransfersHref(customer.id)
   // The buttons stay on the page after one was pressed, with the answer
   const [wasOpen] = useState(hold.state === 'open')
 
@@ -180,7 +179,7 @@ function HoldView({ hold }: { hold: Hold }) {
             />
           </>
         }
-        owner={{ id: customer.id, name: customerTitle(customer), href }}
+        owner={{ id: customer.id, name: customerTitle(customer) }}
         status={<StatusPill {...HOLD_STATE_PILLS[hold.state]} />}
       >
         {hold.reasonLabel}. {hold.reasonMeaning}
@@ -190,8 +189,10 @@ function HoldView({ hold }: { hold: Hold }) {
           <>
             <CustomerCard
               customer={customer}
-              href={href}
-              more="All their transfers"
+              more={{
+                href: customerTransfersHref(customer.id),
+                label: 'All their transfers',
+              }}
             />
             <Movement hold={hold} />
           </>

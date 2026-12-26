@@ -20,7 +20,6 @@ import { Toolbar } from '~components/ops/ListPage'
 import { useUrlState, type UrlState } from '~lib/url-state'
 
 import {
-  customerOrdersHref,
   ORDER_STATE_LABELS,
   ORDER_STATE_PILLS,
   orderFilters,
@@ -73,11 +72,7 @@ const columns: DataTableColumn<OpsOrderSummary>[] = [
     width: '9rem',
     onSmall: 'line',
     cell: ({ customerId, customerName }) => (
-      <CustomerName
-        id={customerId}
-        name={customerName}
-        href={customerOrdersHref(customerId)}
-      />
+      <CustomerName id={customerId} name={customerName} />
     ),
   },
   {

@@ -17917,7 +17917,7 @@
         "tags": ["Demo"],
         "security": [],
         "x-rate-limit": {
-          "limit": 3,
+          "limit": 20,
           "windowSeconds": 60
         },
         "parameters": [],
@@ -17934,6 +17934,7 @@
                       "jordan",
                       "sam",
                       "dana",
+                      "casey",
                       "riley",
                       "morgan",
                       "avery"
@@ -17961,6 +17962,7 @@
                         "jordan",
                         "sam",
                         "dana",
+                        "casey",
                         "riley",
                         "morgan",
                         "avery"
@@ -22743,6 +22745,23 @@
               "additionalProperties": false
             },
             "description": "A few plain fields, before and after. Provider answers, errors and anything nested are never here."
+          },
+          "people": {
+            "description": "Who the user ids in `changes` are, such as who asked for it. Left out when there are none.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["id", "name"],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -29808,6 +29827,23 @@
               "additionalProperties": false
             },
             "description": "A few plain fields, before and after. Provider answers, errors and anything nested are never here."
+          },
+          "people": {
+            "description": "Who the user ids in `changes` are, such as who asked for it. Left out when there are none.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["id", "name"],
+              "additionalProperties": false
+            }
           },
           "target": {
             "description": "The record the row is about.",

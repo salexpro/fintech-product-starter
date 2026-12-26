@@ -8,7 +8,7 @@ import { writeAudit } from '~server/audit/write'
 import type { Executor } from '~server/db/client'
 import { auditLog } from '~server/db/schema'
 
-const VIEWED = 'customers.customer.viewed' satisfies AuditAction
+export const CUSTOMER_VIEWED = 'customers.customer.viewed' satisfies AuditAction
 
 /**
  * Writes down that a member of staff opened the page of a customer, for the
@@ -29,7 +29,7 @@ export async function recordView(
       and(
         eq(auditLog.entityType, CUSTOMER_AGGREGATE_TYPE),
         eq(auditLog.entityId, view.customerId),
-        eq(auditLog.action, VIEWED),
+        eq(auditLog.action, CUSTOMER_VIEWED),
         eq(auditLog.actorId, view.viewerId),
         // The database wrote the time, so it says how long ago that is
         sql`${auditLog.at} > now() - interval '1 hour'`
@@ -39,7 +39,7 @@ export async function recordView(
   if (seen) return
   await writeAudit(db, {
     actor: { type: 'operator', id: view.viewerId },
-    action: VIEWED,
+    action: CUSTOMER_VIEWED,
     entity: { type: CUSTOMER_AGGREGATE_TYPE, id: view.customerId },
     severity: 'info',
     trigger: 'api',

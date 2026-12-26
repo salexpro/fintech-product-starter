@@ -78,13 +78,7 @@ function ApprovalView({ approval }: { approval: Approval }) {
       <RecordHeader
         title={titleOf(approval)}
         owner={
-          customerId === null
-            ? undefined
-            : {
-                id: customerId,
-                name: aboutName,
-                href: customerTransfersHref(customerId),
-              }
+          customerId === null ? undefined : { id: customerId, name: aboutName }
         }
         status={<StatusPill {...APPROVAL_PILLS[approval.state]} />}
       >
@@ -105,8 +99,10 @@ function ApprovalView({ approval }: { approval: Approval }) {
                 { id: customerId, name: about.name, email: about.email },
                 aboutName
               )}
-              href={customerTransfersHref(customerId)}
-              more="All their transfers"
+              more={{
+                href: customerTransfersHref(customerId),
+                label: 'All their transfers',
+              }}
             />
           )
         }

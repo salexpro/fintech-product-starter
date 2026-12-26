@@ -72,7 +72,7 @@ is still refused. See `src/server/auth/better-auth/local-origin.ts`.
 ```bash
 docker compose up -d
 pnpm db:migrate
-pnpm db:seed            # adds six demo users and prints their emails
+pnpm db:seed            # adds seven demo users and prints their emails
 pnpm dev
 ```
 

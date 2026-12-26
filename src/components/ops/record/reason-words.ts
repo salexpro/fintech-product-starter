@@ -7,6 +7,11 @@ import {
 } from '~domain/compliance/holds'
 import type { ConversionReason } from '~domain/conversions/conversion'
 import { CONVERSION_POLL_NOTE_LABELS } from '~domain/conversions/ops-gate'
+import {
+  FREEZE_REASON_LABELS,
+  UNFREEZE_REASON_LABELS,
+} from '~domain/customers/freeze'
+import { LEVEL_NOTE_LABELS } from '~domain/limits/level-gate'
 import type { OrderReason } from '~domain/orders/order'
 import { ORDER_CANCEL_NOTE_LABELS } from '~domain/orders/ops-gate'
 import {
@@ -70,6 +75,9 @@ const LABELS: Readonly<Record<string, string>> = {
   ...REVIEW_LABELS,
   ...ORDER_REASON_LABELS,
   ...CONVERSION_REASON_LABELS,
+  ...FREEZE_REASON_LABELS,
+  ...UNFREEZE_REASON_LABELS,
+  ...LEVEL_NOTE_LABELS,
 }
 
 /** `in_review` as "In review", for a code that reads as its own words. */

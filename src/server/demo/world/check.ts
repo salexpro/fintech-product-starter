@@ -2,6 +2,7 @@ import 'server-only'
 
 import { and, asc, count, eq, isNotNull, min, ne, sql } from 'drizzle-orm'
 
+import { FREEZABLE_PERSONA_ID } from '~domain/demo/person-fixed'
 import { PERSONAS, personaByKey } from '~domain/demo/personas'
 import { permissionsFor } from '~domain/authz/permissions'
 import { canonicalJson } from '~domain/idempotency/hash'
@@ -79,6 +80,10 @@ const LAST_DAYS: Readonly<Record<string, PersonStates>> = {
   },
   persona_sam_patel: NONE,
   persona_dana_ortiz: { ...NONE, businessApplications: ['approved'] },
+  persona_casey_wells: {
+    ...NONE,
+    transfers: ['withdrawal:parked', 'withdrawal:settled'],
+  },
   world_noor_haddad: { ...NONE, applications: ['in_review'] },
   world_tomas_varga: {
     ...NONE,
@@ -172,6 +177,8 @@ export const EXPECTED_HOLDINGS: Readonly<
     NOVA: '4.000000',
   },
   world_ines_moreau: { ACME: '2.000000' },
+  // The second send is parked, with its ACUSD set aside
+  persona_casey_wells: { ACUSD: '70.000000', ACME: '2.000000' },
   // What the two sends of the last days left
   world_kofi_mensah: { ACUSD: '179.830000' },
   world_mara_lind: { ACUSD: '115.000000' },
@@ -184,7 +191,7 @@ export const EXPECTED_QUEUES = {
   holds: 1,
   travelRuleReviews: 1,
   approvals: 1,
-  parkedTransfers: 3,
+  parkedTransfers: 4,
   otherStuckTransfers: 1,
   deadEvents: 1,
   stuckOrders: 1,
@@ -402,6 +409,20 @@ async function reconciliationProblems(
   ].filter((line) => typeof line === 'string')
 }
 
+/** The accounts that are not open: the one a visitor finds frozen. */
+async function accountProblems(db: Executor): Promise<string[]> {
+  const found = await db
+    .select({ userId: customers.userId, status: customers.status })
+    .from(customers)
+    .where(ne(customers.status, 'active'))
+  const [one, ...others] = found
+  return others.length === 0 &&
+    one?.userId === FREEZABLE_PERSONA_ID &&
+    one.status === 'restricted'
+    ? []
+    : [`The accounts that are not open are ${JSON.stringify(found)}.`]
+}
+
 /** The one alert there is: the stop Morgan forgot, which Riley took. */
 async function alertProblems(db: Executor): Promise<string[]> {
   const found = await db
@@ -431,10 +452,10 @@ async function alertProblems(db: Executor): Promise<string[]> {
 /**
  * Checks that the world came out as planned, and throws with every
  * difference when it did not: the ledger balances, every customer's
- * records are in their planned states, nothing of the past waits for
- * anybody, the outbox holds nothing unfinished but the one dead event,
- * each ops queue has its work, and the bank and the ledger differ by the
- * two planned breaks alone.
+ * records are in their planned states, one account is frozen, nothing of
+ * the past waits for anybody, the outbox holds nothing unfinished but the
+ * one dead event, each ops queue has its work, and the bank and the ledger
+ * differ by the two planned breaks alone.
  */
 export async function checkWorld(
   db: Executor,
@@ -540,6 +561,7 @@ export async function checkWorld(
 
   problems.push(...(await pastProblems(db, input.now)))
   problems.push(...(await reconciliationProblems(db, input.now)))
+  problems.push(...(await accountProblems(db)))
   problems.push(...(await alertProblems(db)))
 
   if (problems.length > 0) {

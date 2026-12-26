@@ -16,7 +16,7 @@ import type { RecordApproval } from './approvals-query'
  */
 
 /** Said once the server has filed the request. */
-const ASKED =
+export const ASKED =
   'Asked. Nothing has changed yet: it waits for a second person to approve it.'
 
 /** For a confirm dialog, after what the action would do. */

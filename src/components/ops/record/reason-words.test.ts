@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { APPROVAL_LAPSE_REASONS } from '~domain/approvals/request'
 import { HOLD_REASONS } from '~domain/compliance/holds'
 import { CONVERSION_REASONS } from '~domain/conversions/conversion'
+import { FREEZE_REASONS, UNFREEZE_REASONS } from '~domain/customers/freeze'
+import { LEVEL_NOTES } from '~domain/limits/level-gate'
 import { ORDER_CANCEL_NOTES } from '~domain/orders/ops-gate'
 import { ORDER_REASONS } from '~domain/orders/order'
 import { OUTBOX_SWITCH_NOTES } from '~domain/outbox/ops-gate'
@@ -28,6 +30,10 @@ describe('reasonInWords', () => {
       ...RESOLVE_REASONS,
       ...TRAVEL_RULE_REVIEW_REASONS,
       ...TRAVEL_RULE_DECLINE_REASONS,
+      ...FREEZE_REASONS,
+      ...UNFREEZE_REASONS,
+      // The words of this one are its own
+      ...LEVEL_NOTES.filter((note) => note !== 'UNUSUAL_ACTIVITY'),
     ]
     const saidSlowly = codes.filter(
       (code) => reasonInWords(code) === plainWords(code)

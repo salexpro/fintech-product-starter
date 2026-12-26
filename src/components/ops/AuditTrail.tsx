@@ -37,8 +37,10 @@ export function AuditTrail({ trail }: { trail: AuditTrailData | null }) {
       </Section>
     )
   }
-  // A row keeps the ids of the people in it. Those who acted have a name here
-  const names = namesOf(trail.entries.map(({ actor }) => actor))
+  // A row keeps the ids of the people in it, and the answer says who they are
+  const names = namesOf(
+    trail.entries.flatMap(({ actor, people }) => [actor, ...(people ?? [])])
+  )
   return (
     <Section title="Audit trail" flush>
       {trail.truncated && (

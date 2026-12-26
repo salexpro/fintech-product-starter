@@ -25,7 +25,6 @@ import {
   conversionFilters,
   conversionListQueryOptions,
   conversionView,
-  customerConversionsHref,
   DIRECTION_LABELS,
   type ConversionView,
   type OpsConversionSummary,
@@ -77,11 +76,7 @@ const columns: DataTableColumn<OpsConversionSummary>[] = [
     width: '9rem',
     onSmall: 'line',
     cell: ({ customerId, customerName }) => (
-      <CustomerName
-        id={customerId}
-        name={customerName}
-        href={customerConversionsHref(customerId)}
-      />
+      <CustomerName id={customerId} name={customerName} />
     ),
   },
   {

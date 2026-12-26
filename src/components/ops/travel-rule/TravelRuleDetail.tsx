@@ -166,7 +166,6 @@ function RecordView({ record }: { record: TravelRule }) {
   const headingId = useId()
   const { customer, decision } = record
   const name = senderOf(record)
-  const href = customerTransfersHref(customer.id)
   // The buttons stay on the page after one was pressed, with the answer
   const inReview = record.state === 'in_review'
   const [wasInReview, setWasInReview] = useState(inReview)
@@ -176,7 +175,7 @@ function RecordView({ record }: { record: TravelRule }) {
     <>
       <RecordHeader
         title={<>Travel Rule for {amount(record.amount)}</>}
-        owner={name === null ? undefined : { id: customer.id, name, href }}
+        owner={name === null ? undefined : { id: customer.id, name }}
         status={<StatusPill {...travelRulePill(record.state)} />}
       >
         {standingOf(record)}
@@ -191,8 +190,10 @@ function RecordView({ record }: { record: TravelRule }) {
                 businessName: customer.kind === 'business' ? name : null,
                 email: null,
               }}
-              href={href}
-              more="All their transfers"
+              more={{
+                href: customerTransfersHref(customer.id),
+                label: 'All their transfers',
+              }}
             />
             <Section title="Transfer">
               <Facts>

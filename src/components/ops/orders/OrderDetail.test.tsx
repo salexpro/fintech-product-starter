@@ -235,13 +235,13 @@ describe('OrderDetail: the order', () => {
         'It is still open at the broker, and nothing asks about it any more. It waits for a person.'
       )
     ).toBeVisible()
-    const href = '/ops/orders?view=all&id=c0ffee00-0000-4000-8000-000000000001'
-    for (const link of [
-      ...screen.getAllByRole('link', { name: 'Jordan Lee' }),
-      screen.getByRole('link', { name: 'All their orders' }),
-    ]) {
-      expect(link).toHaveAttribute('href', href)
+    const customer = 'c0ffee00-0000-4000-8000-000000000001'
+    for (const link of screen.getAllByRole('link', { name: 'Jordan Lee' })) {
+      expect(link).toHaveAttribute('href', `/ops/customers/${customer}`)
     }
+    expect(
+      screen.getByRole('link', { name: 'All their orders' })
+    ).toHaveAttribute('href', `/ops/orders?view=all&id=${customer}`)
     const terms = section('Order')
     expect(terms).toHaveTextContent(/Filled0 of 2\.5 shares/)
     expect(terms).toHaveTextContent(/Limit price\$10\.0000/)

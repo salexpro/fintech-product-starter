@@ -49,7 +49,7 @@ export const signInAsPersonaContract = defineContract({
   stepUp: null,
   idempotent: false,
   resource: null,
-  rateLimit: { limit: 3, windowSeconds: 60 },
+  rateLimit: { limit: 20, windowSeconds: 60 },
   request: {
     body: z.strictObject({ persona: personaKey }),
   },

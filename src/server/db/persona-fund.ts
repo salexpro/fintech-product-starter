@@ -37,7 +37,7 @@ export type FundableAsset = (typeof FUNDABLE_ASSETS)[number]
 const customerKeys = PERSONAS.filter((persona) =>
   persona.roles.includes('customer')
 ).map((persona) => persona.key)
-/** The same as a list in words: "jordan, sam and dana". */
+/** The same as a list in words: "jordan, sam, dana and casey". */
 const customerNames = `${customerKeys.slice(0, -1).join(', ')} and ${customerKeys.at(-1)}`
 
 export const PERSONA_FUND_USAGE = [

@@ -8,9 +8,9 @@ import { DANA_DEPOSIT, fillingLimit, JORDAN_STORY, QUEUE_STORIES } from './cast'
 
 /**
  * The thirteen weeks before the last days of the world, as data: who did
- * what, and when. Three customers have a life here. Four more only got the
- * money that their part in the last days needs. written.ts turns it into
- * the records the flows would have left.
+ * what, and when. Three customers have a life here. Five more have little
+ * besides the money that their part in the last days needs. written.ts turns
+ * it into the records the flows would have left.
  *
  * Every act is dated in days before a Friday, the last one before the
  * played days (worldTimeline), so a payday is a Friday whatever day the
@@ -30,6 +30,7 @@ export const PAST_PEOPLE = [
   'elena',
   'ines',
   'dana',
+  'casey',
   'tomas',
   'kofi',
   'mara',
@@ -173,6 +174,14 @@ export const PAST: Readonly<Record<PastPerson, readonly Entry[]>> = {
   ],
   /** Dana Ortiz's business has put its first money in. */
   dana: [[22, '15:02', deposit(DANA_DEPOSIT)]],
+  /** Casey Wells keeps some ACUSD, which a stranger goes after. */
+  casey: [
+    [74, '15:41', deposit(1_500_00n)],
+    [61, '17:23', mint(900_00n)],
+    [47, '14:08', buy('ACME', 2n)],
+    [32, '18:55', deposit(620_00n, SAVINGS)],
+    [19, '16:03', withdraw(240_00n)],
+  ],
   // What three others have in the last days, and what they do with it then
   tomas: [[8, '17:26', deposit(QUEUE_STORIES.tomas.deposit)]],
   kofi: [

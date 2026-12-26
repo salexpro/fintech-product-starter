@@ -15,9 +15,13 @@ export function RowLink({ href, children, ...props }: DataTableLinkProps) {
   )
 }
 
+/** The page of a customer. */
+export const customerHref = (customerId: string) =>
+  `/ops/customers/${customerId}`
+
 /**
  * Whose record a row is, by name, with the customer's id in the title. It
- * leads to what else the list has of them.
+ * leads to the page of the customer, which every staff role may open.
  *
  * A name is personal data. A list has one only where its permission also
  * opens the page of a record, which names the customer (customerNames in
@@ -26,15 +30,13 @@ export function RowLink({ href, children, ...props }: DataTableLinkProps) {
 export function CustomerName({
   id,
   name,
-  href,
 }: {
   id: string
   name: string | null
-  href: string
 }) {
   return (
     <Link
-      href={href}
+      href={customerHref(id)}
       title={id}
       className="rounded-control underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
     >

@@ -13,7 +13,7 @@ import { appEnv, databaseUrl, onTigerBeetle } from './settings'
  *
  * The global setup builds the template once per run, the way a local
  * database is built: `pnpm db:migrate`, then `pnpm db:seed`, which adds
- * the reference data and the six personas with no balances: it adds
+ * the reference data and the seven personas with no balances: it adds
  * the personas only to a database on this machine (localhost, 127.0.0.1
  * or ::1, src/server/demo/where-people-go.ts), and the setup checks
  * that they are there. Before the

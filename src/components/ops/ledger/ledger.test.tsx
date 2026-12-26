@@ -460,6 +460,10 @@ describe('JournalDetail', () => {
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(
       /^Deposit initiated$/
     )
+    // Two lines of one customer, and one way to their page
+    expect(
+      screen.getByRole('link', { name: 'Open the customer' })
+    ).toHaveAttribute('href', `/ops/customers/${customer.account.customerId}`)
   })
 
   it('says when there is no such journal', async () => {

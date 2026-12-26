@@ -452,6 +452,13 @@ export const auditTrailEntrySchema = z
         description:
           'A few plain fields, before and after. Provider answers, errors and anything nested are never here.',
       }),
+    people: z
+      .array(z.object({ id: z.string(), name: z.string().nullable() }))
+      .optional()
+      .meta({
+        description:
+          'Who the user ids in `changes` are, such as who asked for it. Left out when there are none.',
+      }),
   })
   .meta({ id: 'AuditTrailEntry' })
 

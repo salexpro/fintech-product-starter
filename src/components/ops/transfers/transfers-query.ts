@@ -58,9 +58,6 @@ export const transferListQueryOptions = (query: TransferListQuery) =>
     readPolicy('listOpsTransfers')
   )
 
-/** The start of every key of the lists, to refresh them all at once. */
-export const transferListsKey = ['get', '/api/ops/v1/transfers'] as const
-
 /** How each state the product keeps is shown to staff, with a pill of the kit. */
 export const TRANSFER_STATE_PILLS = {
   created: { status: 'pending', label: 'Created' },

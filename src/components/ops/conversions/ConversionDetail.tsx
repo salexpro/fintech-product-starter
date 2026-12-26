@@ -39,7 +39,9 @@ import {
 } from './conversions-query'
 
 /** The two sides of it: what goes in, and what comes out. */
-function sidesOf(conversion: OpsConversion) {
+export function sidesOf(
+  conversion: Pick<OpsConversion, 'direction' | 'usdAmount' | 'acusdAmount'>
+) {
   const usd = (
     <AmountDisplay value={conversion.usdAmount} {...amountDisplayOf('USD')} />
   )
@@ -124,7 +126,6 @@ function ConversionView({ conversion }: { conversion: OpsConversion }) {
   const headingId = useId()
   const { customer } = conversion
   const { from, into } = sidesOf(conversion)
-  const href = customerConversionsHref(customer.id)
   // The button stays on the page after its answer, also when it ended
   const [wasOpen] = useState(() => !isConversionFinal(conversion.state))
 
@@ -136,7 +137,7 @@ function ConversionView({ conversion }: { conversion: OpsConversion }) {
             Conversion of {from} to {into}
           </>
         }
-        owner={{ id: customer.id, name: conversion.customerName, href }}
+        owner={{ id: customer.id, name: conversion.customerName }}
         status={
           <>
             <StatusPill
@@ -159,8 +160,10 @@ function ConversionView({ conversion }: { conversion: OpsConversion }) {
           <>
             <CustomerCard
               customer={namedCustomer(customer, conversion.customerName)}
-              href={href}
-              more="All their conversions"
+              more={{
+                href: customerConversionsHref(customer.id),
+                label: 'All their conversions',
+              }}
             />
             <Issuer conversion={conversion} />
           </>

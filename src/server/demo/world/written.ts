@@ -139,7 +139,7 @@ import type { DatedAct, PastAct, PastPerson } from './past'
  * What happened in the world and is over, written at once and not played:
  * the three months before its last days, and Jordan's last afternoon.
  *
- * Played, its 59 records make about 24,000 round trips: each goes through
+ * Played, its 64 records make about 26,000 round trips: each goes through
  * the outbox, and background work runs again every time the clock moves.
  * At 5 ms each that is two minutes, and the reset has fifty seconds. So
  * this works out what the flows would have left, act by act, and writes it

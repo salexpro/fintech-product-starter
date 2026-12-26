@@ -9,7 +9,7 @@ import {
   type AuditEntityType,
   type AuditSeverity,
 } from '~domain/audit/types'
-import { auditChanges } from '~domain/ops/audit-summary'
+import { auditChanges, peopleIn } from '~domain/ops/audit-summary'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import type { AuthAdapter } from '~server/auth/adapter'
 import type { Executor } from '~server/db/client'
@@ -19,6 +19,7 @@ import type {
   auditEntrySummarySchema,
 } from '~server/http/contracts/ops-system'
 import { ApiProblem } from '~server/http/problem'
+import { changesWithPeople } from '~server/ops/audit-trail'
 import { auditRowNotAboutViewer } from '~server/ops/own-records'
 import { namesOf } from '~server/outbox/ops-shared'
 
@@ -72,15 +73,16 @@ export function decodeAuditCursor(text: string): bigint | null {
 async function peopleNames(
   db: Executor,
   auth: AuthAdapter,
-  rows: readonly AuditRow[]
+  rows: readonly AuditRow[],
+  /** Others whose names are needed too. */
+  others: readonly string[] = []
 ) {
-  return namesOf(
-    db,
-    auth,
-    rows.flatMap((row) =>
+  return namesOf(db, auth, [
+    ...rows.flatMap((row) =>
       PEOPLE.includes(row.actorType) && row.actorId ? [row.actorId] : []
-    )
-  )
+    ),
+    ...others,
+  ])
 }
 
 function summaryOf(
@@ -173,9 +175,10 @@ export async function auditEntryView(
       detail: 'There is no audit row with this id.',
     })
   }
-  const names = await peopleNames(db, input.auth, [row])
+  const changes = auditChanges(row.before, row.after)
+  const names = await peopleNames(db, input.auth, [row], peopleIn(changes))
   return {
     ...summaryOf(row, names),
-    changes: auditChanges(row.before, row.after),
+    ...changesWithPeople(changes, (id) => names.get(id) ?? null),
   }
 }

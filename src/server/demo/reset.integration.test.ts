@@ -851,7 +851,7 @@ describe('resetDemo', () => {
     // About two seconds next to the database. The bound leaves room for a
     // machine running other tests at the same time
     expect(result.durationMs).toBeLessThan(20_000)
-    // Measured at about 2,750. At 5 ms a round trip the limit is under 18
+    // Measured at about 3,100. At 5 ms a round trip the limit is under 18
     // seconds of a 60 second function
     expect(statements).toBeLessThan(3_500)
     // The busy day is gone, and the world is back

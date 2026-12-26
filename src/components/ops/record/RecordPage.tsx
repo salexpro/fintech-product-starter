@@ -113,8 +113,6 @@ export function RecordPage<Data>({
 export interface RecordOwner {
   id: string
   name: string | null
-  /** What else there is of them. */
-  href: string
 }
 
 /**

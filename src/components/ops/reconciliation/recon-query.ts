@@ -50,13 +50,6 @@ export const breakQueryOptions = (breakId: string) =>
     readPolicy('getReconBreak')
   )
 
-/** The start of every key a resolved break changes. */
-export const reconListKeys = [
-  ['get', '/api/ops/v1/reconciliation/statements'],
-  ['get', '/api/ops/v1/reconciliation/statements/{statementId}'],
-  ['get', '/api/ops/v1/reconciliation/breaks'],
-] as const
-
 // The bank's days are days in UTC. Times are shown in UTC here, so a
 // line never seems to be on another day than its statement.
 const day = new Intl.DateTimeFormat('en-US', {

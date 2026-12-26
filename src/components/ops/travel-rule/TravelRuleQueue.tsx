@@ -3,11 +3,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 
-import { Button, shortenId, StatusPill, type DataTableColumn } from '@acme/ui'
+import { Button, StatusPill, type DataTableColumn } from '@acme/ui'
 import { FilterBar } from '~components/data/FilterBar'
 import { RecordTable } from '~components/data/RecordTable'
 import { amountDisplayOf, formatListTime } from '~components/ops/format'
-import { RowLink, Waited } from '~components/ops/list-parts'
+import { CustomerName, RowLink, Waited } from '~components/ops/list-parts'
 import { Toolbar } from '~components/ops/ListPage'
 import { TRAVEL_RULE_STATE_LABELS } from '~domain/travel-rule/ops-gate'
 import { TRAVEL_RULE_STATES } from '~domain/travel-rule/record'
@@ -52,12 +52,9 @@ const customer: Column = {
   header: 'Customer',
   width: '10rem',
   onSmall: 'line',
-  cell: ({ customerId, customerName }) =>
-    customerName === null ? (
-      <code title={customerId}>{shortenId(customerId)}</code>
-    ) : (
-      <span title={customerId}>{customerName}</span>
-    ),
+  cell: ({ customerId, customerName }) => (
+    <CustomerName id={customerId} name={customerName} />
+  ),
 }
 
 /**

@@ -6,25 +6,16 @@ import { CustomerName, RowLink, Waited } from './list-parts'
 const CUSTOMER = 'c0ffee00-0000-4000-8000-00000000abcd'
 
 describe('CustomerName', () => {
-  it('names the customer, and has the whole id in the title', () => {
-    render(
-      <CustomerName
-        id={CUSTOMER}
-        name="Jordan Lee"
-        href={`/ops/transfers?view=all&customer=${CUSTOMER}`}
-      />
-    )
+  it('names the customer, leads to their page, and has the whole id in the title', () => {
+    render(<CustomerName id={CUSTOMER} name="Jordan Lee" />)
     const link = screen.getByRole('link', { name: 'Jordan Lee' })
     expect(link).toHaveAttribute('title', CUSTOMER)
-    expect(link).toHaveAttribute(
-      'href',
-      `/ops/transfers?view=all&customer=${CUSTOMER}`
-    )
+    expect(link).toHaveAttribute('href', `/ops/customers/${CUSTOMER}`)
     expect(link).not.toHaveTextContent('c0ffee')
   })
 
   it('has the short id of a customer nothing names', () => {
-    render(<CustomerName id={CUSTOMER} name={null} href="/ops/orders" />)
+    render(<CustomerName id={CUSTOMER} name={null} />)
     expect(screen.getByRole('link')).toHaveTextContent('c0ffee…abcd')
   })
 })

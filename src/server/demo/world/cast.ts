@@ -150,6 +150,12 @@ export const MARA_WALLET = {
   address: '0x5eed000000000000000000000000000000000a11',
 } as const
 
+/** The address a stranger saved in Casey Wells's account, made up. */
+export const STRANGER_WALLET = {
+  label: 'New wallet',
+  address: '0x5eed000000000000000000000000000000000bad',
+} as const
+
 const SHARE = 1_000_000n
 
 /**
@@ -189,7 +195,7 @@ export const JORDAN_STORY = {
   parkedWithdrawal: 90_17n,
 } as const
 
-/** The amounts of the made-up customers' stories. */
+/** The amounts of the other customers' stories. */
 export const QUEUE_STORIES = {
   tomas: { deposit: 900_00n, heldWithdrawal: 640_66n },
   priya: { lateReturnedDeposit: 600_14n, withdrawal: 560_00n },
@@ -203,6 +209,8 @@ export const QUEUE_STORIES = {
   },
   ines: { deposit: 700_00n, withdrawal: 320_00n },
   mara: { deposit: 300_00n, mint: 200_00n, send: 85_000000n },
+  /** What a stranger sent from the account: one left, and one was stopped. */
+  casey: { gone: 350_000000n, stopped: 480_000000n },
 } as const
 
 /** A credit on the bank's statement that no record of ours fits. */

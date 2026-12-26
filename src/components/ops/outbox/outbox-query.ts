@@ -73,14 +73,6 @@ export const emergencyStopQueryOptions = () =>
     ...readPolicy('listOutboxSwitches'),
   })
 
-/** The start of the keys of every outbox read, to refresh them at once. */
-export const outboxReadKeys = [
-  ['get', SUMMARY],
-  ['get', EVENTS],
-  ['get', SWITCHES],
-  emergencyStopQueryKey,
-] as const
-
 /** How each status of an event is shown, with a pill of the kit. */
 export const OUTBOX_STATUS_PILLS = {
   pending: { status: 'pending', label: 'Pending' },

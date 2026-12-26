@@ -616,6 +616,9 @@ describe('the page of a customer', () => {
       riley.id,
       avery.id,
     ])
+    // It is in the log alone: the trail of the page is about the account
+    const { auditTrail } = await page(avery, customerId)
+    expect(auditTrail).toEqual({ entries: [], truncated: false })
     // The log cannot be changed, so an old look is one written as old
     const { customerId: other } = await customer()
     await t.db.insert(auditLog).values({

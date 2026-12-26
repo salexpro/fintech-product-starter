@@ -2,6 +2,7 @@ import type { Viewport } from 'next'
 import type { ReactNode } from 'react'
 
 import { AreaNotice } from '~components/app/AreaNotice'
+import { PausedLine } from '~components/app/PausedLine'
 import { Shell } from '~components/app/Shell'
 import type { ShellTab } from '~components/app/TabBar'
 import { AppProviders } from '~components/providers/AppProviders'
@@ -63,8 +64,9 @@ export default async function CustomerLayout({
   if (access.status !== 'ready') {
     return <AreaNotice kind={access.status} standalone />
   }
-  // Read for one link. When it cannot be read the link is missing, and the
-  // rest of the app is not
+  // For one link and one line. When it cannot be read both are missing, and
+  // the rest of the app is not. Read once for each load: a freeze and its end
+  // both sign the customer out
   const customer = await getPageCustomer(access.session.user.id).catch(
     () => null
   )
@@ -81,6 +83,7 @@ export default async function CustomerLayout({
       demoCaps={demoMode()}
     >
       <Shell home="/app" links={links} tabs={TABS} user={access.session.user}>
+        {customer?.status === 'restricted' && <PausedLine />}
         {children}
       </Shell>
     </AppProviders>

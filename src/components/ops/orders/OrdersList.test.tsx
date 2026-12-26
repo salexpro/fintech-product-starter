@@ -164,15 +164,12 @@ describe('OrdersList: the views', () => {
     ])
   })
 
-  it('leads from a customer to all of their orders', async () => {
+  it('leads from a customer to their page', async () => {
     renderList()
     const [customer] = await screen.findAllByRole('link', {
       name: 'Jordan Lee',
     })
-    expect(customer).toHaveAttribute(
-      'href',
-      `/ops/orders?view=all&id=${CUSTOMER}`
-    )
+    expect(customer).toHaveAttribute('href', `/ops/customers/${CUSTOMER}`)
   })
 
   it('keeps the view in the URL, and Back returns to the one before', async () => {

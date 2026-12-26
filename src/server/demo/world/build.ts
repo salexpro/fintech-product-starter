@@ -25,6 +25,7 @@ import { writeAudit } from '~server/audit/write'
 import { getAuthAdapter } from '~server/auth'
 import { submitBusinessApplication } from '~server/business/customer'
 import type { Customer } from '~server/customers/customers'
+import { freezeAccount } from '~server/customers/freeze'
 import type { Tx } from '~server/db/client'
 import { alerts, webhookEndpoints } from '~server/db/schema'
 import { getRouteRuntime, withRouteRuntime } from '~server/http/runtime'
@@ -62,6 +63,7 @@ import {
   neverFillingLimit,
   NOOR_ANSWERS,
   QUEUE_STORIES,
+  STRANGER_WALLET,
   WORLD_CUSTOMERS,
   worldCustomer,
   UNKNOWN_CREDIT,
@@ -107,11 +109,13 @@ import { writeActs, writeStatements } from './written'
  *      again, so by `now` it is past the age at which the broker is
  *      polled, and stuck. The withdrawal's first event dies. The bank
  *      keeps a fee from a deposit of Elena's and books a credit nobody
- *      here knows: the two reconciliation breaks.
+ *      here knows: the two reconciliation breaks. A stranger is in the
+ *      account of Casey Wells, and saves an address.
  *   B. A day and more before `now`: Elena converts dollars, and nobody
  *      asks the issuer again, so the conversion is stuck too.
  *   C. The half hour before `now`: what is still open, for Jordan Lee and
- *      in the ops queues.
+ *      in the ops queues. The stranger sends ACUSD to that address, and
+ *      Riley Chen freezes the account before the second send has left.
  *
  * What Jordan did on the afternoon between B and C is over by then, and is
  * written as the past is.
@@ -298,7 +302,10 @@ const NEW_PEOPLE = ['noor', 'mila'] as const
 
 /** Everybody else who has a customer record and does something. */
 type PersonKey =
-  Exclude<WorldCustomerKey, (typeof NEW_PEOPLE)[number]> | 'jordan' | 'dana'
+  | Exclude<WorldCustomerKey, (typeof NEW_PEOPLE)[number]>
+  | 'jordan'
+  | 'dana'
+  | 'casey'
 type People = Record<PersonKey, Customer>
 
 /** The customers who were here before, one account a day. */
@@ -306,6 +313,7 @@ async function openPeople(world: World): Promise<People> {
   const people: Partial<People> = {
     jordan: await customerOf(world, persona('jordan').id),
     dana: await customerOf(world, persona('dana').id),
+    casey: await customerOf(world, persona('casey').id),
   }
   for (const person of WORLD_CUSTOMERS) {
     if ((NEW_PEOPLE as readonly string[]).includes(person.key)) continue
@@ -387,9 +395,10 @@ async function forgottenStop(world: World) {
  * Stretch A. Elena Ruiz places a limit order the market never reaches,
  * and nobody asks the broker about it again. Ines Moreau asks for a
  * withdrawal while screening is down, and its first event dies. Kofi
- * Mensah adds his own wallet, and Mara Lind her account at another
- * provider. Both are past their cool-off by now. The bank keeps 1.00 of
- * a deposit (.18) and books a credit of its own.
+ * Mensah adds a wallet, Mara Lind an account at another provider,
+ * and a stranger one in the account of Casey Wells. All are past their
+ * cool-off by now. The bank keeps 1.00 of a deposit (.18) and books a
+ * credit of its own.
  */
 async function longAgo(world: World, people: People) {
   const { elena, ines } = QUEUE_STORIES
@@ -415,6 +424,7 @@ async function longAgo(world: World, people: People) {
     })
   const kofi = await addWallet(people.kofi, KOFI_WALLET, 'self_hosted')
   const mara = await addWallet(people.mara, MARA_WALLET, 'provider')
+  const stranger = await addWallet(people.casey, STRANGER_WALLET, 'self_hosted')
   await deposit(world, people.elena, elena.depositWithFee)
   await statementSandbox()?.addLine({
     ...UNKNOWN_CREDIT,
@@ -432,7 +442,7 @@ async function longAgo(world: World, people: People) {
   await markEventDead(world, TRANSFER_AGGREGATE, held.id, screeningDown())
   // The order goes to the broker, and then nobody asks about it
   await drainOnly(world)
-  return { kofi: kofi.id, mara: mara.id }
+  return { kofi: kofi.id, mara: mara.id, stranger: stranger.id }
 }
 
 /** Stretch B. Elena Ruiz converts dollars, and nobody asks the issuer again. */
@@ -445,12 +455,12 @@ async function dayAgo(world: World, people: People) {
 async function recent(
   world: World,
   people: People,
-  wallets: { kofi: string; mara: string },
+  wallets: { kofi: string; mara: string; stranger: string },
   roundMs: number
 ) {
   const { jordan } = people
   const story = JORDAN_STORY
-  const { tomas, priya, kofi, mara } = QUEUE_STORIES
+  const { tomas, priya, kofi, mara, casey } = QUEUE_STORIES
 
   // Round 0. Jordan and Priya Nair ask for money from their banks, and
   // Noor Haddad and Mila Brandt sign up and ask to be verified. What
@@ -466,7 +476,7 @@ async function recent(
   // the check has sent Noor Haddad to a reviewer, and the checks of Mila
   // Brandt's business have reported. Jordan places an order that waits,
   // Priya spends what came in, and screening holds what Tomas Varga takes
-  // out.
+  // out. The stranger sends the first ACUSD out of Casey Wells's account.
   await nextRound(world, roundMs)
   await buy(world, jordan, {
     ...story.openBuy,
@@ -475,6 +485,7 @@ async function recent(
   const parked = await withdraw(world, jordan, story.parkedWithdrawal, CHECKING)
   await withdraw(world, people.tomas, tomas.heldWithdrawal, SAVINGS)
   await withdraw(world, people.priya, priya.withdrawal, SAVINGS)
+  await send(world, people.casey, casey.gone, wallets.stranger)
   // Screening clears the payouts, which then wait for their turn. The
   // bank is down for every try of one of them (.17), and by the time
   // its turn comes the outbox has tried it all it will
@@ -487,14 +498,29 @@ async function recent(
   // returned deposit's webhook, whose first try it answered with a 503.
   // Kofi Mensah sends ACUSD to a wallet while the custodian is down
   // (.17), and Mara Lind to a provider the Travel Rule vendor cannot
-  // reach.
+  // reach. The stranger sends more, Casey Wells calls, and Riley Chen
+  // freezes the account: what has not left stops at its hand-over.
   await nextRound(world, roundMs)
   const sent = await send(world, people.kofi, kofi.send, wallets.kofi)
   await send(world, people.mara, mara.send, wallets.mara)
+  await send(world, people.casey, casey.stopped, wallets.stranger)
   await drainOnly(world, [TRANSFER_EVENTS.cleared])
   await onItsLastTry(world, TRANSFER_AGGREGATE, sent.id)
+  await freezeCasey(world, people.casey)
   await runWork(world)
   await askToFail(world, people.kofi, sent.id)
+}
+
+/** Riley Chen freezes the account of Casey Wells, who called. */
+async function freezeCasey(world: World, casey: Customer) {
+  await freezeAccount(world.tx, {
+    customerId: casey.id,
+    reason: 'TAKEOVER_REPORTED',
+    actor: { type: 'operator', id: persona('riley').id },
+    auth: getAuthAdapter(),
+    requestId: 'demo-world',
+  })
+  world.clock.pause()
 }
 
 /**

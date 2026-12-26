@@ -75,7 +75,6 @@ export const deliveryQueryOptions = (deliveryId: string) =>
 /** The starts of the keys of the lists, to refresh them after a change. */
 export const keyListsKey = ['get', KEYS] as const
 export const endpointListsKey = ['get', ENDPOINTS] as const
-export const deliveryListsKey = ['get', DELIVERIES] as const
 
 export const KEY_STATE_PILLS = {
   active: { status: 'settled', label: 'Active' },

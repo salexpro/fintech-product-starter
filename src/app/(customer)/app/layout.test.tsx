@@ -4,11 +4,17 @@ import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Permission } from '~domain/authz/permissions'
+import { INELIGIBLE_REASON_COPY } from '~domain/eligibility/capabilities'
 
 const state = vi.hoisted(() => ({
   pathname: '/app',
   permissions: [] as Permission[],
-  customer: async (): Promise<{ kind: 'person' | 'business' } | null> => null,
+  customer: null as {
+    kind?: 'person' | 'business'
+    status?: 'active' | 'restricted' | 'closed'
+  } | null,
+  /** The customer cannot be read. */
+  unreadable: false,
 }))
 
 vi.mock('next/navigation', () => ({ usePathname: () => state.pathname }))
@@ -25,7 +31,10 @@ vi.mock('~server/pages/access', () => ({
   meOf: () => null,
 }))
 vi.mock('~server/pages/customer', () => ({
-  getPageCustomer: () => state.customer(),
+  getPageCustomer: async () => {
+    if (state.unreadable) throw new Error('no database')
+    return state.customer
+  },
 }))
 vi.mock('~server/demo/authenticator', () => ({
   showsDemoAuthenticator: () => false,
@@ -59,7 +68,8 @@ const currentOf = (nav: HTMLElement) =>
 
 beforeEach(() => {
   state.permissions = []
-  state.customer = async () => ({ kind: 'person' })
+  state.customer = { kind: 'person', status: 'active' }
+  state.unreadable = false
 })
 
 /** Every page of the area, as its path: "/app/trade/x". */
@@ -122,16 +132,14 @@ describe('the frame of the app', () => {
   })
 
   it('leads a business to its verification from the bar', async () => {
-    state.customer = async () => ({ kind: 'business' })
+    state.customer = { kind: 'business' }
     const { bar } = await show('/app/business')
     expect(namesOf(bar).at(-1)).toBe('Your business')
     expect(currentOf(bar)).toEqual(['Your business'])
   })
 
   it('is there without that link when the customer cannot be read', async () => {
-    state.customer = async () => {
-      throw new Error('no database')
-    }
+    state.unreadable = true
     const { bar } = await show('/app')
     expect(namesOf(bar)).toHaveLength(6)
     expect(screen.getByText('the page')).toBeVisible()
@@ -141,5 +149,32 @@ describe('the frame of the app', () => {
     state.permissions = ['ops:console:access']
     const { bar } = await show('/app')
     expect(namesOf(bar)).toContain('Ops console')
+  })
+})
+
+describe('the line over every page of a frozen account', () => {
+  const line = () => screen.queryByText(/^Your account is paused/)
+
+  it('says the words of the API, with a way to support, and never why', async () => {
+    state.customer = { status: 'restricted' }
+    await show('/app/orders')
+    expect(line()).toHaveTextContent(INELIGIBLE_REASON_COPY.ACCOUNT_RESTRICTED)
+    expect(
+      screen.getByRole('link', { name: 'Contact support' })
+    ).toHaveAttribute('href', 'mailto:support@example.org')
+    // The first thing of the page, before what it is about
+    expect(line()!.compareDocumentPosition(screen.getByText('the page'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+  })
+
+  it.each([
+    ['an account that is open', { status: 'active' as const }],
+    ['one that is closed, which its forms say', { status: 'closed' as const }],
+    ['staff, who have none', null],
+  ])('is not there for %s', async (_, customer) => {
+    state.customer = customer
+    await show('/app')
+    expect(line()).toBeNull()
   })
 })

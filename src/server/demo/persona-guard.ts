@@ -5,6 +5,7 @@ import { and, eq } from 'drizzle-orm'
 import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
 import {
   DEMO_PERSON_FIXED_COPY,
+  FREEZABLE_PERSONA_ID,
   isDemoPersonaId,
 } from '~domain/demo/person-fixed'
 import type { Executor } from '~server/db/client'
@@ -13,7 +14,7 @@ import { ApiProblem } from '~server/http/problem'
 
 import { PERSONA_ADDRESSES } from '~server/db/seed'
 
-import { WORLD_CUSTOMERS } from './world/cast'
+import { STRANGER_WALLET, WORLD_CUSTOMERS } from './world/cast'
 
 /**
  * What makes a demo person cannot be changed through the API in demo
@@ -36,17 +37,22 @@ const refuse = (detail: string) =>
  * Whether a customer is one whom every visitor shares: a persona, or a
  * made-up customer of the world, who leaves something for staff to work on.
  * Freezing one would take that away from everybody else until the reset, so
- * the gate of a customer refuses it in the demo (src/server/customers).
+ * the gate of a customer refuses it in the demo (src/server/customers). The
+ * one who is there to be frozen and let go on is left out.
  */
 export const isSharedByVisitors = (userId: string): boolean =>
-  isDemoPersonaId(userId) ||
-  WORLD_CUSTOMERS.some((customer) => customer.id === userId)
+  userId !== FREEZABLE_PERSONA_ID &&
+  (isDemoPersonaId(userId) ||
+    WORLD_CUSTOMERS.some((customer) => customer.id === userId))
+
+/** The addresses the seed gives a persona, and the one a stranger left. */
+const WORLD_ADDRESSES = [...PERSONA_ADDRESSES, STRANGER_WALLET]
 
 /**
  * Whether an address of a persona is one the demo world gives them:
- * one of PERSONA_ADDRESSES, by its name and its address. A visitor
+ * one of WORLD_ADDRESSES, by its name and its address. A visitor
  * cannot add one like it in the demo, where a name is a choice from a
- * list that holds neither of theirs.
+ * list that holds none of theirs.
  */
 async function cameWithTheWorld(
   db: Executor,
@@ -68,7 +74,7 @@ async function cameWithTheWorld(
     )
   return (
     destination !== undefined &&
-    PERSONA_ADDRESSES.some(
+    WORLD_ADDRESSES.some(
       (world) =>
         world.label === destination.label &&
         world.address.toLowerCase() === destination.address.toLowerCase()

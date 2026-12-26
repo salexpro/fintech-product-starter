@@ -29,7 +29,6 @@ import {
   RecordLayout,
   RecordPage,
 } from '~components/ops/record/RecordPage'
-import { customerTransfersHref } from '~components/ops/transfers/transfers-query'
 import {
   BUSINESS_ACTIVITY_LABELS,
   CONTROL_TYPE_LABELS,
@@ -374,10 +373,7 @@ function KybView({
       <RecordLayout
         aside={
           <>
-            <CustomerCard
-              customer={{ id: customerId, ...applicant }}
-              href={customerTransfersHref(customerId)}
-            />
+            <CustomerCard customer={{ id: customerId, ...applicant }} />
             <Section title="Application">
               <Facts>
                 <Fact label="Owner from">

@@ -386,14 +386,13 @@ describe('TransferDetail: what it shows', () => {
       /ToSavings, Sample Credit Union\*\*\*\*9073/
     )
     expect(screen.getByTitle(`payout:${TRANSFER_ID}`)).toBeVisible()
-    // The title and the card lead to what else there is of them
-    const href = `/ops/transfers?view=all&customer=${CUSTOMER_ID}`
-    for (const link of [
-      ...screen.getAllByRole('link', { name: 'Jordan Lee' }),
-      screen.getByRole('link', { name: 'All their transfers' }),
-    ]) {
-      expect(link).toHaveAttribute('href', href)
+    // The title and the card lead to their page, and the card to the list
+    for (const link of screen.getAllByRole('link', { name: 'Jordan Lee' })) {
+      expect(link).toHaveAttribute('href', `/ops/customers/${CUSTOMER_ID}`)
     }
+    expect(
+      screen.getByRole('link', { name: 'All their transfers' })
+    ).toHaveAttribute('href', `/ops/transfers?view=all&customer=${CUSTOMER_ID}`)
     // The records
     expect(
       screen.getByRole('link', { name: 'Withdrawal locked' })

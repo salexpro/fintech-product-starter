@@ -102,6 +102,32 @@ describe('AuditTrail', () => {
     expect(unknown.nextElementSibling).toHaveTextContent('user_gone')
   })
 
+  it('names who asked for it, also when they did nothing to the record themselves', () => {
+    render(
+      <AuditTrail
+        trail={{
+          entries: [
+            entry({
+              changes: [
+                {
+                  field: 'requestedBy',
+                  label: 'Asked for by',
+                  before: null,
+                  after: 'user_avery',
+                },
+              ],
+              people: [{ id: 'user_avery', name: 'Avery Kim' }],
+            }),
+          ],
+          truncated: false,
+        }}
+      />
+    )
+    expect(
+      within(region()).getByText('Asked for by').nextElementSibling
+    ).toHaveTextContent(/^Avery Kim$/)
+  })
+
   it('shows a field that did not change once, never "x to x"', () => {
     render(
       <AuditTrail

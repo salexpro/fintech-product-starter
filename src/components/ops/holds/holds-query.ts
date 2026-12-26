@@ -32,8 +32,8 @@ export const holdQueryOptions = (holdId: string) =>
     readPolicy('getHold')
   )
 
-/** The start of every key of the hold lists, to refresh them all at once. */
-export const holdListsKey = ['listHolds'] as const
+/** The start of every key of the hold lists. */
+const holdListsKey = ['listHolds'] as const
 
 /** One page of one list of holds: the filters, and where the page starts. */
 export interface HoldListPage {

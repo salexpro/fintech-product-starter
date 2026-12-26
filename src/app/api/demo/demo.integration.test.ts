@@ -820,13 +820,13 @@ describe('signing in as a persona', () => {
     })
   })
 
-  it('limits the rate per address to what a person needs: three a minute', async () => {
+  it('takes an office that looks at the demo together: twenty a minute from one address', async () => {
     const from = '192.0.2.44'
     const statuses: number[] = []
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 21; i += 1) {
       statuses.push((await signIn('avery', { from })).status)
     }
-    expect(statuses).toEqual([200, 200, 200, 429])
+    expect(statuses).toEqual([...Array<number>(20).fill(200), 429])
     // Another address is not held back
     expect((await signIn('avery', { from: '192.0.2.45' })).status).toBe(200)
   })
@@ -876,10 +876,11 @@ describe('the demo authenticator', () => {
 
   const withAuthenticator = PERSONAS.filter((persona) => persona.authenticator)
 
-  it('is there for five of the personas', () => {
+  it('is there for all of the personas but Sam, who is new', () => {
     expect(withAuthenticator.map((persona) => persona.key)).toEqual([
       'jordan',
       'dana',
+      'casey',
       'riley',
       'morgan',
       'avery',

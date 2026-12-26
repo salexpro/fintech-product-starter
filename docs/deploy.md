@@ -173,7 +173,7 @@ database is the one it migrated.
 
 The reset route builds the demo world on a database that holds nobody,
 or only the personas, and is not yet marked as the demo's: the
-reference data, the six personas, their history, and the record that
+reference data, the seven personas, their history, and the record that
 makes the database the demo's, in one transaction. Make that call from
 GitHub, which holds the secret:
 

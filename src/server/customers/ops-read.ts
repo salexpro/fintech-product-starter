@@ -64,6 +64,7 @@ import type { Customer } from './customers'
 import { businessesNamed, businessNamesOf } from './legal-name'
 import { customerActions, type CustomerViewer } from './ops-freeze'
 import { underWayOf } from './under-way'
+import { CUSTOMER_VIEWED } from './viewed'
 
 /**
  * What the ops console reads of customers: the list, the search and the
@@ -544,6 +545,8 @@ async function pageOf(
       targetId: customer.id,
       permissions,
       auth,
+      // A page that is open all day would tell of little else
+      except: [CUSTOMER_VIEWED],
     }),
   }
 }

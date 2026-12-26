@@ -180,7 +180,6 @@ function Broker({ order }: { order: OpsOrder }) {
 function OrderView({ order }: { order: OpsOrder }) {
   const headingId = useId()
   const { customer } = order
-  const href = customerOrdersHref(customer.id)
   // The button stays on the page after it ended the order, with the answer
   const [wasOpen] = useState(() => !isOrderFinal(order.state))
 
@@ -188,7 +187,7 @@ function OrderView({ order }: { order: OpsOrder }) {
     <>
       <RecordHeader
         title={orderTitle(order)}
-        owner={{ id: customer.id, name: order.customerName, href }}
+        owner={{ id: customer.id, name: order.customerName }}
         status={
           <>
             <StatusPill
@@ -208,8 +207,10 @@ function OrderView({ order }: { order: OpsOrder }) {
           <>
             <CustomerCard
               customer={namedCustomer(customer, order.customerName)}
-              href={href}
-              more="All their orders"
+              more={{
+                href: customerOrdersHref(customer.id),
+                label: 'All their orders',
+              }}
             />
             <Broker order={order} />
           </>

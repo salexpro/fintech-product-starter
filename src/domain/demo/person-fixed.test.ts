@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { DEMO_PERSON_FIXED_COPY, isDemoPersonaId } from './person-fixed'
-import { PERSONAS } from './personas'
+import {
+  DEMO_PERSON_FIXED_COPY,
+  FREEZABLE_PERSONA_ID,
+  isDemoPersonaId,
+} from './person-fixed'
+import { PERSONAS, personaByKey } from './personas'
 
 describe('isDemoPersonaId', () => {
   it('knows every demo person, and nobody else', () => {
@@ -20,5 +24,11 @@ describe('the refusals', () => {
       expect(copy).not.toMatch(/[–—]/)
     }
     expect(DEMO_PERSON_FIXED_COPY.signIn).toMatch(/start as a new customer/)
+  })
+
+  it('name the person whose account can be frozen instead', () => {
+    const casey = personaByKey('casey')!
+    expect(casey.id).toBe(FREEZABLE_PERSONA_ID)
+    expect(DEMO_PERSON_FIXED_COPY.freeze).toContain(casey.name)
   })
 })

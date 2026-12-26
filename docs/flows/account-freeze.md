@@ -6,7 +6,9 @@ one press. Later somebody else looks at it and lets it go on.
 
 A frozen account has the status `restricted`. The customer can sign in and
 see everything, and can move nothing. The decision behind it is in
-[ADR 0026](../adr/0026-one-person-freezes-two-let-it-go-on.md).
+[ADR 0026](../adr/0026-one-person-freezes-two-let-it-go-on.md), and what to do
+when it happens is in the runbook
+[An account was taken over](../runbooks/account-takeover.md).
 
 ## Who may
 
@@ -23,7 +25,8 @@ own account: to them it does not exist.
 
 The reason comes from a list in `src/domain/customers/freeze.ts`, and goes
 into the audit log and the story on the page. The customer is told that the
-account is paused, and never why.
+account is paused, in one line over every page of the app
+(`src/components/app/PausedLine.tsx`), and never why.
 
 ## What a freeze does
 
@@ -168,7 +171,10 @@ with the ledger in TigerBeetle, the balances. A part that has a screen of its
 own needs the permission of that screen and is `null` without it.
 
 Opening the page writes an audit row, `customers.customer.viewed`, once an
-hour for each member of staff.
+hour for each member of staff. It is in the audit log and not in the trail of
+the page, which is about the account.
+
+How the two look is in [the console](../ops.md#customers).
 
 ## What it does not do
 

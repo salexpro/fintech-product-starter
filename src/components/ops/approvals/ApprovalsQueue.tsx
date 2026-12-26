@@ -13,7 +13,6 @@ import {
 } from '~components/ops/format'
 import { CustomerName, RowLink, Waited } from '~components/ops/list-parts'
 import { Toolbar } from '~components/ops/ListPage'
-import { customerTransfersHref } from '~components/ops/transfers/transfers-query'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import {
@@ -54,11 +53,7 @@ const columnsFor = (queue: boolean): DataTableColumn<ApprovalSummary>[] => [
     onSmall: 'line',
     cell: ({ customerId, aboutName }) =>
       customerId ? (
-        <CustomerName
-          id={customerId}
-          name={aboutName}
-          href={customerTransfersHref(customerId)}
-        />
+        <CustomerName id={customerId} name={aboutName} />
       ) : (
         aboutName
       ),

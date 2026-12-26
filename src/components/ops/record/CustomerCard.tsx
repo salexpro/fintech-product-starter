@@ -1,12 +1,12 @@
 import { Badge, ShortId } from '@acme/ui'
 import { breakable } from '~components/ops/Code'
-import { CustomerName } from '~components/ops/list-parts'
+import { customerHref, CustomerName } from '~components/ops/list-parts'
 
 import { Fact, Facts, MoreLink, Section } from './parts'
 
 const STATUS_LABELS = {
   active: 'Active',
-  restricted: 'Restricted',
+  restricted: 'Frozen',
   closed: 'Closed',
 } as const
 
@@ -40,21 +40,18 @@ export const namedCustomer = <Facts extends CustomerFacts>(
 })
 
 /**
- * Whose record it is, on every page of one: the name, what tells this person
- * from another of the same name, and the way to what else there is of them.
- * An account that is not active is what most decisions turn on, so it stands
- * out.
+ * Whose record it is, on every page of one: the name, which leads to the page
+ * of the customer, what tells this person from another of the same name, and
+ * the way to more of the same. An account that is not active is what most
+ * decisions turn on, so it stands out.
  */
 export function CustomerCard({
   customer,
-  href,
   more,
 }: {
   customer: CustomerFacts
-  /** What else there is of them. */
-  href: string
-  /** The words of a link to that: "All their transfers". */
-  more?: string
+  /** More of what the page is about: "All their transfers". */
+  more?: { href: string; label: string }
 }) {
   const { businessName } = customer
   const name = customerTitle(customer)
@@ -64,7 +61,7 @@ export function CustomerCard({
         {/* Not every reader is told what they are called */}
         {name !== null && (
           <Fact label={businessName ? 'Business' : 'Name'}>
-            <CustomerName id={customer.id} name={name} href={href} />
+            <CustomerName id={customer.id} name={name} />
           </Fact>
         )}
         {businessName && <Fact label="Applicant">{customer.name}</Fact>}
@@ -97,7 +94,11 @@ export function CustomerCard({
           <ShortId value={customer.id} label="customer id" />
         </Fact>
       </Facts>
-      {more && <MoreLink href={href}>{more}</MoreLink>}
+      {/* Without a name, nothing else here leads to them */}
+      {name === null && (
+        <MoreLink href={customerHref(customer.id)}>Open the customer</MoreLink>
+      )}
+      {more && <MoreLink href={more.href}>{more.label}</MoreLink>}
     </Section>
   )
 }

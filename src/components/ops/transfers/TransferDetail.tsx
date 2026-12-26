@@ -266,7 +266,6 @@ function TransferView({ transfer }: { transfer: OpsTransfer }) {
   // Its ways out stay on the page after one was taken, with the answer
   const [wasParked, setWasParked] = useState(park !== null)
   if (park !== null && !wasParked) setWasParked(true)
-  const href = customerTransfersHref(customer.id)
 
   return (
     <>
@@ -280,7 +279,7 @@ function TransferView({ transfer }: { transfer: OpsTransfer }) {
             />
           </>
         }
-        owner={{ id: customer.id, name: customerTitle(customer), href }}
+        owner={{ id: customer.id, name: customerTitle(customer) }}
         status={<StatusPill {...TRANSFER_STATE_PILLS[transfer.state]} />}
       >
         {standingOf(transfer)}
@@ -290,8 +289,10 @@ function TransferView({ transfer }: { transfer: OpsTransfer }) {
           <>
             <CustomerCard
               customer={customer}
-              href={href}
-              more="All their transfers"
+              more={{
+                href: customerTransfersHref(customer.id),
+                label: 'All their transfers',
+              }}
             />
             <Details transfer={transfer} />
             <Provider transfer={transfer} />

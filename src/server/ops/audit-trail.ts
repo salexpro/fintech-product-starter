@@ -1,15 +1,20 @@
 import 'server-only'
 
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, notInArray } from 'drizzle-orm'
 
 import type {
+  AuditAction,
   AuditActorType,
   AuditEntityType,
   AuditSeverity,
   AuditTrigger,
 } from '~domain/audit/types'
 import type { Permission } from '~domain/authz/permissions'
-import { auditChanges, type AuditChange } from '~domain/ops/audit-summary'
+import {
+  auditChanges,
+  peopleIn,
+  type AuditChange,
+} from '~domain/ops/audit-summary'
 import type { AuthAdapter } from '~server/auth/adapter'
 import type { Executor } from '~server/db/client'
 import { auditLog } from '~server/db/schema'
@@ -37,6 +42,8 @@ export interface AuditTrailEntry {
   requestId: string | null
   /** The fields that are safe to show, before and after. */
   changes: AuditChange[]
+  /** Who the user ids in them are. Left out when there are none. */
+  people?: { id: string; name: string | null }[]
 }
 
 export interface AuditTrailInput {
@@ -52,6 +59,8 @@ export interface AuditTrailInput {
   auth?: AuthAdapter
   /** The most rows to return, the latest ones. 200 by default. */
   limit?: number
+  /** Actions that stay in the audit log alone, such as who looked. */
+  except?: readonly AuditAction[]
 }
 
 /** A record's trail, and whether older rows were left out. */
@@ -59,6 +68,15 @@ export interface AuditTrail {
   entries: AuditTrailEntry[]
   /** True when the record has more rows than `limit`. */
   truncated: boolean
+}
+
+/** The changes of a row, and who the people in them are when there are any. */
+export function changesWithPeople(
+  changes: AuditChange[],
+  nameOf: (id: string) => string | null
+): Pick<AuditTrailEntry, 'changes' | 'people'> {
+  const people = peopleIn(changes).map((id) => ({ id, name: nameOf(id) }))
+  return people.length > 0 ? { changes, people } : { changes }
 }
 
 /** The permission that reads the trail. */
@@ -97,22 +115,28 @@ export async function auditTrail(
     .where(
       and(
         eq(auditLog.entityType, input.targetType),
-        eq(auditLog.entityId, input.targetId)
+        eq(auditLog.entityId, input.targetId),
+        input.except && notInArray(auditLog.action, [...input.except])
       )
     )
     .orderBy(desc(auditLog.id))
     .limit(limit + 1)
   const truncated = read.length > limit
   const rows = read.slice(0, limit).reverse()
+  const changesOf = new Map(
+    rows.map((row) => [row.id, auditChanges(row.before, row.after)])
+  )
 
   // Every person of the page in one call (usersById)
   const users = input.auth
-    ? await usersById(
-        db,
-        input.auth,
-        rows.map((row) => (PEOPLE.includes(row.actorType) ? row.actorId : null))
-      )
+    ? await usersById(db, input.auth, [
+        ...rows.map((row) =>
+          PEOPLE.includes(row.actorType) ? row.actorId : null
+        ),
+        ...[...changesOf.values()].flatMap(peopleIn),
+      ])
     : new Map<string, null>()
+  const nameOf = (id: string) => users.get(id)?.name ?? null
 
   const entries = rows.map((row) => ({
     id: row.id.toString(),
@@ -120,13 +144,13 @@ export async function auditTrail(
     actor: {
       type: row.actorType,
       id: row.actorId,
-      name: row.actorId ? (users.get(row.actorId)?.name ?? null) : null,
+      name: row.actorId ? nameOf(row.actorId) : null,
     },
     action: row.action,
     severity: row.severity,
     trigger: row.trigger,
     requestId: row.requestId,
-    changes: auditChanges(row.before, row.after),
+    ...changesWithPeople(changesOf.get(row.id) ?? [], nameOf),
   }))
   return { entries, truncated }
 }
