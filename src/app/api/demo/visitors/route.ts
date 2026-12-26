@@ -1,7 +1,7 @@
 import { demoOnly, givesJourney } from '~server/demo/route-guard'
 import {
   demoAuth,
-  endSessionOf,
+  endSessionSoon,
   signInWithPassword,
 } from '~server/demo/sign-in'
 import { refuseStrangers } from '~server/demo/strangers'
@@ -31,7 +31,7 @@ export const POST = demoOnly(
         request.headers
       )
       // Once the new session exists, as for a persona
-      await endSessionOf(betterAuth, request.headers)
+      await endSessionSoon(betterAuth, request.headers)
       return {
         status: 201,
         body: { name: visitor.name },

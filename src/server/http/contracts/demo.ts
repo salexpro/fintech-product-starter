@@ -5,6 +5,12 @@ import { z } from 'zod'
 import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
 import { PERSONA_KEYS } from '~domain/demo/personas'
 import {
+  TOUR_AMOUNT,
+  TOUR_OBSTACLES,
+  TOUR_STAGES,
+  TOUR_STEPS,
+} from '~domain/demo/tour'
+import {
   DEMO_ERROR_CODES,
   VISITOR_START_PATH,
   VISITORS_PER_ADDRESS_PER_DAY,
@@ -42,7 +48,7 @@ export const signInAsPersonaContract = defineContract({
   path: '/api/demo/sign-in',
   summary: 'Sign in as one of the demo people',
   description:
-    'Demo mode only. Signs the caller in as the person named, with a session like the one the sign-in form and the second factor give. The session the caller had ends once the new one exists. It takes the short name and nothing else: the credentials stay on the server. Three a minute from one address: a person picks someone once.',
+    'Demo mode only. Signs the caller in as the person named, with a session like the one the sign-in form and the second factor give. The session the caller had ends a few seconds after the new one exists, so that what the page before still asks is answered. It takes the short name and nothing else: the credentials stay on the server. The tour signs a visitor in twice, and an office shares one address, so one address can do it 20 times a minute.',
   tag: 'Demo',
   auth: 'public',
   permission: null,
@@ -56,7 +62,14 @@ export const signInAsPersonaContract = defineContract({
   responses: {
     200: {
       description: 'Signed in. The response sets the session cookie.',
-      body: z.object({ persona: personaKey, name: z.string() }),
+      body: z.object({
+        persona: personaKey,
+        name: z.string(),
+        signedInAt: z.iso.datetime().meta({
+          description:
+            "By the server's clock. A tour that starts here follows the payments made after it.",
+        }),
+      }),
     },
   },
   problems: [
@@ -81,6 +94,86 @@ export const signInAsPersonaContract = defineContract({
         'The database holds people the demo did not make, as a former demo database that serves a product does, so the demo signs nobody in and adds nobody.',
     },
   ],
+})
+
+export const getDemoTourContract = defineContract({
+  operationId: 'getDemoTour',
+  method: 'GET',
+  path: '/api/demo/tour',
+  summary: "How far this browser's tour is",
+  description:
+    "Demo mode only. Whether a tour is on in the caller's browser, and how far the payment it follows is: the first one this browser made since the start that a check stopped. The browser is known by the signed cookie it got when it signed in, so nobody is shown another visitor's payment. While background work moves the payment, asking keeps it moving.",
+  tag: 'Demo',
+  auth: 'session',
+  permission: null,
+  stepUp: null,
+  idempotent: false,
+  resource: null,
+  // The bar asks every two seconds while the payment moves
+  rateLimit: { limit: 300, windowSeconds: 60 },
+  request: {},
+  responses: {
+    200: {
+      description: 'The tour, or null when none is on.',
+      body: z.object({
+        tour: z
+          .object({
+            payment: z
+              .object({
+                transferId: z.uuid(),
+                holdId: z.uuid().nullable().meta({
+                  description: 'The hold that stopped it, or null.',
+                }),
+                stage: z.enum(TOUR_STAGES),
+                toExchange: z.boolean().meta({
+                  description:
+                    'Whether an exchange receives it, which has to be told who pays.',
+                }),
+                twoPeople: z.boolean().meta({
+                  description:
+                    'Whether it is large enough that two people decide.',
+                }),
+                request: z
+                  .object({
+                    approvalId: z.uuid(),
+                    askedBy: personaKey.nullable(),
+                  })
+                  .nullable()
+                  .meta({
+                    description: 'The open request for the second person.',
+                  }),
+                changedAt: z.iso.datetime().meta({
+                  description: 'When it last moved.',
+                }),
+                late: z.boolean().meta({
+                  description:
+                    'Whether background work should have moved it by now.',
+                }),
+              })
+              .nullable(),
+            viewer: personaKey.nullable().meta({
+              description:
+                'The demo person who is signed in, or null for anyone else.',
+            }),
+            reached: z.enum(TOUR_STEPS).meta({
+              description: 'The furthest step the visitor has opened.',
+            }),
+            paused: z.boolean().meta({
+              description:
+                'Whether somebody has paused the work the payment waits for: with the emergency stop, or for that kind of event alone.',
+            }),
+            obstacle: z
+              .enum(TOUR_OBSTACLES)
+              .nullable()
+              .meta({
+                description: `What keeps Jordan from sending the ${TOUR_AMOUNT} ACUSD of the tour. \`balance\` is less than that, and signing in as Jordan adds some. \`limit\` is that this browser has sent as much as Jordan may. Null when nothing does, and when sending is not next.`,
+              }),
+          })
+          .nullable(),
+      }),
+    },
+  },
+  problems: [notTheDemo],
 })
 
 export const getDemoAuthenticatorContract = defineContract({
@@ -110,6 +203,10 @@ export const getDemoAuthenticatorContract = defineContract({
         period: z.number().int().meta({
           description: 'How long each code is shown, in seconds.',
         }),
+        used: z.boolean().meta({
+          description:
+            'Whether this session has used this code. A code works once, so the next one is needed.',
+        }),
       }),
     },
   },
@@ -127,7 +224,7 @@ export const startDemoVisitorContract = defineContract({
   method: 'POST',
   path: '/api/demo/visitors',
   summary: 'Start the demo as a new customer',
-  description: `Demo mode only. Makes a new customer with a made-up name and no verified identity, and signs the caller in as them, ready for onboarding at ${VISITOR_START_PATH}. A session the caller already has ends first. It takes no body. An address can start ${VISITORS_PER_ADDRESS_PER_DAY} a day, and the demo takes ${VISITORS_PER_DAY} a day. They are gone at the nightly reset.`,
+  description: `Demo mode only. Makes a new customer with a made-up name and no verified identity, and signs the caller in as them, ready for onboarding at ${VISITOR_START_PATH}. A session the caller already has ends a few seconds later. It takes no body. An address can start ${VISITORS_PER_ADDRESS_PER_DAY} a day, and the demo takes ${VISITORS_PER_DAY} a day. They are gone at the nightly reset.`,
   tag: 'Demo',
   auth: 'public',
   permission: null,

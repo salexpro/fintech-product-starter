@@ -23,6 +23,8 @@ console, `/app` and `/ops`, the line ends with a link to `/demo`,
 "Switch person", where the visitor picks someone else to go on as.
 Other pages, `/demo` among them, leave the link out. The landing page
 is about the starter and shows no money to act on, so it has no line.
+While a visitor is on [the tour](#the-tour), its bar takes the place of
+the line.
 
 ## The setting
 
@@ -150,67 +152,153 @@ database that holds nobody but the personas.
 
 ## The demo page
 
-`/demo` is the way in. It opens with "A three-minute tour", four steps
-that follow one payment: a check stops it, a person lets it go, and the
-books show where the money went. Each is a short card that says what to
-press and what to see, how long a wait takes, and links to its screen
-as the person who does it. The tour comes first because it is the one
-path a first visit can follow from end to end:
+`/demo` is the way in. It opens with "A three-minute tour" and the one
+primary button of the page, "Start the tour", next to the four steps in a
+line or two each. The tour comes first because it is the one path a first
+visit can follow from end to end. Who built the starter comes right after.
 
-1. Jordan withdraws 25.00 ACUSD to the Watched wallet, which asks for a
-   code, offered in the dialog, and is then in review (`/app/withdraw`).
-2. Riley releases the hold, with Riley's code (`/ops/holds`).
-3. Riley opens its Travel Rule record under All: what was sent to the
-   exchange that holds the address, and its answer (`/ops/travel-rule`).
-4. Riley opens the withdrawal and looks at its postings: the
-   lock, and the settlement once the mock chain confirms the send. The
-   page asks again while the transfer moves, so the settlement shows
-   by itself (`/ops/transfers`).
+Then come the seven personas in two groups, customers and staff. Each has a
+line on what they are good for and one button, "Continue as Jordan". One
+button signs the visitor in as that person and opens their home: `/app`
+for a customer, `/ops` for staff. Two more cards make a customer of the
+visitor's own: "Start as a new customer" opens at onboarding, and "Start
+as a business" opens at `/app/business` and applies for a company. A
+browser that switches person cannot return to its own customer, so Dana
+Ortiz shows what comes after an approval. The page says that every
+visitor uses the same people, whose moves a visitor may see.
 
-The tour spends 25.00 ACUSD of a Jordan every visitor shares. The world
-gives Jordan 2,000, enough for 80 tours between two resets. A visitor
-can still spend it all. Then Jordan converts 30.00 dollars first, at
-`/app/convert`.
+Sam shows what a customer sees before onboarding, and Casey Wells what one
+sees whose account staff have frozen ([below](#the-frozen-account)). The demo
+keeps the personas as it set them up, so going through onboarding and setting
+up an authenticator app are tried as a new customer.
 
-The page lists nothing else to try. What is worth a look after the tour:
+Someone already signed in is told who they are, and can carry on or pick
+somebody else. A visitor whose tour is under way finds "Carry on with the
+tour" where its start was. The page is in the demo's build alone, answers
+404 outside demo mode, and is not indexed. The landing page leads with
+"Try the demo" in demo mode, and is as before without it.
+
+### The tour
+
+The tour follows one payment of the visitor's own. A bar at the top of
+the app and the console goes along. It says which step this is, who the
+visitor is now and what to press, and has the way on as a button. The
+button signs the visitor in as the next person where that is needed, and
+opens the page of their own payment, never a list:
+
+1. Jordan sends 25.00 ACUSD to the Watched wallet (`/app/withdraw`). The
+   window that asks for a code offers it. A check stops the payment, and
+   Jordan reads no more than that it is in review.
+2. Riley releases its hold, with Riley's code (`/ops/holds/[id]`).
+3. The payment's Travel Rule record says what was sent to the exchange
+   that holds the address, and its answer (`/ops/travel-rule/[id]`).
+4. The payment's page shows its postings: the money set aside, then gone
+   once the mock chain confirms the send (`/ops/transfers/[id]`).
+
+The bar says when a step is done. After the last one it says so for the
+whole, "That was one payment: stopped, decided, sent and booked.", and has
+two ways on: what else needs attention in the console, and back to the
+landing page.
+
+How it works:
+
+- **Which tour.** The start leaves a mark in a cookie, `acme.demo_tour`:
+  when it was, by the server's clock, and the furthest step the visitor
+  has opened (`src/lib/demo/tour-mark.ts`). So the tour survives a reload
+  and is on in every tab. "Leave the tour" ends it in all of them, and on
+  the pages the Back button shows again. It is over after a day at the
+  latest, and at the nightly reset, which takes the payment with it.
+- **Whose payment.** The bar follows the first payment this browser has
+  made since the start that a check stopped (`src/server/demo/tour.ts`).
+  The browser's journey says which are its own
+  ([Each tour belongs to its browser](#each-tour-belongs-to-its-browser)),
+  and only the server can sign one. A mark somebody makes up shows them
+  nothing of another visitor.
+- **Which step.** `tourNow` in `src/domain/demo/tour.ts` is a pure
+  function of the states of the payment's records, the person and the
+  page. It knows more than the straight way: a payment that nothing
+  stopped, one from 100.00 on, which Morgan has to agree to, one that
+  Riley refuses, one that comes back, a visitor on another page or as
+  another person, and work that somebody has paused. Each has its words and
+  a way on. A test goes through every state the payment's records can be
+  in, with every person, page and pause. The bar always has a button that
+  leads somewhere else, or names something this person can press on this
+  page, or waits for something that comes within half a minute, or has its
+  two ways out.
+- **When Jordan cannot send.** The bar asks for a payment only when it can
+  be made. Another visitor may have spent the money since this one signed
+  in. The bar then says so, and its button signs in as Jordan again, which
+  [adds some](#when-a-balance-runs-low). And one browser can send only so
+  much in a day: five payments of 2,000.00 use it up. The tour is then over
+  in that browser until the demo starts fresh. The server works both out from
+  the same room the form is held to (`obstacle` in its answer).
+- **When the wait is a long one.** Each step waits for half a minute at most.
+  While somebody has paused the work, and when a payment has not moved for
+  two minutes, the bar says so and offers its two ways out, so nobody has to
+  sit there. It goes on by itself if they stay. The server reads the
+  emergency stop, and the pause of the one kind of event that moves the
+  payment on from where it is.
+- **When it asks.** The server renders the bar with the page
+  (`src/app/@tour`), so nothing moves when it shows. From then on it asks
+  `GET /api/demo/tour`: when this tab has written something, on another
+  page, back from another tab, and every two seconds while background
+  work moves the payment, less often the longer that takes.
+- **What it says.** Every word is in `src/components/demo/tour/words.ts`,
+  with what to press in bold, by the name it has on the screen. When a
+  step opens, the page scrolls to the first thing to press if it is out
+  of sight, and a ring marks it (`target.ts`). A browser test reads the
+  bar and presses what is in bold, so it fails when a screen renames a
+  button.
+
+### After the tour
+
+The page lists nothing else to try. What is worth a look:
 
 - Morgan opens the day with two breaks, where the bank and the ledger
   differ (`/ops/reconciliation`). They are the world's, so another
   visitor may have settled them already.
 - From 100.00 on, two people decide. Jordan sends 100.00 ACUSD, Riley
   asks to release its hold and Morgan approves it, and the visitor plays
-  all three. The amount is a constant of the demo
+  all three. The tour leads this way too, for a visitor who types that
+  much. The amount is a constant of the demo
   (`src/domain/demo/second-approval.ts`), and `SECOND_APPROVAL_FROM` is
   not read there.
 - Morgan opens the webhook endpoint the demo starts with, and the
-  delivery of the tour's withdrawal: the signed `transfer.settled`, what
+  delivery of the tour's payment: the signed `transfer.settled`, what
   the sink inside the demo received, and "Signature checked"
   (`/ops/integrations`, and [below](#webhooks-go-to-a-sink-inside-the-app)).
   The list shows each delivery's amount and time, since other
   visitors' deliveries are in it too.
 
-After the tour come the six personas in two groups, customers and
-staff, each with a line on who they are and one button,
-"Continue as Jordan". One button signs the visitor in as that person
-and opens their home: `/app` for a customer, `/ops` for staff. One more
-card, "Start as a new customer", makes a customer of the visitor's
-own, and "Start as a business" makes one that opens at `/app/business`
-and applies for a company. Dana Ortiz shows what comes after an
-approval: a browser that switches person cannot return to its own
-customer. The page says that other visitors use the same people, whose moves a
-visitor may see.
+### When a balance runs low
 
-A tour link signs the visitor in as the step's person first when they
-are someone else. A test checks every link against the pages there are.
+Every visitor is the same Jordan, so one of them can spend what the next
+one came for. Signing in as Jordan adds what is missing first:
 
-Sam shows what a customer sees before onboarding. The demo keeps the
-personas as it set them up, so going through onboarding and setting up
-an authenticator app are tried as a new customer.
+| Person | When there is less to spend than | Up to       |
+| ------ | -------------------------------- | ----------- |
+| Jordan | 200.00 ACUSD                     | 2,000 ACUSD |
+| Jordan | $200.00                          | $1,000.00   |
+| Dana   | $500.00                          | $2,400.00   |
 
-Someone already signed in is told who they are, and can carry on or
-pick someone else. The page answers 404 outside demo mode, and is not
-indexed. The landing page leads with "Try the demo" in demo mode, and
-is as before without it.
+So whoever signs in has enough for the tour: 2,000 ACUSD is eighty of them,
+and 200 is eight. Nothing is added while a visitor is signed in, and
+another one can turn it all into dollars at once. The bar of the tour then
+has the visitor [sign in again](#the-tour). Sam gets nothing, and shows a
+customer before the identity check. The amounts are in
+`src/domain/demo/top-up.ts`.
+
+The money comes in through the ledger (`src/server/demo/top-up.ts`). A
+journal of the demo's own kind, `demo.topped_up`, books what a deposit and
+a conversion would once both are over: the dollars are at the bank, and
+those behind the new ACUSD in the reserve. An audit row by the system says
+so, in the same transaction. Two visitors who arrive at the same moment
+take turns, and the second finds enough. A top-up that fails keeps nobody
+out: it is logged as `demo.top_up.failed`. The mock bank has no line for
+the journal. Reconciliation counts such a movement as on its way for three
+days, and the nightly reset comes before that.
+
+`pnpm persona:fund` gives a persona money by hand.
 
 ### Signing in as a persona
 
@@ -227,7 +315,9 @@ serves that endpoint over HTTP, and it answers for a persona in demo
 mode only.
 
 The new session is made first. The session the visitor had ends only
-once it exists, so a refusal leaves them signed in as they were. Every
+once it exists, so a refusal leaves them signed in as they were. It ends
+five seconds after the answer, so that what the page before still asks is
+answered too. Every
 sign-in makes a session of its own: two visitors who pick Jordan are
 two sessions, and one signing out leaves the other signed in.
 
@@ -279,28 +369,21 @@ demo mode off the form and the lockout are as before.
 
 ### The demo authenticator
 
-A demo person with an authenticator app finds its code in a panel at
-the bottom of the app and the ops console: the six digits, the seconds
-left, a copy button, and a line saying a real product would ask your
-own authenticator app. It reads `GET /api/demo/authenticator`
-(`getDemoAuthenticator`), which answers with the code and how long it
-lasts, never the secret, and only for the person signed in. Sam, a new
-customer and anyone else get 404, and no panel.
+Everything that asks a demo person for a code is a dialog, and the dialog
+offers the code itself, under its field: the six digits, the seconds left
+and "Use this code", which puts the code in the field and moves the focus
+to Verify. A line says that a real product would ask your own
+authenticator app. It is inside the dialog, so it can be read, pressed and
+reached by keyboard, and what it did is said in a polite live region
+there. It is nowhere else on the page. The UI kit's `StepUpDialog` takes
+it as `codeHelp`, and `src/components/demo/DemoCodeHelp.tsx` is what the
+demo gives it.
 
-The panel sits in the flow of the page, at its end, and sticks to the
-bottom of the screen while the page scrolls. It covers none of the
-page: the page ends above it. It stays under the page's menus and
-dialogs.
-
-While the step-up dialog is open, the dialog shows the code itself,
-under its field: the code, its seconds left and "Use this code", which
-puts the code in the field and moves the focus to Verify. It is inside
-the dialog, so it can be read, pressed and reached by keyboard, and
-what it did is said in a polite live region there. The UI kit's
-`StepUpDialog` takes it as `codeHelp`.
-
-The panel and the dialog ask again when the code runs out. They hide
-on a 404 or a 401. On a 429 they say so and ask again after the wait.
+The dialog reads `GET /api/demo/authenticator` (`getDemoAuthenticator`),
+which answers with the code and how long it lasts, never the secret, and
+only for the person signed in. Sam, a new customer and anyone else get
+404, and no offer. It asks again when the code runs out, and is gone on a
+404 or a 401. On a 429 it says so and asks again after the wait.
 
 A code works once in each session. For a demo person in demo mode, the
 grant keeps the code it came from per session, not per person, so one
@@ -367,10 +450,12 @@ role.
 | `POST /api/demo/sign-in`             | Anyone                                  | 20 a minute per address                                 |
 | `POST /api/demo/visitors`            | Anyone                                  | 10 a minute per address, and the caps                   |
 | `GET /api/demo/authenticator`        | A demo person with an authenticator app | 300 a minute per session                                |
+| `GET /api/demo/tour`                 | Anyone signed in                        | 300 a minute per session                                |
 | `POST /api/demo/authenticator/setup` | A visitor who started as a new customer | 10 in 10 minutes per session, 5 in all per new customer |
 
 The writes count against the demo's write budget as well (see the
-guard rails below).
+guard rails below). The tour signs a visitor in twice, and an office shares
+one address, which is why one address may do it 20 times a minute.
 
 Each one is wrapped by `demoOnly` (`src/server/demo/route-guard.ts`).
 Outside demo mode it answers 404 before anything else: no session is
@@ -442,13 +527,19 @@ new customer can, from the browser that started them.
 
 | File                                           | What it does                                                |
 | ---------------------------------------------- | ----------------------------------------------------------- |
-| `src/app/(demo)/demo/page.tsx`                 | The page                                                    |
-| `src/components/demo/`                         | Its buttons, the tour, the panel, the dialog's help         |
-| `src/app/api/demo/`                            | The four routes                                             |
+| `src/app/(demo)/demo/page.demo.tsx`            | The page                                                    |
+| `src/components/demo/`                         | Its buttons, the line at the top, the dialog's help         |
+| `src/components/demo/tour/`                    | The tour's bar, its words and what it points at             |
+| `src/app/@tour/`                               | Where the bar is in the page                                |
+| `src/domain/demo/tour.ts`                      | The steps, and what comes next at each                      |
+| `src/server/demo/tour.ts`                      | Whether a tour is on in this browser, and its payment       |
+| `src/app/api/demo/`                            | The five routes                                             |
 | `src/server/http/contracts/demo.ts`            | Their contracts                                             |
 | `src/server/demo/sign-in.ts`                   | Signing in through Better Auth's server API                 |
 | `src/server/auth/better-auth/demo-sessions.ts` | The server-only endpoint that makes a persona's session     |
 | `src/server/demo/authenticator.ts`             | The code of a persona's app                                 |
+| `src/domain/demo/top-up.ts`                    | Who is filled up, from what and to what, and the journal    |
+| `src/server/demo/top-up.ts`                    | Filling them up, once, when they sign in                    |
 | `src/server/demo/visitor.ts`                   | A new customer, within the caps, and their password         |
 | `src/server/demo/step-up.ts`                   | A persona's used codes, per session                         |
 | `src/server/demo/journeys.ts`                  | The browser's journey: its cookie, and the records it made  |
@@ -573,7 +664,7 @@ until the reset, as its other records.
 Under Alerts (`/ops/alerts`) four are open a moment after the first look: for
 the dead event, the transfers, the order and the conversion that are stuck. The
 decisions have not waited for a day, and no money waits in a review. Under
-"Over" is the stop that Morgan Diaz forgot: turned on for a piece of work the
+"Past alerts" is the stop that Morgan Diaz forgot: turned on for a piece of work the
 day before the breaks, told after half an hour, taken by Riley Chen, and over ten
 minutes after Morgan turned it off. A visitor sees one begin by turning the
 stop on as Morgan: the demo looks every 20 seconds and tells after a minute
@@ -809,7 +900,13 @@ often:
   before anybody came. What another visitor sent is left out, or one of them
   could use up the limits for the next.
 - **Jordan is on the level Standard**, since the checks passed before the
-  three months of the world begin. $10,000 may leave in 24 hours.
+  three months of the world begin. $10,000 may leave in 24 hours. The write
+  budget lets one address take the tour 83 times in a day, which is $2,075.
+  A visitor who plays Morgan can put Jordan on New, and there is still room
+  for dozens. A test takes them all
+  (`src/server/demo/limits-over-time.integration.test.ts`). A visitor who
+  sends 2,000.00 five times instead has used the day up, and the bar says
+  that the tour is over for their browser until the next day.
 - **A deposit that a visitor makes cannot leave for 5 days**, and the page
   says so once it has arrived. The world's own deposits are free to leave.
 - **Money from a sale that a visitor makes cannot leave before the next
@@ -818,11 +915,11 @@ often:
 - **Both hold back dollars, and never ACUSD.** In a product they hold back
   either, since one turns into the other. In the demo another visitor can
   spend all that Jordan has. A deposit of this one would then hold back the
-  ACUSD of the next, and the tour could not send it (`roomFor` in
+  ACUSD that signing in adds, and the tour could not send it (`roomFor` in
   `src/server/limits/room.ts`).
 - **What a visitor releases as Riley is added up** for their browser alone.
   The fourth tour in a day makes it $100.00, so it takes Morgan as well. The
-  page of the hold says so.
+  tour and the page of the hold both say so.
 
 ### Write budget
 
@@ -839,7 +936,7 @@ own stricter rule on the sign-in paths: three in ten seconds.
 
 | Per                 | Writes | In         | Code                         |
 | ------------------- | ------ | ---------- | ---------------------------- |
-| Address             | 60     | 10 minutes | `DEMO_ADDRESS_RATE_LIMITED`  |
+| Address             | 100    | 10 minutes | `DEMO_ADDRESS_RATE_LIMITED`  |
 | Address, in a day   | 500    | a UTC day  | `DEMO_ADDRESS_DAILY_LIMITED` |
 | Session (a visitor) | 40     | 10 minutes | `DEMO_SESSION_RATE_LIMITED`  |
 | Person, every visit | 1,000  | 10 minutes | `DEMO_USER_RATE_LIMITED`     |
@@ -851,7 +948,7 @@ mode a route's own rate limit is counted per session, not per person.
 The budget per person is a backstop that keeps the database from
 filling up, far above what visitors reach. The day's budget per address
 keeps one network from filling the queues and Jordan's history for
-everyone after it: sixty writes every ten minutes, all day, would be
+everyone after it: a hundred writes every ten minutes, all day, would be
 thousands. The tour is fewer than ten writes. A spent budget answers 429, with `Retry-After` and
 `retryAfterSeconds` saying when the window ends.
 
@@ -1123,6 +1220,7 @@ What is left:
 | Every API request                                          | the `x-request-id` header                  | **Fixed.** In demo mode the server ignores it and makes its own. It was kept in audit rows, which the ops console shows.                                                                                                                         |
 | Every write                                                | the `Idempotency-Key` header               | A version 4 or 7 UUID, hexadecimal only.                                                                                                                                                                                                         |
 | Step-up (`POST /api/v1/step-up/verify`)                    | `code`                                     | Six digits. Checked, and kept only as the time step it matched.                                                                                                                                                                                  |
+| Step-up, what the code is for                              | `request`                                  | Read with the contract of its route, as the write after it. Kept only as a digest.                                                                                                                                                               |
 | Deposit, withdrawal, order, conversion                     | `amount`, `quantity`, `limitPrice`         | Decimal numbers.                                                                                                                                                                                                                                 |
 | Deposit, withdrawal                                        | `fundingSourceId`, `destinationId`         | Must name one of the caller's own accounts or addresses. Looked up, not kept as sent.                                                                                                                                                            |
 | The sandbox of a check                                     | the `reference` in the path                | Letters, digits, `_` and `-`, up to 128, and it must name an identity check of the caller's own.                                                                                                                                                 |
@@ -1154,6 +1252,13 @@ and when the list of values cannot be read it stops with a fixed
 message. Server code is not checked: the demo's sign-in runs there and
 holds the credentials on purpose. The API reference and the generated
 client are checked by `src/server/demo/credentials.test.ts`.
+
+It also holds the tour to the demo's build. The page at `/demo` and the
+tour's bar are in files that end in `.demo.tsx`, and `next.config.ts`
+leaves those out while `DEMO_MODE` is off, so a product's bundle has
+nothing of them. The check fails when a product's build holds the tour,
+and when a demo's build does not. It reads `DEMO_MODE` too, so run it
+with the value the build had.
 
 ## End-to-end tests
 
@@ -1292,11 +1397,17 @@ smoke tests:
 
 - picking a person on `/demo` lands in the app, a customer at `/app`
   and staff at `/ops`, under the banner, and its "Switch person" link
-  leads back to `/demo`, which the tour takes to go on as Riley;
-- the tour works from end to end by its own links on `/demo`: held,
-  released, told to the exchange, then settled in the postings;
-- the step-up dialog offers the demo's code, and "Use this code" then
-  Verify makes the withdrawal;
+  leads back to `/demo`;
+- the tour, from the landing page to its end, on a desktop and on a
+  phone, by what its bar says and nothing else (`tour.spec.ts`): held,
+  released, told to the exchange, then settled in the postings. It
+  survives a reload, a detour and a second tab, leads through a payment
+  that takes two people, goes on when another visitor has spent what Jordan
+  had, stays left when the visitor goes back, and fits a small phone;
+- the step-up dialog says what the code is for and offers the demo's,
+  and "Use this code" then Verify makes the withdrawal;
+- a menu link on the landing page glides to its part, and jumps for
+  somebody who asked for less motion (`landing.spec.ts`);
 - "Start as a business" lands at the business application. The visitor
   sends it, goes on as Riley in the same browser and approves it, and
   Dana's business moves money.
@@ -1350,8 +1461,8 @@ runs last.
   The tests write to the database only to let time pass. The mocks settle
   in three seconds for the run (`MOCK_SETTLE_SECONDS`).
 - **No sleeps.** A test waits for what the screen says, with a time
-  limit. The one screen that writes ages in words, the console home,
-  is read with the browser's clock frozen.
+  limit. The console home and the queues write ages in words, by the
+  browser's clock. A test that reads an age freezes that clock.
 - **Retries.** None locally, so a flaky test shows. One in CI, and a
   test that needed it is named in the job's summary.
 

@@ -100,8 +100,9 @@ export function AuthorCard() {
 }
 
 /**
- * The author in one row, at the end of the demo page, where a visitor
- * comes back between people. Demo mode only, as the card above.
+ * The author in one row, on the demo page, right under the tour. Demo mode
+ * only, as the card above. Its buttons are outlined: the page's one
+ * primary button starts the tour.
  */
 export function AuthorStrip({
   moreHref,
@@ -118,7 +119,7 @@ export function AuthorStrip({
           <p className="text-body-sm text-fg-muted">{author.about[0]}</p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-3">
-          <Button asChild>
+          <Button asChild variant="outline">
             <a href={author.callUrl} target="_blank" rel="noreferrer">
               Book a call
               <ArrowUpRight aria-hidden />

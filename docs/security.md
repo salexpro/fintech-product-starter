@@ -123,7 +123,7 @@ known and not closed. To report a problem, see
   [What a request goes through](api.md#what-a-request-goes-through)
 - **In the demo, anyone is anyone.** A visitor becomes a demo person
   with one click, on purpose. The route takes a person's key and never a
-  credential, gives a real session of the visitor's own, takes three a
+  credential, gives a real session of the visitor's own, takes 20 a
   minute from one address, and answers 404 outside demo mode. A visitor can also start
   as a new customer of their own, within a cap per address and a cap
   per day, and only once the database is the demo's.
@@ -244,6 +244,13 @@ known and not closed. To report a problem, see
   added. A role that can act is given only once a second person, such as
   Riley, approves it.
   [Each tour belongs to its browser](demo.md#each-tour-belongs-to-its-browser)
+- **The tour shows one visitor the payment of another.** That a tour is
+  on is a mark in a cookie the browser writes, so anybody can make one
+  up. It says when the tour began and how far it got, and nothing else.
+  Which payment the tour's bar follows comes from the journey above,
+  which only the server can sign. The bar only reads: a payment is
+  released on its own page, through the same gate as any other.
+  [The tour](demo.md#the-tour)
 - **A grant is reused or changed.** A trigger allows one change to a
   grant, its `consumed_at`, once. A single-use grant is spent in the
   transaction of the write it unlocks, so of several requests that race
@@ -514,7 +521,7 @@ known and not closed. To report a problem, see
   A route's own limit per address reads the address as the budgets
   below do, so a new address in one IPv6 block, or a port, is not a
   new count. In demo mode the amounts of deposits, withdrawals, orders
-  and conversions are capped, and budgets of writes sit on top: 60 in
+  and conversions are capped, and budgets of writes sit on top: 100 in
   ten minutes per address and 500 in a UTC day, 40 per session, and
   1,000 per person across every visitor as a backstop. A route's own
   limit is counted per session there too, and so is a demo person's
@@ -624,8 +631,18 @@ known and not closed. To report a problem, see
   scripts refuse. On, the app refuses to start unless every provider is
   the mock, sign-in is Better Auth with sign-up off, the database and
   the cron secret are set, and `AUTH_SECRET` is a value of its own and
-  not the public development value.
-  [When it refuses to start](demo.md#when-it-refuses-to-start)
+  not the public development value. The page at `/demo` and the tour's
+  bar are not in a product's build at all, and the build check fails when
+  they are.
+  [When it refuses to start](demo.md#when-it-refuses-to-start),
+  [the build check](demo.md#the-build-check)
+- **The demo's top-up makes money in a product.** Signing in as Jordan or
+  Dana on `/demo` fills up a balance that has run low. Only that route
+  does it, and it answers 404 outside demo mode. It knows these two people
+  and fixed amounts, and nothing a visitor sends changes either. Two
+  arrivals at once take turns, so it happens once. It is a balanced
+  journal of a kind of its own, with an audit row.
+  [When a balance runs low](demo.md#when-a-balance-runs-low)
 - **The demo people reach a real database.** They sign in with public
   credentials, so they must never exist where real accounts do.
   Outside demo mode `pnpm db:seed` adds them only to a database on this

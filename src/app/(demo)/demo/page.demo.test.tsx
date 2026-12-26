@@ -3,12 +3,15 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PERSONAS } from '~domain/demo/personas'
+import type { Tour, TourPayment } from '~domain/demo/tour'
 import { ApiError } from '~lib/api/errors'
+import { clearTourMark, readTourMark } from '~lib/demo/tour-mark'
 import { siteConfig } from '~lib/site'
 
 const state = vi.hoisted(() => ({
   demo: true,
   access: { status: 'signed_out' } as Record<string, unknown>,
+  tour: null as unknown,
 }))
 const post = vi.hoisted(() => vi.fn())
 const goTo = vi.hoisted(() => vi.fn())
@@ -17,6 +20,7 @@ vi.mock('~server/demo/mode', () => ({ demoMode: () => state.demo }))
 vi.mock('~server/pages/access', () => ({
   getPageAccess: async () => state.access,
 }))
+vi.mock('~server/demo/tour', () => ({ pageTour: async () => state.tour }))
 vi.mock('next/navigation', () => ({
   notFound: () => {
     throw new Error('NEXT_NOT_FOUND')
@@ -25,14 +29,15 @@ vi.mock('next/navigation', () => ({
 vi.mock('~lib/api/client', () => ({ api: { POST: post } }))
 vi.mock('~components/demo/navigate', () => ({ goTo }))
 
-import { TOUR, TOUR_TITLE } from '~components/demo/tour'
+import { TOUR_CARDS, TOUR_TITLE } from '~components/demo/tour/steps'
 import {
+  GOOD_FOR,
   NEW_BUSINESS_LINE,
   NEW_CUSTOMER_LINE,
   SIGNED_OUT_LINE,
 } from '~components/demo/landing'
 
-import DemoPage, { metadata } from './page'
+import DemoPage, { metadata } from './page.demo'
 
 const persona = (key: string) => PERSONAS.find((p) => p.key === key)!
 
@@ -62,12 +67,40 @@ const refusal = (code: string, detail: string) =>
     detail,
   })
 
+const SIGNED_IN_AT = '2026-12-24T10:00:00.000Z'
+
+/** A tour that is on, with the visitor's payment this far. */
+const tourAt = (
+  stage: TourPayment['stage'],
+  more: Partial<Omit<Tour, 'payment'>> = {}
+): Tour => ({
+  payment: {
+    transferId: 't1',
+    holdId: 'h1',
+    stage,
+    toExchange: true,
+    twoPeople: false,
+    request: null,
+    changedAt: SIGNED_IN_AT,
+    late: false,
+  },
+  viewer: 'jordan',
+  reached: 'send',
+  paused: false,
+  obstacle: null,
+  ...more,
+})
+
 beforeEach(() => {
   state.demo = true
   state.access = { status: 'signed_out' }
+  state.tour = null
   post.mockReset()
-  post.mockResolvedValue({ data: {} })
+  post.mockResolvedValue({
+    data: { persona: 'x', name: 'x', signedInAt: SIGNED_IN_AT },
+  })
   goTo.mockReset()
+  clearTourMark()
 })
 
 describe('the demo page', () => {
@@ -82,37 +115,34 @@ describe('the demo page', () => {
     expect(metadata.robots).toEqual({ index: false, follow: false })
   })
 
-  it('lists the customers and the staff, each with who they are and one button', async () => {
+  it('lists the customers and the staff, each with a picture, what they are good for and one button', async () => {
     await renderPage()
     const groups = {
       Customers: ['jordan', 'sam', 'dana'],
       Staff: ['riley', 'morgan', 'avery'],
-    }
+    } as const
     for (const [group, keys] of Object.entries(groups)) {
       const list = section(group)
       for (const key of keys) {
-        const { name, about } = persona(key)
+        const { name } = persona(key)
         const card = within(list).getByRole('heading', { name }).closest('li')!
-        expect(card).toHaveTextContent(about)
-        const first = name.split(' ')[0]
-        expect(within(card as HTMLElement).getAllByRole('button')).toHaveLength(
-          1
-        )
+        expect(card).toHaveTextContent(GOOD_FOR[key])
+        const [first, last] = name.split(' ')
+        expect(within(card).getByText(`${first[0]}${last[0]}`)).toBeVisible()
+        expect(within(card).getAllByRole('button')).toHaveLength(1)
         expect(
-          within(card as HTMLElement).getByRole('button', {
-            name: `Continue as ${first}`,
-          })
+          within(card).getByRole('button', { name: `Continue as ${first}` })
         ).toBeVisible()
       }
     }
     expect(
       within(section('Customers')).getByRole('heading', {
-        name: 'Start as a new customer',
+        name: 'A new customer',
       })
     ).toBeVisible()
     expect(
       within(section('Staff')).queryByRole('heading', {
-        name: 'Start as a new customer',
+        name: 'A new customer',
       })
     ).toBeNull()
   })
@@ -121,19 +151,26 @@ describe('the demo page', () => {
     await renderPage()
     const card = (name: string) =>
       within(section('Customers')).getByRole('heading', { name }).closest('li')!
-    expect(card('Start as a new customer')).toHaveTextContent(NEW_CUSTOMER_LINE)
-    expect(card('Start as a business')).toHaveTextContent(NEW_BUSINESS_LINE)
+    expect(card('A new customer')).toHaveTextContent(NEW_CUSTOMER_LINE)
+    expect(card('A new business')).toHaveTextContent(NEW_BUSINESS_LINE)
     // Sam is what a customer sees before a check, not a way through it
-    expect(card('Sam Patel')).toHaveTextContent(/before any identity check/)
+    expect(card('Sam Patel')).toHaveTextContent(/before the identity check/)
   })
 
-  it('puts the tour first, before the people, and says the people are shared', async () => {
+  it('puts the tour first, then who built it, then the people, and says the people are shared', async () => {
     await renderPage()
-    expect(
-      screen
-        .getAllByRole('heading', { level: 2 })
-        .map((heading) => heading.textContent)
-    ).toEqual([TOUR_TITLE, 'Customers', 'Staff'])
+    const { author } = siteConfig
+    const order = [
+      section(TOUR_TITLE),
+      section(`Built by ${author.name}`),
+      section('Or look around as somebody'),
+    ]
+    for (const [index, after] of order.slice(1).entries()) {
+      expect(
+        order[index].compareDocumentPosition(after) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    }
     expect(
       screen.getByText(/other visitors use the same people\./)
     ).toBeVisible()
@@ -141,41 +178,99 @@ describe('the demo page', () => {
     expect(screen.queryByText(/nothing you do reaches anyone/)).toBeNull()
   })
 
+  it('has one primary button, and it starts the tour', async () => {
+    await renderPage()
+    const primary = [...document.querySelectorAll('button, a')].filter(
+      (element) => /(^|\s)bg-brand(\s|$)/.test(element.className)
+    )
+    expect(primary.map((element) => element.textContent)).toEqual([
+      'Start the tour',
+    ])
+  })
+
   it('says of the staff that what they start with is shared, and may be decided already', async () => {
     await renderPage()
     expect(section('Staff')).toHaveTextContent(
       'Every visitor shares them, so someone may have decided a case already.'
     )
-    expect(section('Customers')).not.toHaveTextContent(/decided a case already/)
+    expect(section('Customers')).toHaveTextContent(
+      'What one visitor does as them, the next one sees.'
+    )
   })
 
-  it('has a tour, each step naming who does it and linking to the screen', async () => {
+  it('shows the four steps, with what is on the screen in bold', async () => {
+    await renderPage()
+    const steps = within(section(TOUR_TITLE)).getAllByRole('listitem')
+    expect(
+      steps.map((step) => within(step).getByRole('heading').textContent)
+    ).toEqual(TOUR_CARDS.map(({ title }) => title))
+    expect(within(steps[0]).getByText('Watched wallet').tagName).toBe('STRONG')
+    expect(within(steps[1]).getByText('Release').tagName).toBe('STRONG')
+  })
+
+  it('starts the tour as Jordan at the form, from the moment the server signed the visitor in', async () => {
+    const user = userEvent.setup()
+    await renderPage()
+    await user.click(screen.getByRole('button', { name: 'Start the tour' }))
+    expect(post).toHaveBeenCalledWith('/api/demo/sign-in', {
+      body: { persona: 'jordan' },
+    })
+    await waitFor(() => expect(goTo).toHaveBeenCalledWith('/app/withdraw'))
+    expect(readTourMark(document.cookie)).toEqual({
+      startedAt: new Date(SIGNED_IN_AT),
+      reached: 'send',
+    })
+  })
+
+  it('starts no tour for someone who only picks a person', async () => {
+    const user = userEvent.setup()
+    await renderPage()
+    await user.click(screen.getByRole('button', { name: 'Continue as Jordan' }))
+    await waitFor(() => expect(goTo).toHaveBeenCalledWith('/app'))
+    expect(readTourMark(document.cookie)).toBeNull()
+  })
+
+  it('carries on with a tour that is under way, as the person its step needs', async () => {
+    signedInAs('jordan')
+    state.tour = tourAt('held')
+    const user = userEvent.setup()
     await renderPage()
     const tour = section(TOUR_TITLE)
-    const list = within(tour).getAllByRole('list')[0]
-    expect(list.tagName).toBe('OL')
-    const steps = within(list).getAllByRole('listitem')
-    expect(steps).toHaveLength(4)
-    expect(
-      within(tour)
-        .getAllByRole('heading', { level: 3 })
-        .map((heading) => heading.textContent)
-    ).toEqual(TOUR.map(({ title }) => title))
-    const links = [
-      ['Withdraw, as Jordan', '/app/withdraw'],
-      ['Holds, as Riley', '/ops/holds'],
-      ['Travel Rule, as Riley', '/ops/travel-rule'],
-      ['Transfers in ops, as Riley', '/ops/transfers'],
-    ]
-    for (const [index, [name, href]] of links.entries()) {
-      expect(within(steps[index]).getByRole('link', { name })).toHaveAttribute(
-        'href',
-        href
-      )
-    }
+    expect(tour).toHaveTextContent('You are at step 1 of 4.')
+    await user.click(
+      within(tour).getByRole('button', { name: 'Carry on with the tour' })
+    )
+    expect(post).toHaveBeenCalledWith('/api/demo/sign-in', {
+      body: { persona: 'riley' },
+    })
+    await waitFor(() => expect(goTo).toHaveBeenCalledWith('/ops/holds/h1'))
+    // The same tour goes on: nothing starts it again
+    expect(readTourMark(document.cookie)).toBeNull()
   })
 
-  it('ends with who built it and the way to them, for a visitor back between people', async () => {
+  it('carries on by a plain link when the visitor is that person already', async () => {
+    signedInAs('riley')
+    state.tour = tourAt('telling', { viewer: 'riley', reached: 'tell' })
+    await renderPage()
+    expect(
+      screen.getByRole('link', { name: 'Carry on with the tour' })
+    ).toHaveAttribute('href', '/ops/travel-rule/t1')
+    expect(screen.getByRole('button', { name: 'Start again' })).toBeVisible()
+  })
+
+  it('offers the tour again to someone who has seen its end', async () => {
+    signedInAs('riley')
+    state.tour = tourAt('left', { viewer: 'riley', reached: 'book' })
+    await renderPage()
+    expect(
+      screen.getByRole('button', { name: 'Take the tour again' })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole('link', { name: 'Carry on with the tour' })
+    ).toBeNull()
+  })
+
+  it('says who built it, with the way to them', async () => {
     await renderPage()
     const { author } = siteConfig
     const strip = screen.getByRole('region', {
@@ -237,29 +332,11 @@ describe('the demo page', () => {
     ).toBeEnabled()
   })
 
-  it('switches person for a tour step, then opens its screen', async () => {
-    signedInAs('jordan')
-    const user = userEvent.setup()
-    await renderPage()
-    const tour = section(TOUR_TITLE)
-    // Jordan's steps are plain links
-    expect(
-      within(tour).getAllByRole('link', { name: 'Withdraw' })[0]
-    ).toHaveAttribute('href', '/app/withdraw')
-    await user.click(
-      within(tour).getByRole('link', { name: 'Holds, as Riley' })
-    )
-    expect(post).toHaveBeenCalledWith('/api/demo/sign-in', {
-      body: { persona: 'riley' },
-    })
-    await waitFor(() => expect(goTo).toHaveBeenCalledWith('/ops/holds'))
-  })
-
   it('says who is signed in, and offers to carry on or switch', async () => {
     signedInAs('jordan')
     await renderPage()
     expect(screen.getByText(/You are signed in as/)).toHaveTextContent(
-      'You are signed in as Jordan Lee. Carry on, or pick someone else below to switch.'
+      'You are signed in as Jordan Lee. Carry on as Jordan, or pick somebody else.'
     )
     const carryOn = screen.getAllByRole('link', { name: 'Carry on as Jordan' })
     expect(carryOn.length).toBeGreaterThan(0)

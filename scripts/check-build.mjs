@@ -1,6 +1,6 @@
 // Checks the output of `next build`. Run it after a build: pnpm check:build
 //
-// Three things that a build can get wrong while every page still works
+// Four things that a build can get wrong while every page still works
 // in a browser, so only a look at the files catches them:
 //
 // 1. The landing page is prerendered, and its HTML has to hold the page
@@ -18,6 +18,10 @@
 //
 // 3. No source map and no development tool is in what the browser
 //    loads.
+//
+// 4. The demo's tour is in the demo's build and in no other. Its files end
+//    in .demo.tsx, which next.config.ts leaves out while DEMO_MODE is off.
+//    Run this with the DEMO_MODE the build had.
 //
 // Server code is not checked for the secrets: the demo's sign-in runs
 // there, and holds them on purpose.
@@ -193,6 +197,34 @@ for (const file of clientFiles) {
   }
 }
 
+// 4. The tour in the demo's build alone
+
+/** What only the tour's own code and styles hold, in any build. */
+const TOUR_MARKERS = ['demo_tour', 'data-tour-bar']
+const isDemoBuild = process.env.DEMO_MODE === 'on'
+
+const withTour = clientFiles.filter((file) => {
+  if (!/\.(js|css)$/.test(file)) return false
+  const text = readFileSync(file, 'utf8')
+  return TOUR_MARKERS.some((marker) => text.includes(marker))
+})
+
+if (isDemoBuild && withTour.length === 0) {
+  // Without this the check below could look for a name nothing has any more
+  problems.push("The demo's tour is in no script of this demo build")
+  hints.add(
+    'Was it built with DEMO_MODE=on? If the tour was renamed, change TOUR_MARKERS here.'
+  )
+}
+if (!isDemoBuild) {
+  for (const file of withTour) {
+    problems.push(`${shown(file)} holds the demo's tour`)
+    hints.add(
+      'Only files that end in .demo.tsx may import src/components/demo/tour. For a build made with DEMO_MODE=on, run this with it too.'
+    )
+  }
+}
+
 if (problems.length > 0) {
   console.error('check-build: the build output is not right\n')
   for (const problem of problems) console.error(`  ${problem}`)
@@ -204,5 +236,5 @@ if (problems.length > 0) {
 console.log(
   `check-build: ${PRERENDERED.length} prerendered page(s) hold their content, ` +
     `and ${clientFiles.length + prerenderedFiles.length} files hold no secret, ` +
-    'source map or development tool'
+    `source map or development tool${isDemoBuild ? '' : ", and nothing of the demo's tour"}`
 )

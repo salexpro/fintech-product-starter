@@ -101,7 +101,9 @@ export interface DemoBudget {
  * How many writes the demo takes in ten minutes, counted on top of each
  * route's own limit. Reads are never counted.
  *
- * Per address: one network, which may be one person or an office.
+ * Per address: one network, which may be one person or an office that
+ * looks at the demo together. The tour is six writes, so sixteen people
+ * there can take it in the same ten minutes.
  * Per session: one visitor. Every visitor gets a session of their own,
  * also when several pick the same persona, so one of them cannot spend
  * what the others have.
@@ -112,14 +114,14 @@ export interface DemoBudget {
  * The tour is fewer than ten writes, so none is in its way.
  */
 export const DEMO_WRITE_BUDGET = {
-  perAddress: { limit: 60, windowSeconds: 600 },
+  perAddress: { limit: 100, windowSeconds: 600 },
   perSession: { limit: 40, windowSeconds: 600 },
   perPerson: { limit: 1_000, windowSeconds: 600 },
 } as const satisfies Record<string, DemoBudget>
 
 /**
  * How many writes one address makes in a UTC day, on top of the budgets
- * above. Sixty in ten minutes, kept up all day, is thousands: enough to
+ * above. A hundred in ten minutes, kept up all day, is thousands: enough to
  * fill the queues and Jordan's history for every visitor after. A day
  * of the tour and some trying out is far less.
  */

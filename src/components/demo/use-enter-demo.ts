@@ -21,13 +21,18 @@ export type DemoEntry =
  * Signs the visitor in as someone and opens `to` (for a new customer,
  * onboarding). Nothing moves before the server has answered, and the
  * button stays busy while the next page loads. A refusal is shown in
- * the server's words.
+ * the server's words. `then` runs in between, with the time of the
+ * sign-in by the server's clock.
  */
 export function useEnterDemo() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const enter = async (entry: DemoEntry, to?: string) => {
+  const enter = async (
+    entry: DemoEntry,
+    to?: string,
+    then?: (signedInAt: Date) => void
+  ) => {
     if (pending) return
     setPending(true)
     setError(null)
@@ -38,9 +43,11 @@ export function useEnterDemo() {
           entry === 'new_business' ? BUSINESS_START_PATH : VISITOR_START_PATH
         )
       } else {
-        await api.POST('/api/demo/sign-in', {
+        const { data } = await api.POST('/api/demo/sign-in', {
           body: { persona: entry.persona },
         })
+        if (!data) throw new Error('No answer')
+        then?.(new Date(data.signedInAt))
         goTo(to ?? '/app')
       }
     } catch (failure) {

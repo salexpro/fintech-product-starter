@@ -41,6 +41,7 @@ export function DemoCodeHelp({ fill }: StepUpCodeField) {
           <Button
             variant="secondary"
             size="sm"
+            disabled={view.used}
             onClick={() => {
               fill(view.code)
               setSaid(
@@ -53,7 +54,18 @@ export function DemoCodeHelp({ fill }: StepUpCodeField) {
         )}
       </div>
       <p className="text-caption text-fg-subtle">
-        A real product would ask your own authenticator app.
+        {view.status === 'ready' && view.used ? (
+          <>
+            You used this code already, and each one works once. The next one
+            comes in {view.left} s.
+          </>
+        ) : (
+          <>
+            Press <strong className="font-semibold">Use this code</strong>, then{' '}
+            <strong className="font-semibold">Verify</strong>. A real product
+            would ask your own authenticator app.
+          </>
+        )}
       </p>
       <span aria-live="polite" className="sr-only">
         {said}

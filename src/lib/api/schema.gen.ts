@@ -2259,7 +2259,7 @@ export interface paths {
     put?: never
     /**
      * Sign in as one of the demo people
-     * @description Demo mode only. Signs the caller in as the person named, with a session like the one the sign-in form and the second factor give. The session the caller had ends once the new one exists. It takes the short name and nothing else: the credentials stay on the server. Three a minute from one address: a person picks someone once.
+     * @description Demo mode only. Signs the caller in as the person named, with a session like the one the sign-in form and the second factor give. The session the caller had ends a few seconds after the new one exists, so that what the page before still asks is answered. It takes the short name and nothing else: the credentials stay on the server. The tour signs a visitor in twice, and an office shares one address, so one address can do it 20 times a minute.
      */
     post: operations['signInAsPersona']
     delete?: never
@@ -2279,7 +2279,7 @@ export interface paths {
     put?: never
     /**
      * Start the demo as a new customer
-     * @description Demo mode only. Makes a new customer with a made-up name and no verified identity, and signs the caller in as them, ready for onboarding at /app/onboarding. A session the caller already has ends first. It takes no body. An address can start 5 a day, and the demo takes 500 a day. They are gone at the nightly reset.
+     * @description Demo mode only. Makes a new customer with a made-up name and no verified identity, and signs the caller in as them, ready for onboarding at /app/onboarding. A session the caller already has ends a few seconds later. It takes no body. An address can start 5 a day, and the demo takes 500 a day. They are gone at the nightly reset.
      */
     post: operations['startDemoVisitor']
     delete?: never
@@ -2300,6 +2300,26 @@ export interface paths {
      * @description Demo mode only. For a demo person with an authenticator app: the six-digit code their app would show at this moment, and how long it lasts, so a visitor can try a step-up without an app of their own. Never the secret, and only for the person signed in.
      */
     get: operations['getDemoAuthenticator']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/demo/tour': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * How far this browser's tour is
+     * @description Demo mode only. Whether a tour is on in the caller's browser, and how far the payment it follows is: the first one this browser made since the start that a check stopped. The browser is known by the signed cookie it got when it signed in, so nobody is shown another visitor's payment. While background work moves the payment, asking keeps it moving.
+     */
+    get: operations['getDemoTour']
     put?: never
     post?: never
     delete?: never
@@ -21478,6 +21498,11 @@ export interface operations {
             persona:
               'jordan' | 'sam' | 'dana' | 'casey' | 'riley' | 'morgan' | 'avery'
             name: string
+            /**
+             * Format: date-time
+             * @description By the server's clock. A tour that starts here follows the payments made after it.
+             */
+            signedInAt: string
           }
         }
       }
@@ -21698,6 +21723,8 @@ export interface operations {
             secondsLeft: number
             /** @description How long each code is shown, in seconds. */
             period: number
+            /** @description Whether this session has used this code. A code works once, so the next one is needed. */
+            used: boolean
           }
         }
       }
@@ -21711,6 +21738,145 @@ export interface operations {
         }
       }
       /** @description `NOT_FOUND`: This deployment is not the demo, or the caller is not a demo person with an authenticator app. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getDemoTour: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The tour, or null when none is on. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            tour: {
+              payment: {
+                /** Format: uuid */
+                transferId: string
+                /** @description The hold that stopped it, or null. */
+                holdId: string | null
+                /** @enum {string} */
+                stage:
+                  | 'checking'
+                  | 'unstopped'
+                  | 'held'
+                  | 'telling'
+                  | 'leaving'
+                  | 'left'
+                  | 'refused'
+                  | 'failed'
+                  | 'parked'
+                /** @description Whether an exchange receives it, which has to be told who pays. */
+                toExchange: boolean
+                /** @description Whether it is large enough that two people decide. */
+                twoPeople: boolean
+                /** @description The open request for the second person. */
+                request: {
+                  /** Format: uuid */
+                  approvalId: string
+                  askedBy:
+                    | (
+                        | 'jordan'
+                        | 'sam'
+                        | 'dana'
+                        | 'casey'
+                        | 'riley'
+                        | 'morgan'
+                        | 'avery'
+                      )
+                    | null
+                } | null
+                /**
+                 * Format: date-time
+                 * @description When it last moved.
+                 */
+                changedAt: string
+                /** @description Whether background work should have moved it by now. */
+                late: boolean
+              } | null
+              /** @description The demo person who is signed in, or null for anyone else. */
+              viewer:
+                | (
+                    | 'jordan'
+                    | 'sam'
+                    | 'dana'
+                    | 'casey'
+                    | 'riley'
+                    | 'morgan'
+                    | 'avery'
+                  )
+                | null
+              /**
+               * @description The furthest step the visitor has opened.
+               * @enum {string}
+               */
+              reached: 'send' | 'decide' | 'tell' | 'book'
+              /** @description Whether somebody has paused the work the payment waits for: with the emergency stop, or for that kind of event alone. */
+              paused: boolean
+              /** @description What keeps Jordan from sending the 25.00 ACUSD of the tour. `balance` is less than that, and signing in as Jordan adds some. `limit` is that this browser has sent as much as Jordan may. Null when nothing does, and when sending is not next. */
+              obstacle: ('balance' | 'limit') | null
+            } | null
+          }
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: This deployment is not the demo. */
       404: {
         headers: {
           [name: string]: unknown

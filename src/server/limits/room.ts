@@ -245,7 +245,8 @@ async function holdingsOf(db: Executor, customerId: string): Promise<Holdings> {
  *
  * In the demo only dollars are held back. Every visitor is the same Jordan,
  * and one of them can spend all there is. What another one deposited or sold
- * would then keep back the ACUSD that their tour sends.
+ * would then keep back the ACUSD that their tour sends, although signing in
+ * has just added it.
  */
 const roomFor = (asset: TransferAsset, facts: RoomFacts, holdings: Holdings) =>
   roomToSend(

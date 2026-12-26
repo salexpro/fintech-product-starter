@@ -8,7 +8,8 @@ import { DEMO_PATH } from '~lib/auth/paths'
 /** The areas a visitor is in as one of the demo people. */
 const AREAS = ['/app', '/ops']
 
-const inArea = (pathname: string | null) =>
+/** Whether a page is in the app or the console. */
+export const inDemoArea = (pathname: string | null) =>
   pathname !== null &&
   AREAS.some((area) => pathname === area || pathname.startsWith(`${area}/`))
 
@@ -21,7 +22,7 @@ const inArea = (pathname: string | null) =>
  */
 export function SwitchPersonLink() {
   const pathname = usePathname()
-  if (!inArea(pathname)) return null
+  if (!inDemoArea(pathname)) return null
   return (
     <>
       {' '}

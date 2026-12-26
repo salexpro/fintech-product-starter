@@ -48,19 +48,21 @@ export type DemoAuthenticatorView =
   | { status: 'waiting'; seconds: number }
   /** Something else went wrong. It asks again by itself. */
   | { status: 'failed' }
-  | { status: 'ready'; code: string; left: number }
+  /** `used`: this session has used the code, and it works once. */
+  | { status: 'ready'; code: string; left: number; used: boolean }
 
 /**
- * The code a demo person's authenticator app shows now, for the panel
- * at the bottom of the app and for the step-up dialog. Both read the
- * same query, so they agree and ask once. It asks again when the code
- * runs out, after the wait a 429 names, and in a few seconds after any
- * other failure. Not found or signed out, it stops asking.
+ * The code a demo person's authenticator app shows now, for the step-up
+ * dialog. It asks again when the code runs out, after the wait a 429
+ * names, and in a few seconds after any other failure. Not found or signed
+ * out, it stops asking.
  */
 export function useDemoAuthenticator(): DemoAuthenticatorView {
   const reading = useQuery({
     ...readingQuery,
     staleTime: 0,
+    // A dialog that opens again asks first: the code may be used by now
+    gcTime: 0,
     // A 4xx is an answer, and the interval below asks again when it
     // makes sense to
     retry: (failures, error) =>
@@ -97,6 +99,7 @@ export function useDemoAuthenticator(): DemoAuthenticatorView {
       status: 'ready',
       code: data.code,
       left: secondsLeftOf(data, reading.dataUpdatedAt, now),
+      used: data.used,
     }
   }
   return error ? { status: 'failed' } : { status: 'loading' }

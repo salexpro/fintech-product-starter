@@ -40,9 +40,16 @@ const marketingCsp = [
   'report-to csp',
 ].join('; ')
 
+// A file that ends in .demo.tsx is in the demo's build alone. A page is a
+// route there and nowhere else, and a module takes the place of the one
+// without the ending. So a product built from this starter carries nothing
+// of the demo's tour, which scripts/check-build.mjs holds it to.
+const demoEnding = process.env.DEMO_MODE === 'on' ? ['demo.tsx'] : []
+
 const nextConfig: NextConfig = {
   // next dev would otherwise write an AGENTS.md into the repo
   agentRules: false,
+  pageExtensions: [...demoEnding, 'tsx', 'ts'],
   trailingSlash: false,
   poweredByHeader: false,
   // Workspace packages ship TypeScript source
@@ -55,6 +62,17 @@ const nextConfig: NextConfig = {
     formats: ['image/avif', 'image/webp'],
   },
   turbopack: {
+    // Next.js's own list, with the demo's ending ahead of it
+    resolveExtensions: [
+      ...demoEnding.map((ending) => `.${ending}`),
+      '.tsx',
+      '.ts',
+      '.jsx',
+      '.js',
+      '.mjs',
+      '.json',
+      '.node',
+    ],
     rules: {
       // Import SVGs as React components. Imports ending in ?url skip this
       // rule and resolve to the static file like any other image.

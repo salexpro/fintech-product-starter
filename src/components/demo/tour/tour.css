@@ -1,0 +1,25 @@
+/*
+ * What the tour's bar changes on the page around it. Imported by the
+ * bar, so it is in the demo's build alone, with the rest of the tour.
+ */
+
+/* The bar says that this is a demo, and takes the place of the line. */
+body:has(> [data-tour-bar]) > [data-demo-banner] {
+  display: none;
+}
+
+/*
+ * The bar stays at the top while the page scrolls. What takes the focus,
+ * or is scrolled to, stops under it and not behind it. The room is for the
+ * bar at its highest, with the two ways on at the end: it grows to that
+ * over a page that has scrolled already.
+ */
+html:has([data-tour-bar]) {
+  scroll-padding-top: 12.5rem;
+}
+
+@media (width >= 64rem) {
+  html:has([data-tour-bar]) {
+    scroll-padding-top: 5.5rem;
+  }
+}

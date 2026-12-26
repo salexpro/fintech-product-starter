@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 import { TRANSFER_LIMITS } from '../transfers/limits'
@@ -19,6 +20,7 @@ import {
   DEMO_MAX_DEPOSIT,
   DEMO_MAX_ORDER_QUANTITY,
   DEMO_MAX_WITHDRAWAL,
+  DEMO_DAILY_WRITE_BUDGET,
   DEMO_WRITE_BUDGET,
   DEMO_CONVERSION_HINT,
   DEMO_ORDER_HINT,
@@ -220,6 +222,25 @@ describe('the write budget', () => {
     expect(DEMO_WRITE_BUDGET.perAddress.limit).toBeGreaterThanOrEqual(
       DEMO_WRITE_BUDGET.perSession.limit
     )
+  })
+
+  it('is the table in docs/demo.md', () => {
+    const doc = readFileSync(
+      new URL('../../../docs/demo.md', import.meta.url),
+      'utf8'
+    )
+    const section = doc.split('### Write budget')[1]?.split('\n### ')[0] ?? ''
+    const written = [
+      ...section.matchAll(/^\| (\w.*?) *\| ([\d,]+) .*`(\w+)`/gm),
+    ].map(([, per, writes, code]) => `${per}: ${writes}, ${code}`)
+    const writes = ({ limit }: { limit: number }) =>
+      limit.toLocaleString('en-US')
+    expect(written).toEqual([
+      `Address: ${writes(DEMO_WRITE_BUDGET.perAddress)}, ${DEMO_LIMIT_CODES.address_rate_limited}`,
+      `Address, in a day: ${writes(DEMO_DAILY_WRITE_BUDGET.perAddress)}, ${DEMO_LIMIT_CODES.address_daily_limited}`,
+      `Session (a visitor): ${writes(DEMO_WRITE_BUDGET.perSession)}, ${DEMO_LIMIT_CODES.session_rate_limited}`,
+      `Person, every visit: ${writes(DEMO_WRITE_BUDGET.perPerson)}, ${DEMO_LIMIT_CODES.user_rate_limited}`,
+    ])
   })
 
   it('says what happened in plain words', () => {

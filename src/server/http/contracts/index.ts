@@ -22,6 +22,7 @@ import {
 } from './cron'
 import {
   getDemoAuthenticatorContract,
+  getDemoTourContract,
   signInAsPersonaContract,
   startDemoAuthenticatorSetupContract,
   startDemoVisitorContract,
@@ -336,5 +337,6 @@ export const contracts: readonly RouteContract[] = [
   signInAsPersonaContract,
   startDemoVisitorContract,
   getDemoAuthenticatorContract,
+  getDemoTourContract,
   startDemoAuthenticatorSetupContract,
 ]

@@ -6,7 +6,7 @@ vi.mock('~server/demo/mode', () => ({ demoMode: () => demo.on }))
 
 import { SANDBOX_CHECK_OUTCOMES } from '~domain/onboarding/sandbox'
 
-import { TOUR } from './tour'
+import { TOUR_WORDS } from './tour/words'
 import { DemoQueueNote } from './DemoQueueNote'
 
 beforeEach(() => {
@@ -39,7 +39,7 @@ describe('the line above a review queue in the demo', () => {
     render(<DemoQueueNote queue="holds" />)
     expect(screen.getByText(/Watched wallet/)).toBeVisible()
     // The step it points to is in the tour
-    expect(TOUR.some((step) => step.what.includes('Watched wallet'))).toBe(true)
+    expect(TOUR_WORDS['send.form']).toContain('Watched wallet')
   })
 
   it('says how to send an application of your own, by the name of the sandbox choice', () => {

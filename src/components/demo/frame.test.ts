@@ -46,7 +46,7 @@ describe('pages that fill the screen', () => {
       .sort()
     expect(framed).toEqual([
       'app/(auth)/layout.tsx',
-      'app/(demo)/layout.tsx',
+      'app/(demo)/layout.demo.tsx',
       'app/error.tsx',
       'app/not-found.tsx',
       'components/app/AreaNotice.tsx',

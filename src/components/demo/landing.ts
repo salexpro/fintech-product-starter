@@ -1,5 +1,6 @@
 import { can } from '~domain/authz/permissions'
 import type { Role } from '~domain/authz/roles'
+import type { PersonaKey } from '~domain/demo/personas'
 
 /**
  * Where someone goes once they have picked who to be on the demo page.
@@ -41,10 +42,24 @@ export const firstNameOf = (name: string) => name.split(' ')[0]
 export const SIGNED_OUT_LINE =
   'You are signed out. The demo starts fresh every night, so pick someone to carry on.'
 
-/** On the card that starts a new customer. */
+/** What each person is good for, under their name. */
+export const GOOD_FOR: Record<PersonaKey, string> = {
+  jordan:
+    'A customer with money. Deposit, withdraw, buy shares, convert to digital dollars.',
+  sam: 'A customer before the identity check. See what stays closed until then.',
+  dana: 'A customer that is a business, checked and approved.',
+  casey:
+    'A customer whose account was taken over and frozen. Let it go on as Morgan.',
+  riley: 'Staff who decide: identity checks, businesses, held payments.',
+  morgan:
+    'Staff who see it all: stuck payments, differences with the bank, large approvals, roles.',
+  avery: 'An auditor, who reads everything and changes nothing.',
+}
+
+/** The same for a customer of the visitor's own. */
 export const NEW_CUSTOMER_LINE =
   'Go through the identity check yourself, with a made-up name.'
 
-/** On the card that starts a business. */
+/** And for a business. */
 export const NEW_BUSINESS_LINE =
   'Apply for a made-up company, then approve it as Riley.'

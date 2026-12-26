@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
+import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -22,9 +23,9 @@ beforeEach(() => {
 })
 
 /** The body the root layout renders around a page. */
-function body() {
+function body(tour?: ReactNode) {
   const html = renderToStaticMarkup(
-    <RootLayout>
+    <RootLayout tour={tour}>
       <main id="main">
         <a href="/somewhere">The page</a>
       </main>
@@ -57,6 +58,16 @@ describe('the root layout', () => {
   it('leaves the landing page without the banner, in demo mode too', () => {
     demo.on = true
     expect(body()).toMatch(new RegExp(`^<body[^>]*>${SKIP_LINK}${PAGE}</body>`))
+  })
+
+  it("puts the tour's bar between the line and the page, in the body itself", () => {
+    demo.on = true
+    route.pathname = '/app'
+    expect(body(<aside data-tour-bar="">The tour</aside>)).toMatch(
+      new RegExp(
+        `^<body[^>]*>${SKIP_LINK}<aside[^>]*data-demo-banner.*</aside><aside data-tour-bar="">The tour</aside>${PAGE}</body>`
+      )
+    )
   })
 
   it('renders the page under the skip link alone outside demo mode', () => {

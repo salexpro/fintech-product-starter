@@ -5,15 +5,17 @@ import { storedTotpSecretIs } from '~server/auth/better-auth/provision'
 import { personaAuthenticatorReadable } from '~server/demo/authenticator-key'
 import { demoOnly, givesJourney } from '~server/demo/route-guard'
 import { refuseStrangers } from '~server/demo/strangers'
+import { tryTopUp } from '~server/demo/top-up'
 import {
   demoAuth,
-  endSessionOf,
+  endSessionSoon,
   signInAsPersona,
   SignInRefusedError,
 } from '~server/demo/sign-in'
 import { signInAsPersonaContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { ApiProblem } from '~server/http/problem'
+import { getRouteRuntime } from '~server/http/runtime'
 
 /**
  * Signing in as the persona did not work. Logged for whoever runs the
@@ -43,7 +45,7 @@ function unavailable(
 export const POST = demoOnly(
   givesJourney(
     defineRoute(signInAsPersonaContract)(
-      async ({ request, requestId, body, auth, db }) => {
+      async ({ request, requestId, now, body, auth, db }) => {
         // The contract let through a known key only
         const persona = personaByKey(body.persona)!
         const user = await auth.users.find(db, persona.id)
@@ -96,10 +98,17 @@ export const POST = demoOnly(
           }
           throw error
         }
-        await endSessionOf(betterAuth, request.headers)
+        await endSessionSoon(betterAuth, request.headers)
+        // On a transaction of its own, which has committed before the
+        // first page reads the balance
+        await tryTopUp(getRouteRuntime().db, persona, requestId)
         return {
           status: 200,
-          body: { persona: persona.key, name: persona.name },
+          body: {
+            persona: persona.key,
+            name: persona.name,
+            signedInAt: now.toISOString(),
+          },
           headers: { 'set-cookie': sessionCookie },
         }
       }

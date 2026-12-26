@@ -17913,7 +17913,7 @@
       "post": {
         "operationId": "signInAsPersona",
         "summary": "Sign in as one of the demo people",
-        "description": "Demo mode only. Signs the caller in as the person named, with a session like the one the sign-in form and the second factor give. The session the caller had ends once the new one exists. It takes the short name and nothing else: the credentials stay on the server. Three a minute from one address: a person picks someone once.",
+        "description": "Demo mode only. Signs the caller in as the person named, with a session like the one the sign-in form and the second factor give. The session the caller had ends a few seconds after the new one exists, so that what the page before still asks is answered. It takes the short name and nothing else: the credentials stay on the server. The tour signs a visitor in twice, and an office shares one address, so one address can do it 20 times a minute.",
         "tags": ["Demo"],
         "security": [],
         "x-rate-limit": {
@@ -17971,9 +17971,15 @@
                     },
                     "name": {
                       "type": "string"
+                    },
+                    "signedInAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                      "description": "By the server's clock. A tour that starts here follows the payments made after it."
                     }
                   },
-                  "required": ["persona", "name"],
+                  "required": ["persona", "name", "signedInAt"],
                   "additionalProperties": false
                 }
               }
@@ -18086,7 +18092,7 @@
       "post": {
         "operationId": "startDemoVisitor",
         "summary": "Start the demo as a new customer",
-        "description": "Demo mode only. Makes a new customer with a made-up name and no verified identity, and signs the caller in as them, ready for onboarding at /app/onboarding. A session the caller already has ends first. It takes no body. An address can start 5 a day, and the demo takes 500 a day. They are gone at the nightly reset.",
+        "description": "Demo mode only. Makes a new customer with a made-up name and no verified identity, and signs the caller in as them, ready for onboarding at /app/onboarding. A session the caller already has ends a few seconds later. It takes no body. An address can start 5 a day, and the demo takes 500 a day. They are gone at the nightly reset.",
         "tags": ["Demo"],
         "security": [],
         "x-rate-limit": {
@@ -18214,9 +18220,13 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991,
                       "description": "How long each code is shown, in seconds."
+                    },
+                    "used": {
+                      "type": "boolean",
+                      "description": "Whether this session has used this code. A code works once, so the next one is needed."
                     }
                   },
-                  "required": ["code", "secondsLeft", "period"],
+                  "required": ["code", "secondsLeft", "period", "used"],
                   "additionalProperties": false
                 }
               }
@@ -18234,6 +18244,265 @@
           },
           "404": {
             "description": "`NOT_FOUND`: This deployment is not the demo, or the caller is not a demo person with an authenticator app.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/demo/tour": {
+      "get": {
+        "operationId": "getDemoTour",
+        "summary": "How far this browser's tour is",
+        "description": "Demo mode only. Whether a tour is on in the caller's browser, and how far the payment it follows is: the first one this browser made since the start that a check stopped. The browser is known by the signed cookie it got when it signed in, so nobody is shown another visitor's payment. While background work moves the payment, asking keeps it moving.",
+        "tags": ["Demo"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 300,
+          "windowSeconds": 60
+        },
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The tour, or null when none is on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tour": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "payment": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "transferId": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    },
+                                    "holdId": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "format": "uuid",
+                                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "description": "The hold that stopped it, or null."
+                                    },
+                                    "stage": {
+                                      "type": "string",
+                                      "enum": [
+                                        "checking",
+                                        "unstopped",
+                                        "held",
+                                        "telling",
+                                        "leaving",
+                                        "left",
+                                        "refused",
+                                        "failed",
+                                        "parked"
+                                      ]
+                                    },
+                                    "toExchange": {
+                                      "type": "boolean",
+                                      "description": "Whether an exchange receives it, which has to be told who pays."
+                                    },
+                                    "twoPeople": {
+                                      "type": "boolean",
+                                      "description": "Whether it is large enough that two people decide."
+                                    },
+                                    "request": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "approvalId": {
+                                              "type": "string",
+                                              "format": "uuid",
+                                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                            },
+                                            "askedBy": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "jordan",
+                                                    "sam",
+                                                    "dana",
+                                                    "casey",
+                                                    "riley",
+                                                    "morgan",
+                                                    "avery"
+                                                  ],
+                                                  "description": "The short name of a demo person."
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          "required": ["approvalId", "askedBy"],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "description": "The open request for the second person."
+                                    },
+                                    "changedAt": {
+                                      "type": "string",
+                                      "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                                      "description": "When it last moved."
+                                    },
+                                    "late": {
+                                      "type": "boolean",
+                                      "description": "Whether background work should have moved it by now."
+                                    }
+                                  },
+                                  "required": [
+                                    "transferId",
+                                    "holdId",
+                                    "stage",
+                                    "toExchange",
+                                    "twoPeople",
+                                    "request",
+                                    "changedAt",
+                                    "late"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "viewer": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "jordan",
+                                    "sam",
+                                    "dana",
+                                    "casey",
+                                    "riley",
+                                    "morgan",
+                                    "avery"
+                                  ],
+                                  "description": "The short name of a demo person."
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The demo person who is signed in, or null for anyone else."
+                            },
+                            "reached": {
+                              "type": "string",
+                              "enum": ["send", "decide", "tell", "book"],
+                              "description": "The furthest step the visitor has opened."
+                            },
+                            "paused": {
+                              "type": "boolean",
+                              "description": "Whether somebody has paused the work the payment waits for: with the emergency stop, or for that kind of event alone."
+                            },
+                            "obstacle": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": ["balance", "limit"]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "What keeps Jordan from sending the 25.00 ACUSD of the tour. `balance` is less than that, and signing in as Jordan adds some. `limit` is that this browser has sent as much as Jordan may. Null when nothing does, and when sending is not next."
+                            }
+                          },
+                          "required": [
+                            "payment",
+                            "viewer",
+                            "reached",
+                            "paused",
+                            "obstacle"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["tour"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: This deployment is not the demo.",
             "content": {
               "application/problem+json": {
                 "schema": {

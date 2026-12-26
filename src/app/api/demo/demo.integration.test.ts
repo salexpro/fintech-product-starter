@@ -65,6 +65,7 @@ import { GET as getOnboarding } from '../v1/onboarding/route'
 import { GET as listStepUpMethods } from '../v1/step-up/methods/route'
 import { POST as verifyStepUp } from '../v1/step-up/verify/route'
 import { GET as getDemoAuthenticator } from './authenticator/route'
+import { GET as getDemoTour } from './tour/route'
 import { POST as signInAsPersona } from './sign-in/route'
 import { POST as startDemoAuthenticatorSetup } from './authenticator/setup/route'
 import { POST as startDemoVisitor } from './visitors/route'
@@ -270,6 +271,11 @@ const routes: Record<
     method: 'GET',
     path: '/api/demo/authenticator',
   },
+  getDemoTour: {
+    handler: getDemoTour,
+    method: 'GET',
+    path: '/api/demo/tour',
+  },
   startDemoVisitor: {
     handler: startDemoVisitor,
     method: 'POST',
@@ -373,6 +379,7 @@ describe('signing in as a persona', () => {
       expect(await response.json()).toEqual({
         persona: persona.key,
         name: persona.name,
+        signedInAt: clock.toISOString(),
       })
 
       const cookie = cookieOf(response)
@@ -901,12 +908,15 @@ describe('the demo authenticator', () => {
         code: string
         secondsLeft: number
         period: number
+        used: boolean
       }
       expect(Object.keys(reading).sort()).toEqual([
         'code',
         'period',
         'secondsLeft',
+        'used',
       ])
+      expect(reading.used).toBe(false)
       expect(reading.code).toBe(
         await currentTotp(personaTotpSecret(persona), clock)
       )
@@ -930,6 +940,15 @@ describe('the demo authenticator', () => {
         }
       )
       expect(verified.status).toBe(200)
+
+      // Used once, it is no good again, and the demo says so. Another
+      // visitor as the same person has not used it.
+      const usedIn = async (session: string) =>
+        ((await (await read(session)).json()) as typeof reading).used
+      expect(await usedIn(cookie)).toBe(true)
+      expect(await usedIn(cookieOf(await signIn(persona.key)))).toBe(false)
+      clock = new Date(clock.getTime() + 30_000)
+      expect(await usedIn(cookie)).toBe(false)
     }
   )
 
@@ -1501,7 +1520,7 @@ describe("a step-up code, in a persona's shared sessions", () => {
 
     // A script in one session spends the code first
     expect((await verifyWith(theirs, code)).status).toBe(200)
-    // The other visitor can still use the code their panel shows
+    // The other visitor can still use the code their dialog offers
     expect((await verifyWith(mine, code)).status).toBe(200)
     // And in one session a code still works once
     const again = await verifyWith(mine, code)

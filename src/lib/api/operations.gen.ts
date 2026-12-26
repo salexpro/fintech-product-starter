@@ -1003,6 +1003,14 @@ export const operations = {
     stepUp: null,
     idempotent: false,
   },
+  getDemoTour: {
+    method: 'GET',
+    path: '/api/demo/tour',
+    auth: 'session',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
   startDemoAuthenticatorSetup: {
     method: 'POST',
     path: '/api/demo/authenticator/setup',
