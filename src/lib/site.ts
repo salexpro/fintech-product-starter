@@ -29,7 +29,7 @@ export const siteConfig = {
     ],
     stack:
       'Mostly TypeScript: Node.js, PostgreSQL and AWS, with Next.js, React, Vue and React Native.',
-    callUrl: 'https://calendly.com/salexpro',
+    callUrl: 'https://cal.com/salexpro',
     email: 'dev@salex.pro',
     linkedinUrl: 'https://www.linkedin.com/in/salexpro/',
     url: 'https://salex.pro',
