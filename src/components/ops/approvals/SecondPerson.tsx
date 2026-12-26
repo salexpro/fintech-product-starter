@@ -1,8 +1,8 @@
 'use client'
 
+import { formatTime } from '~components/ops/format'
 import Link from 'next/link'
 
-import { formatTime } from '~components/ops/holds/holds-query'
 import { TEXT_LINK } from '~components/ops/text-link'
 import type { GateAnswer } from '~domain/ops/gate'
 

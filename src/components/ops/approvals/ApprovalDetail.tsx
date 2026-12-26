@@ -14,9 +14,9 @@ import {
   Timeline,
   Typography,
 } from '@acme/ui'
+import { amountDisplayOf, formatTime } from '~components/ops/format'
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
-import { amountDisplayOf, formatTime } from '~components/ops/holds/holds-query'
 import { Section } from '~components/ops/orders/record-parts'
 import { TEXT_LINK } from '~components/ops/text-link'
 import { errorMessage, isApiError } from '~lib/api/errors'

@@ -13,6 +13,7 @@ import {
 import type { ReactNode } from 'react'
 
 import { fakeBrowser } from '~test/support/fake-navigation'
+import { rowsOf } from '~test/support/table-rows'
 
 import { JournalDetail } from './JournalDetail'
 import { JournalsList } from './JournalsList'
@@ -268,12 +269,15 @@ describe('JournalsList', () => {
       },
     }
     renderWith(<JournalsList />)
-    const table = within(await screen.findByRole('table'))
-    expect(table.getByText('$1,800.00')).toBeVisible()
-    expect(table.getByText('25.00 ACUSD')).toBeVisible()
-    expect(table.getByText('2 ACME')).toBeVisible()
-    expect(table.getByText('$250.63')).toBeVisible()
-    expect(table.getByText('0.000001 ACUSD')).toBeVisible()
+    const [headings, ...journals] = rowsOf(await screen.findByRole('table'))
+    expect(headings.slice(1, 3)).toEqual(['Amount', 'Against'])
+    expect(journals.map((row) => row.slice(1, 3))).toEqual([
+      ['$1,800.00', ''],
+      ['25.00 ACUSD', ''],
+      // The dollars first, and what they moved against
+      ['$250.63', '2 ACME'],
+      ['0.000001 ACUSD', ''],
+    ])
   })
 
   it('keeps the kind in the URL and asks the server for it', async () => {

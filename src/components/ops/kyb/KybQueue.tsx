@@ -1,24 +1,15 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
-import { useId } from 'react'
 import { z } from 'zod'
 
-import {
-  Button,
-  Card,
-  DataTable,
-  StatusPill,
-  type DataTableColumn,
-  type DataTableLinkProps,
-} from '@acme/ui'
-import { CursorPager } from '~components/data/CursorPager'
+import { Button, StatusPill, type DataTableColumn } from '@acme/ui'
 import { FilterBar } from '~components/data/FilterBar'
-import { formatTime } from '~components/ops/holds/holds-query'
+import { RecordTable } from '~components/data/RecordTable'
+import { formatListTime } from '~components/ops/format'
+import { RowLink, Waited } from '~components/ops/list-parts'
+import { Toolbar } from '~components/ops/ListPage'
 import { RESIDENCE_COUNTRY_LABELS } from '~domain/onboarding/answers'
-import { errorMessage } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import {
@@ -52,58 +43,56 @@ export const kybFilters = defineUrlState({
     .default(''),
 })
 
-/** A row link that moves on the client, as the app's other links do. */
-function RowLink({ href, children, ...props }: DataTableLinkProps) {
-  return (
-    <Link href={href} {...props}>
-      {children}
-    </Link>
-  )
-}
-
 const columnsFor = (
   queue: boolean
 ): DataTableColumn<KybApplicationSummary>[] => [
   {
     id: 'business',
     header: 'Business',
-    cell: ({ legalName }) => (
-      <span className="[overflow-wrap:anywhere]">
-        {legalName ?? 'No name on file'}
-      </span>
-    ),
+    grow: true,
+    cell: ({ legalName }) => legalName ?? 'No name on file',
   },
   {
     id: 'applicant',
     header: 'Applicant',
-    cell: ({ applicant }) => (
-      <span className="[overflow-wrap:anywhere]">
-        {applicant.name ?? applicant.email ?? 'Unknown applicant'}
-      </span>
-    ),
+    width: '11rem',
+    onSmall: 'line',
+    cell: ({ applicant }) => applicant.name ?? applicant.email,
   },
   {
     id: 'country',
     header: 'Country',
-    cell: ({ country }) =>
-      country ? RESIDENCE_COUNTRY_LABELS[country] : 'Not chosen',
-    hideOnSmall: true,
+    width: '9rem',
+    onSmall: 'line',
+    cell: ({ country }) => country && RESIDENCE_COUNTRY_LABELS[country],
   },
-  {
-    id: 'at',
-    header: queue ? 'Waiting since' : 'Applied',
-    numeric: true,
-    cell: (application) =>
-      formatTime(queue ? application.updatedAt : application.createdAt),
-  },
-  {
-    id: 'state',
-    header: 'State',
-    cell: ({ state }) => {
-      const pill = KYB_STATE_PILLS[state]
-      return <StatusPill status={pill.status} label={pill.label} />
-    },
-  },
+  ...(queue
+    ? ([
+        {
+          id: 'waiting',
+          header: 'Waiting',
+          numeric: true,
+          width: '7rem',
+          cell: ({ updatedAt }) => <Waited since={updatedAt} />,
+        },
+      ] satisfies DataTableColumn<KybApplicationSummary>[])
+    : ([
+        {
+          id: 'state',
+          header: 'State',
+          width: '10rem',
+          onSmall: 'aside',
+          cell: ({ state }) => <StatusPill {...KYB_STATE_PILLS[state]} />,
+        },
+        {
+          id: 'applied',
+          header: 'Applied',
+          numeric: true,
+          width: '8.5rem',
+          onSmall: 'line',
+          cell: ({ createdAt }) => formatListTime(createdAt),
+        },
+      ] satisfies DataTableColumn<KybApplicationSummary>[])),
 ]
 
 /**
@@ -118,7 +107,6 @@ export function KybQueue() {
     kybListQueryOptions({ state, id: id || null, cursor: filters.cursor })
   )
   const queue = state === 'in_review'
-  const tableId = useId()
 
   const empty = id
     ? {
@@ -154,61 +142,36 @@ export function KybQueue() {
         }
 
   return (
-    <div className="flex flex-col gap-4">
-      <FilterBar
-        state={filters}
-        label="Filter business reviews"
-        selects={[{ key: 'state', label: 'State', options: STATES }]}
-        search={{
-          key: 'id',
-          label: 'Application id',
-          hint: 'The full id of one application.',
-          invalidMessage: 'That is not an application id. Paste all of it.',
-        }}
-      />
-      <Card padding="none" className="overflow-hidden">
-        {applications.isError && applications.data && (
-          <p className="px-4 pt-4 text-body-sm text-fg-muted">
-            The applications could not be loaded again. These are the ones
-            loaded before.
-          </p>
-        )}
-        <DataTable
-          id={tableId}
-          columns={columnsFor(queue)}
-          rows={applications.data?.applications ?? []}
-          rowKey={(application) => application.id}
-          rowHref={(application) => `/ops/kyb/${application.id}`}
-          linkAs={RowLink}
-          caption={
-            queue
-              ? 'Businesses waiting for a reviewer, the one that has waited longest first'
-              : 'Business applications, the newest first'
-          }
-          loading={applications.isPending}
-          error={
-            showsLoadError(applications)
-              ? {
-                  title: 'The applications did not load',
-                  description: errorMessage(
-                    applications.error,
-                    'Try again in a moment.'
-                  ),
-                  onRetry: () => void applications.refetch(),
-                }
-              : null
-          }
-          empty={empty}
-        />
-        <CursorPager
+    <>
+      <Toolbar>
+        <FilterBar
           state={filters}
-          nextCursor={applications.data?.nextCursor}
-          loading={applications.isPending || applications.isPlaceholderData}
-          focusTarget={tableId}
-          label="Pages of applications"
-          className="border-t border-border p-4"
+          label="Filter business reviews"
+          selects={[{ key: 'state', label: 'State', options: STATES }]}
+          search={{
+            key: 'id',
+            label: 'Application id',
+            hint: 'The full id of one application.',
+            invalidMessage: 'That is not an application id. Paste all of it.',
+          }}
         />
-      </Card>
-    </div>
+      </Toolbar>
+      <RecordTable
+        what="applications"
+        query={applications}
+        rows={applications.data?.applications}
+        state={filters}
+        columns={columnsFor(queue)}
+        rowKey={(application) => application.id}
+        rowHref={(application) => `/ops/kyb/${application.id}`}
+        linkAs={RowLink}
+        caption={
+          queue
+            ? 'Businesses waiting for a reviewer, the one that has waited longest first'
+            : 'Business applications, the newest first'
+        }
+        empty={empty}
+      />
+    </>
   )
 }

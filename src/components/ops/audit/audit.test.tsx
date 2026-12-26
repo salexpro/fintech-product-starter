@@ -159,7 +159,7 @@ describe('AuditList', () => {
     fakeBrowser.reset('/ops/audit', 'period=24h')
     renderWith(<AuditList />)
     expect(
-      await screen.findByText('No row matches these filters')
+      await screen.findByText('No entry matches these filters')
     ).toBeVisible()
     const from = requested().at(-1)!.searchParams.get('from')!
     const ago = Date.now() - new Date(from).getTime()
@@ -201,7 +201,9 @@ describe('AuditList', () => {
 
     fakeBrowser.reset('/ops/audit', 'action=auth.sessions.revoked')
     renderWith(<AuditList />)
-    expect(await screen.findByText('The audit log did not load')).toBeVisible()
+    expect(
+      await screen.findByText('The log entries did not load')
+    ).toBeVisible()
     expect(screen.getByRole('button', { name: /Try again/ })).toBeVisible()
   })
 })

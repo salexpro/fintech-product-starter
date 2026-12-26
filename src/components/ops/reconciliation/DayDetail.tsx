@@ -13,8 +13,9 @@ import {
   Typography,
   type DataTableColumn,
 } from '@acme/ui'
+import { RowLink } from '~components/ops/list-parts'
 import { Code } from '~components/ops/Code'
-import { RowLink, Section } from '~components/ops/orders/record-parts'
+import { Section } from '~components/ops/orders/record-parts'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 

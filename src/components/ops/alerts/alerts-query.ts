@@ -1,7 +1,7 @@
 'use client'
 
 import type { BadgeProps, StatusPillStatus } from '@acme/ui'
-import { formatTime } from '~components/ops/holds/holds-query'
+import { formatTime } from '~components/ops/format'
 import { OPS_NAV } from '~components/ops/ops-nav'
 import { $api } from '~lib/api/client'
 import { readPolicy } from '~lib/api/query-policy'

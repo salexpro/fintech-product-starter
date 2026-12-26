@@ -19,6 +19,7 @@ import {
   type TimelineStep,
   Typography,
 } from '@acme/ui'
+import { formatTime } from '~components/ops/format'
 import {
   EMPLOYMENT_STATUS_LABELS,
   EXPECTED_ACTIVITY_LABELS,
@@ -35,7 +36,6 @@ import {
 } from '~domain/onboarding/application'
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
-import { formatTime } from '~components/ops/holds/holds-query'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 

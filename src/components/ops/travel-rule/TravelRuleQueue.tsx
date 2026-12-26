@@ -1,26 +1,16 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
-import { useId } from 'react'
 import { z } from 'zod'
 
-import {
-  AmountDisplay,
-  Button,
-  Card,
-  DataTable,
-  StatusPill,
-  type DataTableColumn,
-  type DataTableLinkProps,
-} from '@acme/ui'
-import { CursorPager } from '~components/data/CursorPager'
+import { Button, shortenId, StatusPill, type DataTableColumn } from '@acme/ui'
 import { FilterBar } from '~components/data/FilterBar'
-import { amountDisplayOf, formatTime } from '~components/ops/holds/holds-query'
+import { RecordTable } from '~components/data/RecordTable'
+import { amountDisplayOf, formatListTime } from '~components/ops/format'
+import { RowLink, Waited } from '~components/ops/list-parts'
+import { Toolbar } from '~components/ops/ListPage'
 import { TRAVEL_RULE_STATE_LABELS } from '~domain/travel-rule/ops-gate'
 import { TRAVEL_RULE_STATES } from '~domain/travel-rule/record'
-import { errorMessage } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import {
@@ -44,55 +34,77 @@ const travelRuleFilters = defineUrlState({
   state: z.enum([...TRAVEL_RULE_STATES, 'all'] as const).default('in_review'),
 })
 
-function RowLink({ href, children, ...props }: DataTableLinkProps) {
-  return (
-    <Link href={href} {...props}>
-      {children}
-    </Link>
-  )
+type Column = DataTableColumn<TravelRuleSummary>
+
+const amount: Column = {
+  id: 'amount',
+  header: 'Amount',
+  width: '10rem',
+  unit: 'ACUSD',
+  amount: (record) => ({
+    value: record.amount,
+    ...amountDisplayOf(record.asset),
+  }),
+}
+const customer: Column = {
+  // By name only to a role that decides records, and by id to the others
+  id: 'customer',
+  header: 'Customer',
+  width: '10rem',
+  onSmall: 'line',
+  cell: ({ customerId, customerName }) =>
+    customerName === null ? (
+      <code title={customerId}>{shortenId(customerId)}</code>
+    ) : (
+      <span title={customerId}>{customerName}</span>
+    ),
 }
 
-const columnsFor = (queue: boolean): DataTableColumn<TravelRuleSummary>[] => [
-  {
-    id: 'amount',
-    header: 'Amount',
-    cell: (record) => (
-      <AmountDisplay value={record.amount} {...amountDisplayOf(record.asset)} />
-    ),
-  },
-  {
-    id: 'customer',
-    header: 'Customer',
-    cell: (record) =>
-      record.customerName === null ? (
-        <code className="text-body-sm">{record.customerId.slice(0, 8)}</code>
-      ) : (
-        <span className="[overflow-wrap:anywhere]">{record.customerName}</span>
-      ),
-  },
-  // The reason says of the wallet what matters while a record waits
+/**
+ * In the queue: why each waits, which says of the wallet what matters
+ * then, and for how long. Elsewhere: whose wallet it is, and the state.
+ */
+const columnsFor = (queue: boolean): Column[] =>
   queue
-    ? {
-        id: 'reason',
-        header: 'Why it waits',
-        cell: (record) => record.reviewLabel,
-      }
-    : { id: 'wallet', header: 'Wallet', cell: holderWords },
-  {
-    id: 'at',
-    header: queue ? 'Waiting since' : 'Made',
-    numeric: true,
-    cell: (record) =>
-      formatTime(
-        queue ? (record.reviewAt ?? record.createdAt) : record.createdAt
-      ),
-  },
-  {
-    id: 'state',
-    header: 'State',
-    cell: (record) => <StatusPill {...travelRulePill(record.state)} />,
-  },
-]
+    ? [
+        amount,
+        customer,
+        {
+          id: 'reason',
+          header: 'Why',
+          grow: true,
+          cell: (record) => record.reviewLabel,
+        },
+        {
+          id: 'waiting',
+          header: 'Waiting',
+          numeric: true,
+          width: '7rem',
+          cell: ({ reviewAt, createdAt }) => (
+            <Waited since={reviewAt ?? createdAt} />
+          ),
+        },
+      ]
+    : [
+        amount,
+        customer,
+        { id: 'wallet', header: 'Wallet', grow: true, cell: holderWords },
+        {
+          id: 'state',
+          header: 'State',
+          width: '8rem',
+          onSmall: 'aside',
+          cell: (record) => <StatusPill {...travelRulePill(record.state)} />,
+        },
+        {
+          id: 'made',
+          header: 'Made',
+          numeric: true,
+          width: '8.5rem',
+          onSmall: 'line',
+          cell: (record) => formatListTime(record.createdAt),
+        },
+      ]
 
 /**
  * The Travel Rule records, a page at a time: the ones that wait for a
@@ -104,80 +116,60 @@ export function TravelRuleQueue() {
   const filters = useUrlState(travelRuleFilters)
   const { state } = filters.values
   const queue = state === 'in_review'
-  const records = useQuery(
-    travelRuleListQueryOptions({
+  const records = useQuery({
+    ...travelRuleListQueryOptions({
       state,
       ...(filters.cursor ? { cursor: filters.cursor } : {}),
-    })
-  )
-  const tableId = useId()
+    }),
+    // The page before stays while the next one loads. A list in another
+    // state does not: its rows have other columns
+    placeholderData: (before, beforeQuery) =>
+      beforeQuery?.queryKey[2]?.params?.query?.state === state
+        ? before
+        : undefined,
+  })
 
   return (
-    <div className="flex flex-col gap-4">
-      <FilterBar
-        state={filters}
-        label="Filter Travel Rule records"
-        selects={[{ key: 'state', label: 'State', options: STATES }]}
-      />
-      <Card padding="none" className="overflow-hidden">
-        {records.isError && records.data && (
-          <p className="px-4 pt-4 text-body-sm text-fg-muted">
-            The records could not be loaded again. These are the ones loaded
-            before.
-          </p>
-        )}
-        <DataTable
-          id={tableId}
-          columns={columnsFor(queue)}
-          rows={records.data?.records ?? []}
-          rowKey={(record) => record.transferId}
-          rowHref={(record) => `/ops/travel-rule/${record.transferId}`}
-          linkAs={RowLink}
-          caption={
-            queue
-              ? 'Records in review, the one that has waited longest first'
-              : 'Travel Rule records, the newest first'
-          }
-          loading={records.isPending}
-          error={
-            showsLoadError(records)
-              ? {
-                  title: 'The records did not load',
-                  description: errorMessage(
-                    records.error,
-                    'Try again in a moment.'
-                  ),
-                  onRetry: () => void records.refetch(),
-                }
-              : null
-          }
-          empty={
-            queue
-              ? {
-                  title: 'Nothing is waiting',
-                  description:
-                    'A send whose recipient has to be looked at shows up here.',
-                }
-              : {
-                  title: 'No record here',
-                  description: 'Each send to an address makes one.',
-                  action: filters.filtered ? (
-                    <Button variant="outline" onClick={() => filters.reset()}>
-                      Clear filters
-                    </Button>
-                  ) : undefined,
-                }
-          }
-        />
-        <CursorPager
+    <>
+      <Toolbar>
+        <FilterBar
           state={filters}
-          nextCursor={records.data?.nextCursor}
-          loading={records.isPending || records.isPlaceholderData}
-          focusTarget={tableId}
-          label="Pages of Travel Rule records"
-          className="border-t border-border p-4"
+          label="Filter Travel Rule records"
+          selects={[{ key: 'state', label: 'State', options: STATES }]}
         />
-      </Card>
-    </div>
+      </Toolbar>
+      <RecordTable
+        what="records"
+        query={records}
+        rows={records.data?.records}
+        state={filters}
+        columns={columnsFor(queue)}
+        rowKey={(record) => record.transferId}
+        rowHref={(record) => `/ops/travel-rule/${record.transferId}`}
+        linkAs={RowLink}
+        caption={
+          queue
+            ? 'Records in review, the one that has waited longest first'
+            : 'Travel Rule records, the newest first'
+        }
+        empty={
+          queue
+            ? {
+                title: 'Nothing is waiting',
+                description:
+                  'A send whose recipient has to be looked at shows up here.',
+              }
+            : {
+                title: 'No record here',
+                description: 'Each send to an address makes one.',
+                action: filters.filtered ? (
+                  <Button variant="outline" onClick={() => filters.reset()}>
+                    Back to the queue
+                  </Button>
+                ) : undefined,
+              }
+        }
+      />
+    </>
   )
 }

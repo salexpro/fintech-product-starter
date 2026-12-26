@@ -28,6 +28,7 @@ import {
   actionGateSchemas,
   approvalPendingProblem,
   auditTrailSchema,
+  customerNameSchema,
   decimalAmountSchema,
   expectedVersionSchema,
   ledgerAheadProblem,
@@ -93,6 +94,7 @@ const opsTransferSummaryShape = {
     description: 'The reason in a few words, when there are words for it.',
   }),
   customerId: z.uuid(),
+  customerName: customerNameSchema,
   asset: z.string().meta({ description: 'USD or ACUSD.' }),
   amount: decimalAmountSchema,
   providerReference: z.string().nullable().meta({

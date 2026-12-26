@@ -19,11 +19,11 @@ import {
   Typography,
   type TimelineStep,
 } from '@acme/ui'
+import { formatTime } from '~components/ops/format'
 import { CompanyFacts, PersonFacts } from '~components/business/BusinessRecord'
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { Code } from '~components/ops/Code'
-import { formatTime } from '~components/ops/holds/holds-query'
 import { formatShare, NO_OWNER_REASON_LABELS } from '~domain/business/details'
 import { REVIEW_FLAGS } from '~domain/business/parties'
 import { errorMessage, isApiError } from '~lib/api/errors'

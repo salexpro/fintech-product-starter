@@ -12,34 +12,20 @@ import {
   InfoList,
   InfoRow,
   StatusPill,
-  type DataTableLinkProps,
 } from '@acme/ui'
-import { ASSETS, isAssetCode } from '~domain/money/assets'
+import { amountDisplayOf, formatTime } from '~components/ops/format'
 import { TEXT_LINK } from '~components/ops/text-link'
 import type { components } from '~lib/api/schema.gen'
 import { Code } from '~components/ops/Code'
 
 /**
- * The parts the ops screens of orders and conversions share: times and
- * amounts in words, a section of a detail page, and the journals and
- * the outbox events of one record. The audit trail is the console's
- * own (src/components/ops/AuditTrail.tsx).
+ * The parts the ops screens of orders and conversions share: a section of
+ * a detail page, and the journals and the outbox events of one record. The
+ * audit trail is the console's own (src/components/ops/AuditTrail.tsx).
  */
 
 type Posting = components['schemas']['LedgerPosting']
 type RecordEvent = components['schemas']['OpsRecordEvent']
-
-const dateTime = new Intl.DateTimeFormat('en-US', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-})
-
-/** A time from the API, for people to read. */
-export function formatTime(iso: string | null | undefined): string {
-  if (!iso) return 'None'
-  const at = new Date(iso)
-  return Number.isNaN(at.getTime()) ? iso : dateTime.format(at)
-}
 
 /**
  * A decimal string without the zeros at its end: "1.500000" is "1.5"
@@ -47,15 +33,6 @@ export function formatTime(iso: string | null | undefined): string {
  */
 export function trimDecimal(text: string): string {
   return text.includes('.') ? text.replace(/\.?0+$/, '') : text
-}
-
-/** How to write an amount of an asset: its symbol and its decimals. */
-export function amountDisplayOf(asset: string) {
-  if (!isAssetCode(asset)) return { currency: asset, minDecimals: 0 }
-  const known = ASSETS[asset]
-  return 'symbol' in known
-    ? { symbol: known.symbol, ...known.display }
-    : { currency: asset, ...known.display }
 }
 
 /**
@@ -66,19 +43,10 @@ export function Id({ children }: { children: string }) {
   return <Code className="text-body-sm">{children}</Code>
 }
 
-/** A row link that moves on the client, as the app's other links do. */
-export function RowLink({ href, children, ...props }: DataTableLinkProps) {
-  return (
-    <Link href={href} {...props}>
-      {children}
-    </Link>
-  )
-}
-
 /** Why the sweeper left a record for a person, in a few words. */
 export const STUCK_LABELS = {
-  polling_ended: 'Polling ended',
-  held_back: 'Held back by an event',
+  polling_ended: 'Past its time',
+  held_back: 'Behind a dead event',
 } as const
 
 /** One card of a detail page, with its heading. */

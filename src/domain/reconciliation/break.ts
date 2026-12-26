@@ -109,7 +109,7 @@ export const reasonsFor = (facts: BreakFacts): readonly ResolveReason[] =>
 export const BREAK_TYPE_LABELS: Record<BreakType, string> = {
   duplicate_at_bank: 'Booked twice by the bank',
   amount_differs: 'Amounts differ',
-  unknown_at_bank: 'Not known here',
+  unknown_at_bank: 'Unknown bank line',
   not_in_ledger: 'Missing in the ledger',
   not_at_bank: 'Missing at the bank',
 }

@@ -6,6 +6,7 @@ import { AreaNotice } from '~components/app/AreaNotice'
 import { OpenAlerts } from '~components/ops/alerts/OpenAlerts'
 import { PastAlerts } from '~components/ops/alerts/PastAlerts'
 import { Watched } from '~components/ops/alerts/Watched'
+import { PageHeader } from '~components/ops/PageHeader'
 import { TEXT_LINK } from '~components/ops/text-link'
 import { getMeta } from '~lib/metadata'
 import { demoMode } from '~server/demo/mode'
@@ -25,44 +26,40 @@ export default async function AlertsPage() {
   }
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-2">
-        <Typography variant="h2" as="h1">
-          Alerts
-        </Typography>
-        <Typography tone="muted">
-          The app looks for money that has stopped moving, even when nothing has
-          failed. An alert ends when its problem is gone, and nobody can close
-          one.
-        </Typography>
+      <PageHeader title="Alerts">
+        The app looks for money that has stopped moving, also when nothing has
+        failed. An alert ends when its problem is gone, and nobody can close
+        one.
         {demoMode() && (
-          <Typography variant="body-sm" tone="muted">
-            Nothing leaves the demo, and this page shows what would be sent. To
-            see an alert begin, turn on the emergency stop in the{' '}
+          <>
+            {' '}
+            Nothing leaves the demo. To see one begin, turn on the emergency
+            stop in the{' '}
             <Link href="/ops/outbox" className={TEXT_LINK}>
               outbox
             </Link>{' '}
             as Morgan and wait a minute. The demo turns it off after ten.
-          </Typography>
+          </>
         )}
-      </div>
+      </PageHeader>
 
-      <section aria-labelledby="alerts-open" className="flex flex-col gap-4">
-        <Typography variant="h3" as="h2" id="alerts-open">
-          Wrong now
+      <section aria-labelledby="alerts-open" className="flex flex-col gap-3">
+        <Typography variant="h4" as="h2" id="alerts-open">
+          Open alerts
         </Typography>
         <OpenAlerts />
       </section>
 
-      <section aria-labelledby="alerts-watched" className="flex flex-col gap-4">
-        <Typography variant="h3" as="h2" id="alerts-watched">
+      <section aria-labelledby="alerts-watched" className="flex flex-col gap-3">
+        <Typography variant="h4" as="h2" id="alerts-watched">
           What is watched
         </Typography>
         <Watched isDemo={demoMode()} />
       </section>
 
-      <section aria-labelledby="alerts-past" className="flex flex-col gap-4">
-        <Typography variant="h3" as="h2" id="alerts-past">
-          Over
+      <section aria-labelledby="alerts-past" className="flex flex-col gap-3">
+        <Typography variant="h4" as="h2" id="alerts-past">
+          Past alerts
         </Typography>
         <Card padding="none" className="overflow-hidden">
           {/* The page of the list is in the URL */}

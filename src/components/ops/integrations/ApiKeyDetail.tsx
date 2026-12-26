@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 
 import { InfoList, InfoRow, StatusPill, Typography } from '@acme/ui'
+import { formatTime } from '~components/ops/format'
 import {
   API_KEY_OVERLAPS,
   API_KEY_SCOPE_LABELS,
@@ -12,7 +13,7 @@ import {
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
-import { formatTime, Id, Section } from '~components/ops/orders/record-parts'
+import { Id, Section } from '~components/ops/orders/record-parts'
 import { api } from '~lib/api/client'
 
 import {

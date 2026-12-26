@@ -16,13 +16,13 @@ import {
   StatusPill,
   Typography,
 } from '@acme/ui'
+import { formatTime } from '~components/ops/format'
 import {
   OUTBOX_REQUEUE_NOTE_LABELS,
   OUTBOX_REQUEUE_NOTES,
 } from '~domain/outbox/ops-gate'
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
-import { formatTime } from '~components/ops/holds/holds-query'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
 import { TEXT_LINK } from '~components/ops/text-link'
 import { api } from '~lib/api/client'

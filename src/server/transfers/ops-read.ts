@@ -140,7 +140,8 @@ function reasonLabelOf(transfer: Transfer): string | null {
 }
 
 export function opsTransferSummaryOf(
-  transfer: Transfer
+  transfer: Transfer,
+  customerName: string | null
 ): OpsTransferSummaryBody {
   return {
     id: transfer.id,
@@ -151,6 +152,7 @@ export function opsTransferSummaryOf(
     reason: transfer.failureReason,
     reasonLabel: reasonLabelOf(transfer),
     customerId: transfer.customerId,
+    customerName,
     asset: transfer.asset,
     amount: amountOf(transfer),
     providerReference: transfer.providerReference,
@@ -604,10 +606,11 @@ export async function opsTransferView(
     ),
   ])
   const user = names.get(customer.userId) ?? null
+  const businessName = await businessNameOf(tx, customer)
   const park = parkOf(transfer, moves)
 
   return {
-    ...opsTransferSummaryOf(transfer),
+    ...opsTransferSummaryOf(transfer, businessName ?? user?.name ?? null),
     providerKey: handOverKey(transfer),
     attempt: transfer.attempt,
     resumes: transfer.resumes,
@@ -620,7 +623,7 @@ export async function opsTransferView(
       userId: customer.userId,
       name: user?.name ?? null,
       email: user?.email ?? null,
-      businessName: await businessNameOf(tx, customer),
+      businessName,
       status: customer.status,
       verified: customer.verifiedAt !== null,
     },

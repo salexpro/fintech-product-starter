@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, or, sql, type SQL } from 'drizzle-orm'
 import type { z } from 'zod'
 
 import {
@@ -31,6 +31,7 @@ import type {
 import { postingsFor } from '~server/ops'
 import { auditTrail } from '~server/ops/audit-trail'
 import { notOwnedBy } from '~server/ops/own-records'
+import { customerNames } from '~server/ops/people'
 import {
   afterCursor,
   customerRowOf,
@@ -81,11 +82,17 @@ function stuckReason(
 /** A conversion as the ops list shows it. `stuck` is the sweeper's rule. */
 export function opsConversionSummaryOf(
   conversion: Conversion,
-  context: { stuck: boolean; dead: boolean; now: Date }
+  context: {
+    stuck: boolean
+    dead: boolean
+    now: Date
+    customerName: string | null
+  }
 ): OpsConversionSummaryBody {
   return {
     id: conversion.id,
     customerId: conversion.customerId,
+    customerName: context.customerName,
     direction: conversion.direction,
     usdAmount: formatDecimal(conversion.usdAmount, ASSETS.USD.scale),
     acusdAmount: formatDecimal(
@@ -112,6 +119,8 @@ export interface OpsConversionFilters {
   direction?: ConversionDirection
   customerId?: string
   conversionId?: string
+  /** The id of a conversion, or of a customer. */
+  search?: string
 }
 
 const listOf = (view: OpsListView) => `ops-conversions:${view}`
@@ -146,6 +155,7 @@ export async function listOpsConversions(
     now: Date
     /** The person asking. Their own conversions are left out. */
     viewerId: string
+    auth: AuthAdapter
   }
 ): Promise<{
   conversions: OpsConversionSummaryBody[]
@@ -163,6 +173,9 @@ export async function listOpsConversions(
     filters.direction ? eq(t.direction, filters.direction) : undefined,
     filters.customerId ? eq(t.customerId, filters.customerId) : undefined,
     filters.conversionId ? eq(t.id, filters.conversionId) : undefined,
+    filters.search
+      ? or(eq(t.id, filters.search), eq(t.customerId, filters.search))
+      : undefined,
     afterCursor({ at: t.createdAt, id: t.id }, cursor, oldestFirst),
   ]
 
@@ -183,12 +196,18 @@ export async function listOpsConversions(
 
   const page = rows.slice(0, limit)
   const last = page.at(-1)
+  const nameOf = await customerNames(
+    db,
+    input.auth,
+    page.map((row) => row.conversion.customerId)
+  )
   return {
     conversions: page.map((row) =>
       opsConversionSummaryOf(row.conversion, {
         stuck: row.stuck,
         dead: row.dead,
         now,
+        customerName: nameOf(row.conversion.customerId),
       })
     ),
     nextCursor:
@@ -305,6 +324,7 @@ export async function opsConversionView(
 ): Promise<OpsConversionBody> {
   const { conversion, auth, viewer, now } = input
   const customer = await customerRowOf(db, conversion.customerId)
+  const nameOf = await customerNames(db, auth, [customer.id])
   const moves = await timelineOf(db, CONVERSION_AGGREGATE, conversion.id)
   const stuck = await isStuck(db, conversion.id, now)
   const events = await eventFlagsOf(db, {
@@ -315,7 +335,12 @@ export async function opsConversionView(
   })
 
   return {
-    ...opsConversionSummaryOf(conversion, { stuck, dead: events.dead, now }),
+    ...opsConversionSummaryOf(conversion, {
+      stuck,
+      dead: events.dead,
+      now,
+      customerName: nameOf(customer.id),
+    }),
     issuerReference: conversion.providerRef,
     customer: await customerViewOf(db, auth, customer),
     timeline: opsConversionTimeline(conversion, moves),

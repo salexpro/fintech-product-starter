@@ -32,6 +32,8 @@ const pending: Approval = {
   warning: PROVIDER_MAY_HAVE_WARNING,
   asset: 'ACUSD',
   amount: '120.170000',
+  customerId: 'c0ffee00-0000-4000-8000-000000000001',
+  aboutName: 'Kofi Mensah',
   subject: { type: 'transfer', id: 'b5d7c1e2-0000-4000-8000-000000000001' },
   about: { userId: 'kofi', name: 'Kofi Mensah', email: 'kofi@example.org' },
   requestedBy: { id: 'morgan', name: 'Morgan Diaz' },

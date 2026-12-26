@@ -258,11 +258,25 @@ the answers into buttons:
 ## What every screen shares
 
 - **Lists.** Each is a `DataTable` in a fixed order the server
-  chooses, with the filter bar and the cursor pager. The view, the
-  filters and the page are in the query string, so Back and Forward
-  step through them and a link opens the same page. While the next page
-  loads, the one before stays on screen and the pager says it is
-  loading.
+  chooses, with the filter bar on one line above it and the cursor pager
+  below. The view, the filters and the page are in the query string, so
+  Back and Forward step through them and a link opens the same page.
+  While the next page loads, the one before stays on screen, a little
+  fainter, and the pager says it is loading. Every row is one line. The
+  amounts of a column have their decimal marks under each other, an id or
+  a reference is short and is copied whole (`ShortId`), and a cell with
+  nothing to say is empty. A queue says how long each has waited, with
+  the time in the title. On a phone a row is a card.
+- **Names of customers.** The lists of transfers, orders, conversions and
+  approvals say whose record each row is: the approved legal name of a
+  business, or the name a person signs in with (`customerNames` in
+  `src/server/ops/people.ts`). The id is in the title, and the name leads to
+  what else the list has of them. A name is personal data. A list has it
+  only where its permission also opens the page of a record, which names
+  the customer, so nobody reads a name in a list that they could not read
+  one click further. Travel Rule records are kept more closely. The name in
+  that list is the one the record holds, and only a role that decides these
+  records reads it. The others see the id.
 - **A person's own records.** A member of staff can be a customer too.
   Their own records do not exist to them in the console: their customer
   record, its identity and business applications, holds, transfers, orders,
@@ -346,12 +360,17 @@ Each area of the console adds its screens the same way.
    `CursorPager` in `src/components/data` show them, and the cursor
    stays in the URL.
    Keep the page before on screen while the next one loads
-   (`placeholderData: keepPreviousData` on the query), and pass the
-   pager `loading={query.isPending || query.isPlaceholderData}` and the
-   table's id as `focusTarget`. Focus then moves to the new page once
-   it shows, never to the old one or to a skeleton.
-6. **List.** `DataTable` from the UI kit, with the row's link in its
-   first cell. It turns each row into a card on a phone.
+   (`placeholderData: keepPreviousData` on the query), but not across a
+   filter that changes the columns, as `ApprovalsQueue` does it. Focus moves
+   to the new page once it shows, never to the old one or to a skeleton:
+   `RecordTable` tells the pager when that is.
+6. **List.** `RecordTable` (`src/components/data`) puts the pager, the
+   error with its retry and a word about rows that are not new around a
+   `DataTable` of the UI kit. The row's link is in its first cell, and an
+   amount is a column of its own kind (`amount`). `ListPage` and `Toolbar`
+   (`src/components/ops/ListPage.tsx`) are the page around it, and
+   `CustomerName`, `Waited` and `RowLink` in `list-parts.tsx` are what the
+   rows share.
 7. **Actions.** A gate in `src/domain`, its answers in the record, and
    `OpsActions` on the screen, in an `ActionsSection` right after the
    facts, with its heading as `focusOnClose`.
@@ -575,9 +594,10 @@ does not go on without a person (`stuckTransfer`): the parked ones, those
 behind a dead event, and those with an answer that cannot be read.
 **All** lists every state, newest first, and filters by kind and state.
 Choosing the parked state there gives the queue's order. Each view finds
-one transfer by its id or by its provider's reference, and the link "Every transfer of
-this customer" on a detail narrows the list to that customer. The view,
-the filters and the page are in the query string.
+one transfer by its id or by its provider's reference. The name of a
+customer in the list, and the link "Every transfer of this customer" on a
+detail, narrow it to that customer. The view, the filters and the page are
+in the query string.
 
 `/ops/transfers/{id}` shows:
 
@@ -723,8 +743,8 @@ What each type of break means, and how the comparison works, is in
   for a person, by the very condition it counts them with
   (`stuckOrders` in `src/server/orders/sweeper.ts`). That is an order
   the broker holds two days after it was placed
-  (`ORDER_POLLING_MAX_AGE_MS`), shown as "Polling ended", and an order
-  past its end that a dead event holds back, shown as "Held back by an
+  (`ORDER_POLLING_MAX_AGE_MS`), shown as "Past its time", and an order
+  past its end that a dead event holds back, shown as "Behind a dead
   event".
 - **All**, newest first.
 
@@ -819,7 +839,7 @@ poll queued behind a dead event would never run, and one queued behind
 an event still being tried would run right after it. The gate reads
 the conversion's events under its lock, with the sweeper's own
 condition (`noUnfinishedEvent`). A conversion held back by a dead
-event is shown as "Held back by an event", also once it is past its
+event is shown as "Behind a dead event", also once it is past its
 day of polling.
 
 Its audit row is `conversions.conversion.polling_restarted`, at high
@@ -831,7 +851,7 @@ severity, with the note.
 watched and how each part stands, and what was wrong before. It reads with
 `ops:alerts:read`. What is behind it is in [docs/alerts.md](alerts.md).
 
-- **Wrong now.** A card for each open alert, the urgent ones first: what is
+- **Open alerts.** A card for each, the urgent ones first: what is
   wrong, what to do, a link to the screen to do it on, and the messages, word
   for word. Of the reminders it shows the last, and how many there were.
   **I'm on it** (`ops:alerts:take`) tells the others who has it. Somebody else
@@ -841,8 +861,8 @@ watched and how each part stands, and what was wrong before. It reads with
   the app finds wrong is called fine, also before the next look opens an alert
   about it. Above the lines it says when the app last looked, where messages
   go, whether they get out, and who notices when the app itself falls silent.
-- **Over.** The past alerts, the newest first, with who was on each and how
-  long it lasted.
+- **Past alerts.** The newest first, with who was on each and how long it
+  was open.
 
 `GET /api/ops/v1/alerts/watch` starts a run of background work when a look is
 due, so the page keeps the watch going on a day on which nothing else does.

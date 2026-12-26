@@ -2,30 +2,27 @@
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
-import Link from 'next/link'
-import { useId } from 'react'
 import { z } from 'zod'
 
 import {
-  AmountDisplay,
   Button,
-  DataTable,
   IconButton,
+  shortenId,
+  ShortId,
   StatusPill,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
   type DataTableColumn,
-  type DataTableLinkProps,
 } from '@acme/ui'
 import { opsListOrderOf, type OpsListOrder } from '~domain/transfers/ops-list'
 import { TRANSFER_STATES, type TransferState } from '~domain/transfers/states'
-import { CursorPager } from '~components/data/CursorPager'
 import { FilterBar } from '~components/data/FilterBar'
-import { amountDisplayOf, formatTime } from '~components/ops/holds/holds-query'
-import { errorMessage } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
+import { RecordTable } from '~components/data/RecordTable'
+import { amountDisplayOf, formatListTime } from '~components/ops/format'
+import { CustomerName, RowLink, Waited } from '~components/ops/list-parts'
+import { Toolbar } from '~components/ops/ListPage'
 import {
   defineUrlState,
   useUrlState,
@@ -34,15 +31,13 @@ import {
 } from '~lib/url-state'
 
 import {
+  customerTransfersHref,
   KIND_LABELS,
-  RAIL_LABELS,
-  shortId,
   TRANSFER_STATE_PILLS,
   transferListQueryOptions,
   type OpsTransferSummary,
   type TransferListQuery,
 } from './transfers-query'
-import { Code } from '~components/ops/Code'
 
 const VIEWS = ['parked', 'stuck', 'all'] as const
 type View = (typeof VIEWS)[number]
@@ -168,72 +163,105 @@ const STATE_OPTIONS = [
   })),
 ]
 
-/** A row link that moves on the client, as the app's other links do. */
-function RowLink({ href, children, ...props }: DataTableLinkProps) {
-  return (
-    <Link href={href} {...props}>
-      {children}
-    </Link>
-  )
-}
+type Column = DataTableColumn<OpsTransferSummary>
 
-const columnsFor = (
-  order: OpsListOrder
-): DataTableColumn<OpsTransferSummary>[] => [
-  {
+/**
+ * The columns of a view. The parked queue says how long each has waited and
+ * not that it is parked, which all of them are. How the money moves is not a
+ * column either: dollars go by bank, and ACUSD on chain.
+ */
+function columnsOf(view: View): Column[] {
+  const amount: Column = {
     id: 'amount',
     header: 'Amount',
-    cell: (transfer) => (
-      <AmountDisplay
-        value={transfer.amount}
-        {...amountDisplayOf(transfer.asset)}
-      />
-    ),
-  },
-  {
-    id: 'kind',
-    header: 'Kind',
-    // Two or three short words: cut in two they read as broken
-    nowrap: true,
-    cell: (transfer) =>
-      `${KIND_LABELS[transfer.kind]}, ${RAIL_LABELS[transfer.rail].toLowerCase()}`,
-  },
-  {
+    width: '9rem',
+    unit: 'ACUSD',
+    amount: (transfer) => ({
+      value: transfer.amount,
+      ...amountDisplayOf(transfer.asset),
+    }),
+  }
+  const reasonOf = (transfer: OpsTransferSummary) =>
+    transfer.reasonLabel ?? transfer.reason
+  const state: Column = {
     id: 'state',
     header: 'State',
+    grow: true,
+    onSmall: 'aside',
     cell: (transfer) => {
-      const pill = TRANSFER_STATE_PILLS[transfer.state]
-      return <StatusPill status={pill.status} label={pill.label} />
+      const reason = reasonOf(transfer)
+      return (
+        <>
+          <StatusPill {...TRANSFER_STATE_PILLS[transfer.state]} />
+          {reason && (
+            <span
+              title={reason}
+              className="ml-2 hidden text-fg-muted sm:inline"
+            >
+              {reason}
+            </span>
+          )}
+        </>
+      )
     },
-  },
-  {
+  }
+  const kind: Column = {
+    id: 'kind',
+    header: 'Kind',
+    width: '6.5rem',
+    onSmall: 'line',
+    cell: (transfer) => KIND_LABELS[transfer.kind],
+  }
+  const customer: Column = {
+    id: 'customer',
+    header: 'Customer',
+    width: '9rem',
+    onSmall: 'line',
+    cell: ({ customerId, customerName }) => (
+      <CustomerName
+        id={customerId}
+        name={customerName}
+        href={customerTransfersHref(customerId)}
+      />
+    ),
+  }
+  // The parked queue has it in a column, and the others next to the state
+  const reason: Column = {
     id: 'reason',
-    header: order === 'parked_first' ? 'Why' : 'Reason',
-    cell: (transfer) => transfer.reasonLabel ?? transfer.reason ?? 'None',
-  },
-  {
-    id: 'at',
-    header: order === 'parked_first' ? 'Waiting since' : 'Created',
+    header: 'Why',
+    cell: reasonOf,
+    ...(view === 'parked' ? { grow: true } : { smallOnly: true }),
+  }
+  const waiting: Column = {
+    id: 'waiting',
+    header: 'Waiting',
     numeric: true,
-    cell: (transfer) =>
-      formatTime(
-        order === 'parked_first'
-          ? (transfer.parkedAt ?? transfer.createdAt)
-          : transfer.createdAt
-      ),
-  },
-  {
+    width: '7rem',
+    cell: ({ parkedAt, createdAt }) => <Waited since={parkedAt ?? createdAt} />,
+  }
+  const created: Column = {
+    id: 'created',
+    header: 'Created',
+    numeric: true,
+    width: '8.25rem',
+    onSmall: 'line',
+    cell: (transfer) => formatListTime(transfer.createdAt),
+  }
+  const reference: Column = {
     id: 'reference',
-    header: 'Provider reference',
+    header: 'Reference',
+    width: '9.5rem',
     hideOnSmall: true,
-    cell: (transfer) =>
-      transfer.providerReference ? (
-        <Code>{transfer.providerReference}</Code>
-      ) : (
-        'None yet'
+    wideOnly: true,
+    cell: ({ providerReference }) =>
+      providerReference && (
+        <ShortId value={providerReference} label="provider's reference" />
       ),
-  },
-]
+  }
+  return view === 'parked'
+    ? [amount, kind, customer, reason, waiting, reference]
+    : [amount, kind, customer, state, reason, created, reference]
+}
 
 /**
  * Every deposit and withdrawal, for staff. The parked ones come first,
@@ -245,8 +273,9 @@ const columnsFor = (
  */
 export function TransfersList() {
   const views = useUrlState(transferView)
-  const filters = useUrlState(transferFilters)
   const { view } = views.values
+  const filters = filtersOf(view, useUrlState(transferFilters))
+  const { customer } = filters.values
 
   return (
     <Tabs
@@ -255,17 +284,63 @@ export function TransfersList() {
         if (isView(value)) views.set({ view: value })
       }}
     >
-      <div className="px-4 pt-4">
-        <TabsList aria-label="Which transfers">
-          {VIEWS.map((value) => (
-            <TabsTrigger key={value} value={value}>
-              {VIEW_LABELS[value]}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </div>
+      <Toolbar
+        tabs={
+          <TabsList aria-label="Which transfers">
+            {VIEWS.map((value) => (
+              <TabsTrigger key={value} value={value}>
+                {VIEW_LABELS[value]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        }
+        below={
+          customer && (
+            <p className="flex items-center gap-1 pl-1 text-body-sm text-fg-muted">
+              <span>
+                Only the transfers of customer{' '}
+                <code className="text-fg" title={customer}>
+                  {shortenId(customer)}
+                </code>
+              </span>
+              <IconButton
+                aria-label="Show the transfers of every customer"
+                variant="ghost"
+                size="sm"
+                onClick={() => filters.set({ customer: '' })}
+              >
+                <X />
+              </IconButton>
+            </p>
+          )
+        }
+      >
+        <FilterBar
+          state={filters}
+          label="Filter transfers"
+          selects={[
+            { key: 'kind', label: 'Kind', options: KIND_OPTIONS },
+            ...(view === 'all'
+              ? [
+                  {
+                    key: 'state' as const,
+                    label: 'State',
+                    options: STATE_OPTIONS,
+                  },
+                ]
+              : []),
+          ]}
+          search={{
+            key: 'search',
+            label: 'Transfer id or reference',
+            hint: "A transfer id, or the provider's reference, in full.",
+            invalidMessage:
+              'Use the id or the reference as it is: letters, digits and the signs - _ : .',
+          }}
+        />
+      </Toolbar>
       {VIEWS.map((value) => (
-        <TabsContent key={value} value={value} className="mt-2">
+        <TabsContent key={value} value={value} className="mt-0">
           <TransfersPanel
             view={value}
             filters={filters}
@@ -287,10 +362,10 @@ function filtersOf(view: View, filters: UrlState<Shape>): UrlState<Shape> {
   return { ...filters, filtered: kind !== 'any' || !!customer || !!search }
 }
 
-/** The filters, the list and the pager of one view. */
+/** The list and the pager of one view. */
 function TransfersPanel({
   view,
-  filters: all,
+  filters,
   onShowAll,
 }: {
   view: View
@@ -298,17 +373,14 @@ function TransfersPanel({
   /** Moves to the full list, with the filters as they are. */
   onShowAll: () => void
 }) {
-  const filters = filtersOf(view, all)
   const listQuery = listQueryOf(view, filters.values, filters.cursor)
   const query = useQuery({
     ...transferListQueryOptions(listQuery),
     // The rows of the page before stay while the next one loads
     placeholderData: keepPreviousData,
   })
-  const tableId = useId()
-  // The order the server sorts in, so the caption and columns say it
+  // The order the server sorts in, so the caption says it
   const order = opsListOrderOf(listQuery.state)
-  const rows = query.data?.transfers
   const empty = {
     ...EMPTY[view][filters.filtered ? 'noMatch' : 'none'],
     ...(filters.filtered &&
@@ -322,88 +394,17 @@ function TransfersPanel({
   }
 
   return (
-    <div className="flex flex-col">
-      <div className="flex flex-col gap-3 px-4 pt-2 pb-4">
-        <FilterBar
-          state={filters}
-          label="Filter transfers"
-          selects={[
-            { key: 'kind', label: 'Kind', options: KIND_OPTIONS },
-            ...(view === 'all'
-              ? [
-                  {
-                    key: 'state' as const,
-                    label: 'State',
-                    options: STATE_OPTIONS,
-                  },
-                ]
-              : []),
-          ]}
-          search={{
-            key: 'search',
-            label: 'Transfer or reference',
-            hint: "A transfer id, or the provider's reference, in full.",
-            invalidMessage:
-              'Use the id or the reference as it is: letters, digits and the signs - _ : .',
-          }}
-        />
-        {filters.values.customer && (
-          <p className="flex flex-wrap items-center gap-2 text-body-sm text-fg-muted">
-            <span>
-              Only the transfers of customer{' '}
-              <code className="text-fg">
-                {shortId(filters.values.customer)}
-              </code>
-            </span>
-            <IconButton
-              aria-label="Show the transfers of every customer"
-              variant="ghost"
-              size="sm"
-              onClick={() => filters.set({ customer: '' })}
-            >
-              <X />
-            </IconButton>
-          </p>
-        )}
-      </div>
-      {/* A load that failed with rows on screen keeps them */}
-      {query.isError && query.data && (
-        <p className="px-4 pb-2 text-body-sm text-fg-muted">
-          The transfers could not be loaded again. These are the ones loaded
-          before.
-        </p>
-      )}
-      <DataTable
-        id={tableId}
-        columns={columnsFor(order)}
-        rows={rows}
-        rowKey={(transfer) => transfer.id}
-        rowHref={(transfer) => `/ops/transfers/${transfer.id}`}
-        linkAs={RowLink}
-        caption={view === 'stuck' ? STUCK_CAPTION : CAPTIONS[order]}
-        loading={query.isPending}
-        error={
-          showsLoadError(query)
-            ? {
-                title: 'The transfers did not load',
-                description: errorMessage(
-                  query.error,
-                  'Try again in a moment.'
-                ),
-                onRetry: () => void query.refetch(),
-              }
-            : null
-        }
-        empty={empty}
-      />
-      <CursorPager
-        state={filters}
-        nextCursor={query.data?.nextCursor}
-        loading={query.isPending || query.isPlaceholderData}
-        focusTarget={tableId}
-        label="Pages of transfers"
-        className="border-t border-border p-4 empty:hidden"
-      />
-    </div>
+    <RecordTable
+      what="transfers"
+      query={query}
+      rows={query.data?.transfers}
+      state={filters}
+      columns={columnsOf(view)}
+      rowKey={(transfer) => transfer.id}
+      rowHref={(transfer) => `/ops/transfers/${transfer.id}`}
+      linkAs={RowLink}
+      caption={view === 'stuck' ? STUCK_CAPTION : CAPTIONS[order]}
+      empty={empty}
+    />
   )
 }

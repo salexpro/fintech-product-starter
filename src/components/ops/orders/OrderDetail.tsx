@@ -16,6 +16,7 @@ import {
   Typography,
   type DataTableColumn,
 } from '@acme/ui'
+import { formatTime } from '~components/ops/format'
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { errorMessage, isApiError } from '~lib/api/errors'
@@ -33,7 +34,6 @@ import {
 } from './orders-query'
 import {
   EventsList,
-  formatTime,
   Id,
   PostingsList,
   Section,

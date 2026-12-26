@@ -86,6 +86,7 @@ const parked: OpsTransfer = {
   reason: 'PROVIDER_RETRIES_EXHAUSTED',
   reasonLabel: 'The provider stayed down',
   customerId: CUSTOMER_ID,
+  customerName: 'Jordan Lee',
   asset: 'USD',
   amount: '40.17',
   providerReference: null,

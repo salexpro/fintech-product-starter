@@ -26,21 +26,33 @@ import { NotLoadedAgain } from './NotLoadedAgain'
 
 type WatchedRow = AlertWatch['watched'][number]
 
+// Sentences that have to be read whole, so the rows are as high as they need
 const columns: DataTableColumn<WatchedRow>[] = [
   {
     id: 'name',
     header: 'What',
-    cell: (row) => <span className="font-medium">{row.name}</span>,
+    width: '15rem',
+    nowrap: false,
+    cell: (row) => row.name,
   },
   {
     id: 'status',
     header: 'Status',
+    width: '7.5rem',
+    onSmall: 'aside',
     cell: (row) => <StatusPill {...WATCHED_PILLS[row.status]} />,
   },
-  { id: 'now', header: 'Now', cell: (row) => row.now },
+  {
+    id: 'now',
+    header: 'Now',
+    nowrap: false,
+    onSmall: 'line',
+    cell: (row) => row.now,
+  },
   {
     id: 'toldWhen',
     header: 'Somebody is told when',
+    nowrap: false,
     hideOnSmall: true,
     cell: (row) => <span className="text-fg-muted">{row.toldWhen}</span>,
   },
@@ -69,7 +81,30 @@ function outsideInWords(
     : 'Nobody notices. HEARTBEAT_URL is not set.'
 }
 
-/** Whether messages get out, and who notices when the app falls silent. */
+const agoFrom = (at: number) => (iso: string) =>
+  `${durationInWords(at - new Date(iso).getTime())} ago`
+
+/** Said when messages do not get out: then nobody hears of anything else. */
+function Undelivered({ watch, at }: { watch: AlertWatch; at: number }) {
+  const { channel } = watch
+  if (!channel.waitingSince) return null
+  return (
+    <p
+      role="alert"
+      className="rounded-control border border-danger-100 bg-danger-10 px-4 py-3 text-body-sm text-danger-100"
+    >
+      Messages do not get out. The oldest was written{' '}
+      {agoFrom(at)(channel.waitingSince)}
+      {channel.lastError
+        ? `, and the last try ended with ${channel.lastError}`
+        : ''}
+      . The app tries again by itself. Tell the people who have to know, and
+      check ALERT_WEBHOOK_URL.
+    </p>
+  )
+}
+
+/** When the app looked, where messages go, and who notices when it falls silent. */
 function Reach({
   watch,
   at,
@@ -79,37 +114,20 @@ function Reach({
   at: number
   isDemo: boolean
 }) {
-  const ago = (iso: string) =>
-    `${durationInWords(at - new Date(iso).getTime())} ago`
-  const { checkedAt, channel } = watch
+  const ago = agoFrom(at)
+  const { checkedAt } = watch
   return (
-    <div className="flex flex-col gap-4">
-      {channel.waitingSince && (
-        <p
-          role="alert"
-          className="rounded-control border border-danger-100 bg-danger-10 px-4 py-3 text-body-sm text-danger-100"
-        >
-          Messages do not get out. The oldest was written{' '}
-          {ago(channel.waitingSince)}
-          {channel.lastError
-            ? `, and the last try ended with ${channel.lastError}`
-            : ''}
-          . The app tries again by itself. Tell the people who have to know, and
-          check ALERT_WEBHOOK_URL.
-        </p>
-      )}
-      <InfoList>
-        <InfoRow
-          label="The app last looked"
-          value={checkedAt ? ago(checkedAt) : 'Not yet'}
-        />
-        <InfoRow label="Messages go to" value={channelInWords(watch, isDemo)} />
-        <InfoRow
-          label="If the app itself falls silent"
-          value={outsideInWords(watch, isDemo, ago)}
-        />
-      </InfoList>
-    </div>
+    <InfoList className="border-b border-border p-4">
+      <InfoRow
+        label="Last looked"
+        value={checkedAt ? ago(checkedAt) : 'Not yet'}
+      />
+      <InfoRow label="Messages go to" value={channelInWords(watch, isDemo)} />
+      <InfoRow
+        label="If the app itself falls silent"
+        value={outsideInWords(watch, isDemo, ago)}
+      />
+    </InfoList>
   )
 }
 
@@ -140,8 +158,9 @@ export function Watched({ isDemo }: { isDemo: boolean }) {
       {watch && (
         <div className="flex flex-col gap-4">
           <NotLoadedAgain query={query} />
-          <Reach watch={watch} at={query.dataUpdatedAt} isDemo={isDemo} />
+          <Undelivered watch={watch} at={query.dataUpdatedAt} />
           <Card padding="none" className="overflow-hidden">
+            <Reach watch={watch} at={query.dataUpdatedAt} isDemo={isDemo} />
             <DataTable
               columns={columns}
               rows={watch.watched}

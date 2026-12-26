@@ -1,7 +1,7 @@
-import { Typography } from '@acme/ui'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { DemoQueueNote } from '~components/demo/DemoQueueNote'
 import { HoldsQueue } from '~components/ops/holds/HoldsQueue'
+import { PageHeader } from '~components/ops/PageHeader'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
 
@@ -21,19 +21,14 @@ export default async function HoldsPage() {
   const canDecide = access.permissions.includes('ops:holds:decide')
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <Typography variant="h2" as="h1">
-          Holds
-        </Typography>
-        <Typography tone="muted">
-          {canDecide
-            ? 'Movements of money that a check flagged. Each one waits until someone releases or rejects it, and the customer is told only that it is in review.'
-            : 'Movements of money that a check flagged, and what was decided. Your role can read them and cannot decide them.'}
-        </Typography>
-      </div>
-      <DemoQueueNote queue="holds" />
+    <div className="flex flex-col gap-5">
+      <PageHeader title="Holds">
+        {canDecide
+          ? 'Payments that a check stopped. Release or reject each one. Its customer is told only that it is in review.'
+          : 'Payments that a check stopped, and what was decided. Your role can read them and cannot decide them.'}
+      </PageHeader>
       <HoldsQueue />
+      <DemoQueueNote queue="holds" />
     </div>
   )
 }

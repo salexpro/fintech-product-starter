@@ -1,5 +1,5 @@
 import { AmountDisplay } from '@acme/ui'
-import { amountDisplayOf } from '~components/ops/holds/holds-query'
+import { amountDisplayOf } from '~components/ops/format'
 
 /**
  * An amount of the ledger, as the rest of the console shows amounts:

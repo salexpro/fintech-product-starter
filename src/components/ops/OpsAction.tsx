@@ -123,6 +123,8 @@ export interface OpsActionSpec<Note extends string = string, Result = unknown> {
    */
   operationId: OperationId
   variant?: 'primary' | 'secondary' | 'outline' | 'danger'
+  /** `sm` for a button in the row of a table. */
+  size?: 'sm' | 'md'
   confirm?: OpsActionConfirm<Note>
   /** Sends the write with the headers given, and returns the answer. */
   send(body: OpsActionBody<Note>, headers: IdempotencyHeaders): Promise<Result>
@@ -518,6 +520,7 @@ function OpsActionControl({
   const button = scope ? (
     <StepUpButton
       variant={action.variant ?? 'primary'}
+      size={action.size}
       verified={stepUpStore.has(scope)}
       verifying={verifying}
       loading={write.isPending}
@@ -535,6 +538,7 @@ function OpsActionControl({
   ) : (
     <Button
       variant={action.variant ?? 'primary'}
+      size={action.size}
       loading={!action.confirm && write.isPending}
       disabled={closed || (group.inFlight && !busy && !confirming)}
       aria-describedby={describedBy}

@@ -1,14 +1,11 @@
 'use client'
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useId } from 'react'
 
-import { DataTable, type DataTableColumn } from '@acme/ui'
-import { CursorPager } from '~components/data/CursorPager'
-import { formatTime } from '~components/ops/holds/holds-query'
+import type { DataTableColumn } from '@acme/ui'
+import { RecordTable } from '~components/data/RecordTable'
+import { formatListTime } from '~components/ops/format'
 import { durationInWords } from '~domain/shared/time-words'
-import { errorMessage } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import { AlertMessages } from './AlertMessages'
@@ -25,10 +22,12 @@ const lasted = ({ openedAt, closedAt }: Alert) =>
 
 const columns: DataTableColumn<Alert>[] = [
   {
+    // The messages open under the title, so its row can grow
     id: 'title',
     header: 'What',
+    nowrap: false,
     cell: (row) => (
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1">
         <span className="font-medium">{row.title}</span>
         <AlertMessages messages={row.messages} />
       </div>
@@ -37,23 +36,28 @@ const columns: DataTableColumn<Alert>[] = [
   {
     id: 'opened',
     header: 'Found',
-    nowrap: true,
-    cell: (row) => formatTime(row.openedAt),
+    numeric: true,
+    width: '8.5rem',
+    cell: (row) => formatListTime(row.openedAt),
   },
-  { id: 'lasted', header: 'Open for', nowrap: true, cell: lasted },
+  {
+    id: 'lasted',
+    header: 'Open for',
+    numeric: true,
+    width: '7rem',
+    cell: lasted,
+  },
   {
     id: 'taken',
     header: 'Who was on it',
-    hideOnSmall: true,
-    cell: (row) =>
-      row.taken ? (row.taken.by.name ?? row.taken.by.id) : 'Nobody',
+    width: '10rem',
+    cell: ({ taken }) => taken && (taken.by.name ?? taken.by.id),
   },
 ]
 
 /** What was wrong and is not any more, the newest first. */
 export function PastAlerts() {
   const pages = useUrlState(pastPages)
-  const tableId = useId()
   const query = useQuery({
     ...pastAlertsQueryOptions(pages.cursor ?? undefined),
     placeholderData: keepPreviousData,
@@ -61,39 +65,18 @@ export function PastAlerts() {
     refetchInterval: ALERTS_REFETCH_MS,
   })
   return (
-    <>
-      <DataTable
-        id={tableId}
-        columns={columns}
-        rows={query.data?.alerts}
-        rowKey={(row) => row.id}
-        caption="Alerts that are over, the newest first"
-        loading={query.isPending}
-        error={
-          showsLoadError(query)
-            ? {
-                title: 'The past alerts did not load',
-                description: errorMessage(
-                  query.error,
-                  'Try again in a moment.'
-                ),
-                onRetry: () => void query.refetch(),
-              }
-            : null
-        }
-        empty={{
-          title: 'Nothing has been wrong yet',
-          description: 'An alert moves here once its problem is gone.',
-        }}
-      />
-      <CursorPager
-        state={pages}
-        nextCursor={query.data?.nextCursor}
-        loading={query.isPending || query.isPlaceholderData}
-        focusTarget={tableId}
-        label="Pages of past alerts"
-        className="border-t border-border p-4 empty:hidden"
-      />
-    </>
+    <RecordTable
+      what="past alerts"
+      query={query}
+      rows={query.data?.alerts}
+      state={pages}
+      columns={columns}
+      rowKey={(row) => row.id}
+      caption="Past alerts, the newest first"
+      empty={{
+        title: 'No past alerts',
+        description: 'An alert moves here once its problem is gone.',
+      }}
+    />
   )
 }

@@ -14,11 +14,12 @@ import {
   Skeleton,
   type DataTableColumn,
 } from '@acme/ui'
+import { useMe } from '~components/auth/use-me'
+import { formatListTime } from '~components/ops/format'
 import {
   OUTBOX_SWITCH_NOTE_LABELS,
   OUTBOX_SWITCH_NOTES_FOR,
 } from '~domain/outbox/ops-gate'
-import { formatTime } from '~components/ops/holds/holds-query'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
 import { api } from '~lib/api/client'
 import { errorMessage } from '~lib/api/errors'
@@ -30,7 +31,6 @@ import {
   switchesQueryOptions,
   type OutboxSwitch,
 } from './outbox-query'
-import { Code } from '~components/ops/Code'
 
 const SWITCH = '/api/ops/v1/switches/{key}'
 
@@ -128,6 +128,7 @@ function SwitchAction({ item }: { item: OutboxSwitch }) {
           ...(item.eventType ? { hiddenLabel: item.eventType } : {}),
           gate: item.actions.set,
           operationId: 'setOutboxSwitch',
+          size: item.kind === 'handler' ? 'sm' : 'md',
           variant:
             item.kind === 'emergency_stop' && turningOn ? 'danger' : 'outline',
           confirm: {
@@ -159,10 +160,11 @@ function SwitchAction({ item }: { item: OutboxSwitch }) {
   )
 }
 
-function changedText(item: OutboxSwitch): string {
-  if (!item.changedBy || !item.changedAt) return 'Never changed'
+/** Who changed it last, and when. Nothing for one that never was. */
+function changedText(item: OutboxSwitch): string | null {
+  if (!item.changedBy || !item.changedAt) return null
   const who = item.changedBy.name ?? item.changedBy.id
-  return `${who}, ${formatTime(item.changedAt)}`
+  return `${who}, ${formatListTime(item.changedAt)}`
 }
 
 const StateBadge = ({ item }: { item: OutboxSwitch }) =>
@@ -180,21 +182,37 @@ const columns: DataTableColumn<OutboxSwitch>[] = [
   {
     id: 'type',
     header: 'Event type',
-    cell: (item) => <Code>{item.eventType}</Code>,
+    grow: true,
+    cell: (item) => <code>{item.eventType}</code>,
   },
-  { id: 'state', header: 'State', cell: (item) => <StateBadge item={item} /> },
+  {
+    id: 'state',
+    header: 'State',
+    width: '7rem',
+    onSmall: 'aside',
+    cell: (item) => <StateBadge item={item} />,
+  },
   {
     id: 'changed',
     header: 'Last changed',
-    hideOnSmall: true,
+    width: '16rem',
+    onSmall: 'line',
     cell: (item) => changedText(item),
   },
-  {
-    id: 'action',
-    header: 'Change',
-    cell: (item) => <SwitchAction item={item} />,
-  },
 ]
+
+/** The button of a row, for a role that may press it. */
+const actionColumn: DataTableColumn<OutboxSwitch> = {
+  id: 'action',
+  header: 'Change',
+  width: '9rem',
+  cell: (item) => (
+    // What the server answers stands above the button, on lines of its own
+    <div className="max-w-xs whitespace-normal">
+      <SwitchAction item={item} />
+    </div>
+  ),
+}
 
 /**
  * The emergency stop, and the pause of each type of event, each with
@@ -207,6 +225,9 @@ export function OutboxSwitches() {
   const all = switches.data?.switches ?? []
   const stop = all.find((item) => item.kind === 'emergency_stop')
   const handlers = all.filter((item) => item.kind === 'handler')
+  // A role that only reads is told so once, and not in every row
+  const { data: me } = useMe()
+  const canChange = me?.permissions.includes('ops:outbox:manage') ?? false
 
   return (
     <div className="flex flex-col gap-6">
@@ -258,7 +279,7 @@ export function OutboxSwitches() {
       </Card>
 
       <Card padding="none" className="overflow-hidden">
-        <CardHeader className="p-4 pb-0 sm:p-6 sm:pb-0">
+        <CardHeader className="border-b border-border p-4">
           <CardTitle as="h3">Pause one type of event</CardTitle>
           <CardDescription>
             Stops the handler of one type and leaves the others running. Its
@@ -266,7 +287,7 @@ export function OutboxSwitches() {
           </CardDescription>
         </CardHeader>
         <DataTable
-          columns={columns}
+          columns={canChange ? [...columns, actionColumn] : columns}
           rows={switches.data ? handlers : undefined}
           rowKey={(item) => item.key}
           caption="The pause of each type of event"

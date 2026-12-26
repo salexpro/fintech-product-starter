@@ -9,5 +9,9 @@ import { demoMode } from '~server/demo/mode'
  */
 export function DemoSwitchesNote() {
   if (!demoMode()) return null
-  return <Typography tone="muted">{DEMO_SWITCH_COPY}</Typography>
+  return (
+    <Typography variant="body-sm" tone="muted">
+      {DEMO_SWITCH_COPY}
+    </Typography>
+  )
 }

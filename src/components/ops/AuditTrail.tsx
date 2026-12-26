@@ -2,12 +2,12 @@ import Link from 'next/link'
 import { useId } from 'react'
 
 import { Badge, Card, CardContent, CardHeader, CardTitle } from '@acme/ui'
+import { formatTime } from '~components/ops/format'
 import {
   actionWords,
   actorText,
   SEVERITY_BADGES,
 } from '~components/ops/audit/audit-query'
-import { formatTime } from '~components/ops/holds/holds-query'
 import { TEXT_LINK } from '~components/ops/text-link'
 import type { components } from '~lib/api/schema.gen'
 

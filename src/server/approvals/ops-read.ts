@@ -34,7 +34,7 @@ import { decodeCursor, encodeCursor } from '~server/http/cursor'
 import { ApiProblem } from '~server/http/problem'
 import { auditTrail } from '~server/ops/audit-trail'
 import { notOwnedBy } from '~server/ops/own-records'
-import { usersById } from '~server/ops/people'
+import { customerNames, usersById } from '~server/ops/people'
 import { timelineOf, toTimeline } from '~server/transitions'
 
 import {
@@ -52,7 +52,29 @@ type NameOf = (id: string) => string | null
 
 const PAGE_SIZE = 25
 
-function summaryOf(row: ApprovalRow, nameOf: NameOf): SummaryBody {
+/** What each request is about, by name: a customer, or a user for a role. */
+async function aboutNames(
+  db: Executor,
+  auth: AuthAdapter,
+  rows: readonly ApprovalRow[],
+  nameOf: NameOf
+): Promise<(row: ApprovalRow) => string | null> {
+  const customerNameOf = await customerNames(
+    db,
+    auth,
+    rows.map((row) => row.customerId)
+  )
+  return (row) =>
+    row.customerId === null
+      ? nameOf(row.aboutUserId)
+      : customerNameOf(row.customerId)
+}
+
+function summaryOf(
+  row: ApprovalRow,
+  nameOf: NameOf,
+  aboutName: string | null
+): SummaryBody {
   return {
     id: row.id,
     state: row.state,
@@ -60,6 +82,8 @@ function summaryOf(row: ApprovalRow, nameOf: NameOf): SummaryBody {
     title: approvalCopy(askOf(row)).title,
     asset: row.asset,
     amount: approvalAmount(row),
+    customerId: row.customerId,
+    aboutName,
     requestedBy: { id: row.requestedBy, name: nameOf(row.requestedBy) },
     requestedAt: row.requestedAt.toISOString(),
     expiresAt: row.expiresAt.toISOString(),
@@ -123,14 +147,14 @@ export async function listApprovals(
   const users = await usersById(
     db,
     input.auth,
-    page.map((row) => row.requestedBy)
+    page.flatMap((row) => [row.requestedBy, row.aboutUserId])
   )
+  const nameOf: NameOf = (id) => users.get(id)?.name ?? null
+  const aboutNameOf = await aboutNames(db, input.auth, page, nameOf)
   const last = page.at(-1)
   const lastAt = last && (queue ? last.requestedAt : last.closedAt)
   return {
-    approvals: page.map((row) =>
-      summaryOf(row, (id) => users.get(id)?.name ?? null)
-    ),
+    approvals: page.map((row) => summaryOf(row, nameOf, aboutNameOf(row))),
     nextCursor:
       rows.length > limit && last && lastAt
         ? encodeCursor({ at: lastAt, id: last.id }, listName(filter))
@@ -209,11 +233,12 @@ export async function approvalView(
     row.aboutUserId,
   ])
   const nameOf: NameOf = (id) => users.get(id)?.name ?? null
+  const aboutNameOf = await aboutNames(db, auth, [row], nameOf)
   const copy = approvalCopy(askOf(row))
   const about = users.get(row.aboutUserId)
   const moves = await timelineOf(db, APPROVAL_AGGREGATE, row.id)
   return {
-    ...summaryOf(row, nameOf),
+    ...summaryOf(row, nameOf, aboutNameOf(row)),
     effect: copy.effect,
     noteLabel: copy.note,
     warning: copy.warning,

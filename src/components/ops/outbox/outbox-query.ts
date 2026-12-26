@@ -114,7 +114,3 @@ export function waitedFor(seconds: number): string {
   if (seconds < 48 * 3600) return plural(Math.round(seconds / 3600), 'hour')
   return plural(Math.round(seconds / 86_400), 'day')
 }
-
-/** The first part of an id, enough to tell rows apart in a list. */
-export const shortId = (id: string) =>
-  id.length > 13 ? `${id.slice(0, 8)}...` : id

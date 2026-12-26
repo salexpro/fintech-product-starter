@@ -9003,6 +9003,17 @@
           },
           {
             "in": "query",
+            "name": "search",
+            "schema": {
+              "description": "The order with this id, or the orders of the customer with it.",
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "description": "The order with this id, or the orders of the customer with it."
+          },
+          {
+            "in": "query",
             "name": "cursor",
             "schema": {
               "description": "The `nextCursor` of the page before, for the same view.",
@@ -9488,6 +9499,17 @@
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             },
             "description": "Only the conversion with this id."
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "description": "The conversion with this id, or the conversions of the customer with it.",
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "description": "The conversion with this id, or the conversions of the customer with it."
           },
           {
             "in": "query",
@@ -22507,6 +22529,10 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
+          "customerName": {
+            "description": "The approved legal name of a business, or the name a person signs in with. Null when there is none.",
+            "type": ["string", "null"]
+          },
           "asset": {
             "type": "string",
             "description": "USD or ACUSD."
@@ -22552,6 +22578,7 @@
           "reason",
           "reasonLabel",
           "customerId",
+          "customerName",
           "asset",
           "amount",
           "providerReference",
@@ -22604,6 +22631,10 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "customerName": {
+            "description": "The approved legal name of a business, or the name a person signs in with. Null when there is none.",
+            "type": ["string", "null"]
           },
           "asset": {
             "type": "string",
@@ -23026,6 +23057,7 @@
           "reason",
           "reasonLabel",
           "customerId",
+          "customerName",
           "asset",
           "amount",
           "providerReference",
@@ -23314,6 +23346,10 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
+          "customerName": {
+            "description": "The approved legal name of a business, or the name a person signs in with. Null when there is none.",
+            "type": ["string", "null"]
+          },
           "symbol": {
             "$ref": "#/components/schemas/InstrumentSymbol"
           },
@@ -23420,6 +23456,7 @@
         "required": [
           "id",
           "customerId",
+          "customerName",
           "symbol",
           "side",
           "type",
@@ -23468,6 +23505,10 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "customerName": {
+            "description": "The approved legal name of a business, or the name a person signs in with. Null when there is none.",
+            "type": ["string", "null"]
           },
           "symbol": {
             "$ref": "#/components/schemas/InstrumentSymbol"
@@ -23640,6 +23681,7 @@
         "required": [
           "id",
           "customerId",
+          "customerName",
           "symbol",
           "side",
           "type",
@@ -23822,6 +23864,10 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
+          "customerName": {
+            "description": "The approved legal name of a business, or the name a person signs in with. Null when there is none.",
+            "type": ["string", "null"]
+          },
           "direction": {
             "$ref": "#/components/schemas/ConversionDirection"
           },
@@ -23907,6 +23953,7 @@
         "required": [
           "id",
           "customerId",
+          "customerName",
           "direction",
           "usdAmount",
           "acusdAmount",
@@ -23936,6 +23983,10 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "customerName": {
+            "description": "The approved legal name of a business, or the name a person signs in with. Null when there is none.",
+            "type": ["string", "null"]
           },
           "direction": {
             "$ref": "#/components/schemas/ConversionDirection"
@@ -24078,6 +24129,7 @@
         "required": [
           "id",
           "customerId",
+          "customerName",
           "direction",
           "usdAmount",
           "acusdAmount",
@@ -25230,6 +25282,23 @@
             ],
             "description": "Null for a change of roles."
           },
+          "customerId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose money it is about. Null for a change of roles."
+          },
+          "aboutName": {
+            "description": "Who it is about: what the customer is called, or the user whose roles change. Null when there is no name.",
+            "type": ["string", "null"]
+          },
           "requestedBy": {
             "type": "object",
             "properties": {
@@ -25279,6 +25348,8 @@
           "title",
           "asset",
           "amount",
+          "customerId",
+          "aboutName",
           "requestedBy",
           "requestedAt",
           "expiresAt",
@@ -25331,6 +25402,23 @@
               }
             ],
             "description": "Null for a change of roles."
+          },
+          "customerId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose money it is about. Null for a change of roles."
+          },
+          "aboutName": {
+            "description": "Who it is about: what the customer is called, or the user whose roles change. Null when there is no name.",
+            "type": ["string", "null"]
           },
           "requestedBy": {
             "type": "object",
@@ -25486,6 +25574,8 @@
           "title",
           "asset",
           "amount",
+          "customerId",
+          "aboutName",
           "requestedBy",
           "requestedAt",
           "expiresAt",

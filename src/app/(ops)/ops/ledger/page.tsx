@@ -2,6 +2,7 @@ import { Card, Typography } from '@acme/ui'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { JournalsList } from '~components/ops/ledger/JournalsList'
 import { LedgerHealthPanel } from '~components/ops/ledger/LedgerHealthPanel'
+import { PageHeader } from '~components/ops/PageHeader'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
 
@@ -20,29 +21,17 @@ export default async function LedgerPage() {
   }
 
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-2">
-        <Typography variant="h2" as="h1">
-          Ledger
-        </Typography>
-        <Typography tone="muted">
-          The journals are the final word on what money moved. Nothing here can
-          be changed: a wrong journal is undone by another one.
-        </Typography>
-      </div>
-
-      <section aria-labelledby="ledger-health" className="flex flex-col gap-4">
-        <Typography variant="h3" as="h2" id="ledger-health">
-          Does it balance
-        </Typography>
-        <LedgerHealthPanel />
-      </section>
-
+    <div className="flex flex-col gap-5">
+      <PageHeader title="Ledger">
+        What money moved, for good. A journal is never changed: a wrong one is
+        undone by another.
+      </PageHeader>
+      <LedgerHealthPanel />
       <section
         aria-labelledby="ledger-journals"
-        className="flex flex-col gap-4"
+        className="mt-3 flex flex-col gap-3"
       >
-        <Typography variant="h3" as="h2" id="ledger-journals">
+        <Typography variant="h4" as="h2" id="ledger-journals">
           Journals
         </Typography>
         <Card padding="none" className="overflow-hidden">

@@ -9,14 +9,20 @@ import { useId, useState } from 'react'
 import { z } from 'zod'
 
 import {
-  AmountDisplay,
-  DataTable,
+  Card,
   InfoList,
   InfoRow,
   StatusPill,
   Typography,
   type DataTableColumn,
 } from '@acme/ui'
+import {
+  amountDisplayOf,
+  formatListTime,
+  formatTime,
+} from '~components/ops/format'
+import { Toolbar } from '~components/ops/ListPage'
+import { RowLink } from '~components/ops/list-parts'
 import {
   API_KEY_OVERLAPS,
   SECRET_OVERLAP_LABELS,
@@ -27,21 +33,13 @@ import {
   WEBHOOK_OUTCOME_LABELS,
   type WebhookDeliveryState,
 } from '~domain/integrations/webhooks'
-import { CursorPager } from '~components/data/CursorPager'
 import { FilterBar } from '~components/data/FilterBar'
+import { RecordTable } from '~components/data/RecordTable'
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
-import {
-  amountDisplayOf,
-  formatTime,
-  Id,
-  RowLink,
-  Section,
-} from '~components/ops/orders/record-parts'
+import { Id, Section } from '~components/ops/orders/record-parts'
 import { api } from '~lib/api/client'
-import { errorMessage } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import {
@@ -187,10 +185,17 @@ export const deliveryFilters = defineUrlState({
   state: z.enum([ALL, ...WEBHOOK_DELIVERY_STATES]).default(ALL),
 })
 
+const lastTryOf = ({ lastAttempt }: WebhookDeliverySummary) =>
+  lastAttempt &&
+  `${WEBHOOK_OUTCOME_LABELS[lastAttempt.outcome]}${
+    lastAttempt.statusCode ? ` (${lastAttempt.statusCode})` : ''
+  }`
+
 const deliveryColumns: DataTableColumn<WebhookDeliverySummary>[] = [
   {
     id: 'event',
     header: 'Event',
+    width: '13rem',
     cell: (delivery) => WEBHOOK_EVENT_LABELS[delivery.event.type],
   },
   {
@@ -198,51 +203,48 @@ const deliveryColumns: DataTableColumn<WebhookDeliverySummary>[] = [
     // visitors' deliveries too, and the event alone does not say
     id: 'amount',
     header: 'Amount',
-    numeric: true,
-    cell: (delivery) => (
-      <AmountDisplay
-        value={delivery.event.amount}
-        {...amountDisplayOf(delivery.event.currency)}
-      />
-    ),
+    width: '9rem',
+    unit: 'ACUSD',
+    amount: ({ event }) => ({
+      value: event.amount,
+      ...amountDisplayOf(event.currency),
+    }),
   },
   {
     id: 'state',
     header: 'State',
+    width: '8rem',
+    onSmall: 'aside',
     cell: (delivery) => (
       <StatusPill {...DELIVERY_STATE_PILLS[delivery.state]} />
     ),
   },
   {
+    id: 'last',
+    header: 'Last try',
+    grow: true,
+    hideOnSmall: true,
+    cell: lastTryOf,
+  },
+  {
     id: 'tries',
     header: 'Tries',
     numeric: true,
+    width: '5.5rem',
     cell: (delivery) => `${delivery.tries} of ${delivery.maxTries}`,
-  },
-  {
-    id: 'last',
-    header: 'Last try',
-    hideOnSmall: true,
-    cell: (delivery) =>
-      delivery.lastAttempt
-        ? `${WEBHOOK_OUTCOME_LABELS[delivery.lastAttempt.outcome]}${
-            delivery.lastAttempt.statusCode
-              ? ` (${delivery.lastAttempt.statusCode})`
-              : ''
-          }`
-        : 'Not tried yet',
   },
   {
     id: 'created',
     header: 'Made',
     numeric: true,
-    cell: (delivery) => formatTime(delivery.createdAt),
+    width: '8.5rem',
+    onSmall: 'line',
+    cell: (delivery) => formatListTime(delivery.createdAt),
   },
 ]
 
 function DeliveriesList({ endpointId }: { endpointId: string }) {
   const filters = useUrlState(deliveryFilters)
-  const tableId = useId()
   const query: DeliveriesQuery = {
     ...(filters.values.state !== ALL
       ? { state: filters.values.state as WebhookDeliveryState }
@@ -254,33 +256,24 @@ function DeliveriesList({ endpointId }: { endpointId: string }) {
     placeholderData: keepPreviousData,
   })
   return (
-    <div className="flex flex-col gap-4">
-      <FilterBar
-        state={filters}
-        label="Filter deliveries"
-        selects={[{ key: 'state', label: 'State', options: STATE_OPTIONS }]}
-      />
-      <DataTable
-        id={tableId}
-        columns={deliveryColumns}
+    <Card padding="none" className="overflow-hidden">
+      <Toolbar>
+        <FilterBar
+          state={filters}
+          label="Filter deliveries"
+          selects={[{ key: 'state', label: 'State', options: STATE_OPTIONS }]}
+        />
+      </Toolbar>
+      <RecordTable
+        what="deliveries"
+        query={deliveries}
         rows={deliveries.data?.deliveries}
+        state={filters}
+        columns={deliveryColumns}
         rowKey={(delivery) => delivery.id}
         rowHref={(delivery) => `/ops/integrations/deliveries/${delivery.id}`}
         linkAs={RowLink}
         caption="Deliveries, newest first"
-        loading={deliveries.isPending}
-        error={
-          showsLoadError(deliveries)
-            ? {
-                title: 'The deliveries did not load',
-                description: errorMessage(
-                  deliveries.error,
-                  'Try again in a moment.'
-                ),
-                onRetry: () => void deliveries.refetch(),
-              }
-            : null
-        }
         empty={
           filters.filtered
             ? {
@@ -294,14 +287,7 @@ function DeliveriesList({ endpointId }: { endpointId: string }) {
               }
         }
       />
-      <CursorPager
-        state={filters}
-        nextCursor={deliveries.data?.nextCursor}
-        loading={deliveries.isPending || deliveries.isPlaceholderData}
-        focusTarget={tableId}
-        label="Pages of deliveries"
-      />
-    </div>
+    </Card>
   )
 }
 
@@ -355,9 +341,15 @@ function EndpointView({ endpoint }: { endpoint: EndpointRecord }) {
         </div>
       </ActionsSection>
 
-      <Section title="Deliveries">
+      <section
+        aria-labelledby={`${headingId}-deliveries`}
+        className="flex flex-col gap-3"
+      >
+        <Typography variant="h4" as="h2" id={`${headingId}-deliveries`}>
+          Deliveries
+        </Typography>
         <DeliveriesList endpointId={endpoint.id} />
-      </Section>
+      </section>
 
       <AuditTrail trail={trail} />
     </div>

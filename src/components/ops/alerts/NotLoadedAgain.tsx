@@ -1,4 +1,4 @@
-import { formatTime } from '~components/ops/holds/holds-query'
+import { formatTime } from '~components/ops/format'
 
 /**
  * Said while the page cannot ask again. Without it, "No alert is open" would

@@ -37,6 +37,7 @@ import {
 import {
   actionGateSchemas,
   auditTrailSchema,
+  customerNameSchema,
   decimalAmountSchema,
   expectedVersionSchema,
   ledgerAheadProblem,
@@ -117,6 +118,7 @@ const { actions: orderOpsActionsSchema } = actionGateSchemas({
 const opsOrderSummaryShape = {
   id: z.uuid(),
   customerId: z.uuid(),
+  customerName: customerNameSchema,
   symbol: instrumentSymbolSchema,
   side: orderSideSchema,
   type: orderTypeSchema,
@@ -222,6 +224,10 @@ export const listOpsOrdersContract = defineContract({
       }),
       orderId: z.uuid().optional().meta({
         description: 'Only the order with this id.',
+      }),
+      search: z.uuid().optional().meta({
+        description:
+          'The order with this id, or the orders of the customer with it.',
       }),
       cursor: cursorQuery,
       limit: pageLimit({ max: 100 }).meta({
@@ -345,6 +351,7 @@ const conversionStateSchema = z.enum(CONVERSION_STATES)
 const opsConversionSummaryShape = {
   id: z.uuid(),
   customerId: z.uuid(),
+  customerName: customerNameSchema,
   direction: conversionDirectionSchema,
   usdAmount: decimalAmountSchema.meta({ description: 'In dollars.' }),
   acusdAmount: decimalAmountSchema.meta({
@@ -443,6 +450,10 @@ export const listOpsConversionsContract = defineContract({
       }),
       conversionId: z.uuid().optional().meta({
         description: 'Only the conversion with this id.',
+      }),
+      search: z.uuid().optional().meta({
+        description:
+          'The conversion with this id, or the conversions of the customer with it.',
       }),
       cursor: cursorQuery,
       limit: pageLimit({ max: 100 }).meta({

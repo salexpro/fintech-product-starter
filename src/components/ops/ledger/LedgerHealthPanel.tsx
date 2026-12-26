@@ -12,6 +12,7 @@ import {
   Skeleton,
   type DataTableColumn,
 } from '@acme/ui'
+import { amountDisplayOf } from '~components/ops/format'
 import { TEXT_LINK } from '~components/ops/text-link'
 import { errorMessage } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
@@ -47,14 +48,20 @@ const mismatchColumns = (store: string): DataTableColumn<Mismatch>[] => [
   {
     id: 'cached',
     header: store,
-    numeric: true,
-    cell: (row) => <LedgerAmount amount={row.cached} asset={row.asset} />,
+    unit: 'ACUSD',
+    amount: ({ cached, asset }) => ({
+      value: cached,
+      ...amountDisplayOf(asset),
+    }),
   },
   {
     id: 'entries',
     header: 'In the entries',
-    numeric: true,
-    cell: (row) => <LedgerAmount amount={row.entries} asset={row.asset} />,
+    unit: 'ACUSD',
+    amount: ({ entries, asset }) => ({
+      value: entries,
+      ...amountDisplayOf(asset),
+    }),
   },
 ]
 

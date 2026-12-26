@@ -14,10 +14,9 @@ import {
   Timeline,
   Typography,
 } from '@acme/ui'
+import { amountDisplayOf, formatTime } from '~components/ops/format'
 import {
-  amountDisplayOf,
   EventsList,
-  formatTime,
   Id,
   PostingsList,
   Section,

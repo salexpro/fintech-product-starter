@@ -7,6 +7,7 @@ import { defineRoute } from '~server/http/define-route'
 import { invalidCursor, OPS_PAGE_SIZE } from '~server/orders/ops-shared'
 
 export const GET = defineRoute(listOpsConversionsContract)(async ({
+  auth,
   db,
   now,
   query,
@@ -25,12 +26,14 @@ export const GET = defineRoute(listOpsConversionsContract)(async ({
       direction: query.direction,
       customerId: query.customerId,
       conversionId: query.conversionId,
+      search: query.search,
     },
     cursor,
     limit: query.limit ?? OPS_PAGE_SIZE,
     // The app's clock: the one the sweeper counts stuck conversions with
     now,
     viewerId: session.user.id,
+    auth,
   })
   return { status: 200, body: page }
 })

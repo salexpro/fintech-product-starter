@@ -12,6 +12,7 @@ import {
 } from 'vitest'
 
 import { fakeBrowser } from '~test/support/fake-navigation'
+import { rowsOf } from '~test/support/table-rows'
 
 import type { KycApplication, KycApplicationState } from './kyc-query'
 import { KycQueue } from './KycQueue'
@@ -145,7 +146,11 @@ describe('KycQueue: the filters in the URL', () => {
     expect(screen.getByRole('table')).toHaveAccessibleName(
       'Applications waiting for a reviewer, the one that has waited longest first'
     )
-    expect(screen.getByRole('table')).toHaveTextContent('Waiting since')
+    expect(rowsOf(screen.getByRole('table'))[0]).toEqual([
+      'Applicant',
+      'Lives in',
+      'Waiting',
+    ])
     expect(asked()).toEqual(['in_review::'])
     const url = new URL((fetchMock.mock.calls[0][0] as Request).url)
     expect(url.searchParams.get('limit')).toBe('25')

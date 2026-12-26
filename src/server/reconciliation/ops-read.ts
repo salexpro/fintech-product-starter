@@ -533,7 +533,7 @@ export async function statementView(
 }
 
 /** The breaks this person may see, for a query on recon_breaks. */
-function breakVisible(viewerId: string): SQL {
+export function breakVisible(viewerId: string): SQL {
   return and(
     notOwnedBy(viewerId, reconBreaks.customerId),
     // A line can turn out to be about them before its break is told

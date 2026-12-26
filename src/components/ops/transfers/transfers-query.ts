@@ -95,5 +95,6 @@ export const CUSTOMER_STATUS_LABELS = {
   closed: 'Closed',
 } as const
 
-/** A long id cut to its first characters, for a label. The whole id is in the link. */
-export const shortId = (id: string) => id.slice(0, 8)
+/** The link to every transfer of one customer. */
+export const customerTransfersHref = (customerId: string) =>
+  `/ops/transfers?view=all&customer=${customerId}`

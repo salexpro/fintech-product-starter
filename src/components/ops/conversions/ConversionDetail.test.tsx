@@ -45,6 +45,7 @@ const ID = '7a9f8a52-4c11-4f7e-9d0a-2a7e5c1d3b64'
 const stuck: OpsConversion = {
   id: ID,
   customerId: 'c0ffee00-0000-4000-8000-000000000001',
+  customerName: 'Jordan Lee',
   direction: 'mint',
   usdAmount: '250.00',
   acusdAmount: '250.000000',
@@ -160,7 +161,7 @@ describe('ConversionDetail', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
       'Dollars to ACUSD, $250.00'
     )
-    expect(screen.getByText('Polling ended')).toBeVisible()
+    expect(screen.getByText('Past its time')).toBeVisible()
     expect(screen.getByText('mock_iss_1')).toBeVisible()
     expect(
       screen.getByText('Your role does not read the audit log.')

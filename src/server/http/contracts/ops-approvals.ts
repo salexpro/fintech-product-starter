@@ -63,6 +63,13 @@ const summaryShape = {
   amount: decimalAmountSchema.nullable().meta({
     description: 'Null for a change of roles.',
   }),
+  customerId: z.uuid().nullable().meta({
+    description: 'Whose money it is about. Null for a change of roles.',
+  }),
+  aboutName: z.string().nullable().meta({
+    description:
+      'Who it is about: what the customer is called, or the user whose roles change. Null when there is no name.',
+  }),
   requestedBy: person,
   requestedAt: time,
   expiresAt: time,

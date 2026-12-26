@@ -1,7 +1,6 @@
 'use client'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight } from 'lucide-react'
 import Link from 'next/link'
 
 import { Badge, Card, ContentState, Skeleton, Typography } from '@acme/ui'
@@ -61,6 +60,7 @@ function Taking({ alert, headingId }: { alert: Alert; headingId: string }) {
           gate: alert.actions.take,
           operationId: 'takeAlert',
           variant: 'outline',
+          size: 'sm',
           send: async (body, header) => {
             const { data } = await api.POST(
               '/api/ops/v1/alerts/{alertId}/take',
@@ -97,35 +97,35 @@ function AlertCard({ alert, at }: { alert: Alert; at: number }) {
     <Card
       role="region"
       aria-labelledby={headingId}
-      className="flex flex-col gap-4"
+      padding="none"
+      className="gap-4 p-4 text-body-sm sm:p-5"
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Badge tone={badge.tone}>{badge.label}</Badge>
-        <Typography variant="h4" as="h3" id={headingId} tabIndex={-1}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Typography variant="label" as="h3" id={headingId} tabIndex={-1}>
           {alert.title}
         </Typography>
-        <span className="text-body-sm text-fg-muted sm:ml-auto">
+        <Badge tone={badge.tone} size="sm">
+          {badge.label}
+        </Badge>
+        <span className="text-fg-muted sm:ml-auto">
           Open for {since(alert.openedAt, at)}
         </span>
       </div>
-      <div className="flex max-w-prose flex-col gap-2">
-        <Typography>{alert.detail}</Typography>
-        <Typography tone="muted">{alert.todo}</Typography>
-        <Link
-          href={alert.screen}
-          className={`inline-flex w-fit items-center gap-1 ${TEXT_LINK}`}
-        >
+      <p className="max-w-3xl">
+        {alert.detail} <span className="text-fg-muted">{alert.todo}</span>{' '}
+        <Link href={alert.screen} className={TEXT_LINK}>
           Go to {screenName(alert.screen)}
-          <ArrowRight aria-hidden className="size-4" />
         </Link>
-      </div>
+      </p>
       <div className="flex flex-col gap-3 border-t border-border pt-4">
-        <Typography variant="body-sm">
-          {alert.taken
-            ? `${alert.taken.by.name ?? alert.taken.by.id} has been on it for ${since(alert.taken.at, at)}.`
-            : 'Nobody is on it.'}
-        </Typography>
-        <Taking alert={alert} headingId={headingId} />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p>
+            {alert.taken
+              ? `${alert.taken.by.name ?? alert.taken.by.id} has been on it for ${since(alert.taken.at, at)}.`
+              : 'Nobody is on it.'}
+          </p>
+          <Taking alert={alert} headingId={headingId} />
+        </div>
         <AlertMessages messages={alert.messages} />
       </div>
     </Card>

@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, inArray } from 'drizzle-orm'
 
 import type { Executor } from '~server/db/client'
 import { kybApplications, kybSendings } from '~server/db/schema'
@@ -8,14 +8,15 @@ import { getRouteRuntime } from '~server/http/runtime'
 
 import type { Customer } from './customers'
 
-/** The legal name of a business as it was approved, or null. */
-export async function businessNameOf(
+/** The approved legal names of these businesses, by customer id. */
+export async function businessNamesOf(
   db: Executor,
-  customer: Pick<Customer, 'id' | 'kind'>
-): Promise<string | null> {
-  if (customer.kind !== 'business') return null
-  const [approved] = await db
-    .select({ name: kybSendings.legalName })
+  customerIds: readonly string[]
+): Promise<Map<string, string | null>> {
+  if (customerIds.length === 0) return new Map()
+  const { customerId, createdAt } = kybApplications
+  const approved = await db
+    .selectDistinctOn([customerId], { customerId, name: kybSendings.legalName })
     .from(kybApplications)
     .innerJoin(
       kybSendings,
@@ -26,13 +27,21 @@ export async function businessNameOf(
     )
     .where(
       and(
-        eq(kybApplications.customerId, customer.id),
+        inArray(customerId, [...customerIds]),
         eq(kybApplications.state, 'approved')
       )
     )
-    .orderBy(desc(kybApplications.createdAt))
-    .limit(1)
-  return approved?.name ?? null
+    .orderBy(customerId, desc(createdAt))
+  return new Map(approved.map((row) => [row.customerId, row.name]))
+}
+
+/** The legal name of a business as it was approved, or null. */
+export async function businessNameOf(
+  db: Executor,
+  customer: Pick<Customer, 'id' | 'kind'>
+): Promise<string | null> {
+  if (customer.kind !== 'business') return null
+  return (await businessNamesOf(db, [customer.id])).get(customer.id) ?? null
 }
 
 /**

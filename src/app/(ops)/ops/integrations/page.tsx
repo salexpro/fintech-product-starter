@@ -7,6 +7,7 @@ import {
 } from '~components/ops/integrations/IntegrationLists'
 import { NewApiKeyForm } from '~components/ops/integrations/NewApiKeyForm'
 import { NewWebhookEndpointForm } from '~components/ops/integrations/NewWebhookEndpointForm'
+import { PageHeader } from '~components/ops/PageHeader'
 import { getMeta } from '~lib/metadata'
 import { demoMode } from '~server/demo/mode'
 import { getPageAccess } from '~server/pages/access'
@@ -28,19 +29,14 @@ export default async function IntegrationsPage() {
 
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-2">
-        <Typography variant="h2" as="h1">
-          Integrations
-        </Typography>
-        <Typography tone="muted">
-          {canManage
-            ? 'Other systems of the business: the keys they read the partner API with, and the endpoints told when a transfer settles, fails or is returned. Making a key or an endpoint, and a new secret for either, asks for your authenticator code. A secret is shown once.'
-            : 'Other systems of the business: the keys they read the partner API with, and the endpoints told when a transfer ends. Your role can read this and cannot change it.'}
-        </Typography>
-      </div>
+      <PageHeader title="Integrations">
+        {canManage
+          ? 'Other systems of the business: the keys they read the partner API with, and the endpoints told when a transfer settles, fails or is returned. A secret is shown once.'
+          : 'Other systems of the business: the keys they read the partner API with, and the endpoints told when a transfer ends. Your role can read this and cannot change it.'}
+      </PageHeader>
 
-      <section aria-labelledby="api-keys" className="flex flex-col gap-4">
-        <Typography variant="h3" as="h2" id="api-keys">
+      <section aria-labelledby="api-keys" className="flex flex-col gap-3">
+        <Typography variant="h4" as="h2" id="api-keys">
           API keys
         </Typography>
         <Card padding="none" className="overflow-hidden">
@@ -48,7 +44,7 @@ export default async function IntegrationsPage() {
         </Card>
         {canManage && (
           <Card className="flex flex-col gap-4">
-            <Typography variant="h4" as="h3">
+            <Typography variant="label" as="h3">
               New key
             </Typography>
             <NewApiKeyForm nameChoices={demo ? DEMO_API_KEY_NAMES : null} />
@@ -56,8 +52,8 @@ export default async function IntegrationsPage() {
         )}
       </section>
 
-      <section aria-labelledby="webhooks" className="flex flex-col gap-4">
-        <Typography variant="h3" as="h2" id="webhooks">
+      <section aria-labelledby="webhooks" className="flex flex-col gap-3">
+        <Typography variant="h4" as="h2" id="webhooks">
           Webhook endpoints
         </Typography>
         <Card padding="none" className="overflow-hidden">
@@ -65,7 +61,7 @@ export default async function IntegrationsPage() {
         </Card>
         {canManage && (
           <Card className="flex flex-col gap-4">
-            <Typography variant="h4" as="h3">
+            <Typography variant="label" as="h3">
               New endpoint
             </Typography>
             <NewWebhookEndpointForm fixedUrl={demo ? DEMO_WEBHOOK_URL : null} />

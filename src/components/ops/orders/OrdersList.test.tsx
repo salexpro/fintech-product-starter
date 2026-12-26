@@ -12,6 +12,7 @@ import {
 } from 'vitest'
 
 import { fakeBrowser } from '~test/support/fake-navigation'
+import { rowsOf } from '~test/support/table-rows'
 
 import { OrdersList } from './OrdersList'
 import type { OpsOrderSummary } from './orders-query'
@@ -36,6 +37,7 @@ const summary = (
 ): OpsOrderSummary => ({
   id: `0b9f8a52-4c11-4f7e-9d0a-${String(n).padStart(12, '0')}`,
   customerId: CUSTOMER,
+  customerName: 'Jordan Lee',
   symbol: 'NOVA',
   side: 'buy',
   type: 'limit',
@@ -114,8 +116,63 @@ describe('OrdersList: the views', () => {
       'aria-selected',
       'true'
     )
-    expect(screen.getAllByText('Polling ended')).toHaveLength(2)
     expect(asked()).toEqual(['?view=stuck'])
+  })
+
+  it('says of each order whose it is, where it stands, why, and what has moved', async () => {
+    pages['?view=stuck'] = {
+      orders: [
+        summary(1),
+        {
+          ...summary(2, 'held_back'),
+          state: 'partially_filled',
+          filledAmount: '1250.5',
+          customerName: null,
+        },
+        summary(3, null),
+      ],
+      nextCursor: null,
+    }
+    renderList()
+    await screen.findByRole('link', { name: 'Buy 1.5 NOVA' })
+    const [headings, ...orders] = rowsOf(screen.getByRole('table'))
+    expect(headings).toEqual([
+      'Order',
+      'Customer',
+      'State',
+      'Why',
+      'Filled for',
+      'Placed',
+    ])
+    expect(orders.map((row) => row.slice(0, 5))).toEqual([
+      [
+        'Buy 1.5 NOVA',
+        'Jordan Lee',
+        'At the brokerPast its time',
+        'Past its time',
+        // Not $0.00: nothing has moved
+        '',
+      ],
+      [
+        'Buy 2.5 NOVA',
+        'c0ffee…0001',
+        'Partly filledBehind a dead event',
+        'Behind a dead event',
+        '$1,250.50',
+      ],
+      ['Buy 3.5 NOVA', 'Jordan Lee', 'At the broker', '', ''],
+    ])
+  })
+
+  it('leads from a customer to all of their orders', async () => {
+    renderList()
+    const [customer] = await screen.findAllByRole('link', {
+      name: 'Jordan Lee',
+    })
+    expect(customer).toHaveAttribute(
+      'href',
+      `/ops/orders?view=all&id=${CUSTOMER}`
+    )
   })
 
   it('keeps the view in the URL, and Back returns to the one before', async () => {
@@ -128,7 +185,6 @@ describe('OrdersList: the views', () => {
     expect(
       await screen.findByRole('link', { name: 'Buy 4.5 NOVA' })
     ).toBeVisible()
-    expect(screen.getByText('No')).toBeVisible()
 
     fakeBrowser.back()
     await waitFor(() =>
@@ -144,17 +200,17 @@ describe('OrdersList: the filters', () => {
   it('reads the filters of the URL and sends them', async () => {
     fakeBrowser.reset(
       '/ops/orders',
-      `view=all&state=submitted&side=buy&symbol=NOVA&find=customer&id=${CUSTOMER}`
+      `view=all&state=submitted&side=buy&symbol=NOVA&id=${CUSTOMER}`
     )
     renderList()
 
     expect(await screen.findByText('No orders match')).toBeVisible()
     expect(asked()).toEqual([
-      `?view=all&state=submitted&side=buy&symbol=NOVA&customerId=${CUSTOMER}`,
+      `?view=all&state=submitted&side=buy&symbol=NOVA&search=${CUSTOMER}`,
     ])
-    expect(screen.getByRole('textbox', { name: 'Customer id' })).toHaveValue(
-      CUSTOMER
-    )
+    expect(
+      screen.getByRole('textbox', { name: 'Order or customer id' })
+    ).toHaveValue(CUSTOMER)
   })
 
   it('writes a filter to the URL, and keeps the view when they are cleared', async () => {
@@ -170,18 +226,18 @@ describe('OrdersList: the filters', () => {
     expect(fakeBrowser.search).toBe('view=all')
   })
 
-  it('looks up one order by its id', async () => {
+  it('looks up an id, of an order or of a customer', async () => {
     renderList()
     await screen.findByRole('table')
 
     await userEvent.type(
-      screen.getByRole('textbox', { name: 'Order id' }),
+      screen.getByRole('textbox', { name: 'Order or customer id' }),
       `${summary(2).id.toUpperCase()}{Enter}`
     )
 
     expect(fakeBrowser.search).toBe(`id=${summary(2).id}`)
     await waitFor(() =>
-      expect(asked().at(-1)).toBe(`?view=stuck&orderId=${summary(2).id}`)
+      expect(asked().at(-1)).toBe(`?view=stuck&search=${summary(2).id}`)
     )
   })
 
@@ -190,7 +246,7 @@ describe('OrdersList: the filters', () => {
     await screen.findByRole('table')
 
     await userEvent.type(
-      screen.getByRole('textbox', { name: 'Order id' }),
+      screen.getByRole('textbox', { name: 'Order or customer id' }),
       'order 12{Enter}'
     )
 

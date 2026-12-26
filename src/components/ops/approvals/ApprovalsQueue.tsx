@@ -1,23 +1,19 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
-import { useId } from 'react'
 import { z } from 'zod'
 
-import {
-  AmountDisplay,
-  Card,
-  DataTable,
-  StatusPill,
-  type DataTableColumn,
-  type DataTableLinkProps,
-} from '@acme/ui'
-import { CursorPager } from '~components/data/CursorPager'
+import { StatusPill, type DataTableColumn } from '@acme/ui'
 import { FilterBar } from '~components/data/FilterBar'
-import { amountDisplayOf, formatTime } from '~components/ops/holds/holds-query'
-import { errorMessage } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
+import { RecordTable } from '~components/data/RecordTable'
+import {
+  amountDisplayOf,
+  formatListTime,
+  formatTime,
+} from '~components/ops/format'
+import { CustomerName, RowLink, Waited } from '~components/ops/list-parts'
+import { Toolbar } from '~components/ops/ListPage'
+import { customerTransfersHref } from '~components/ops/transfers/transfers-query'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import {
@@ -35,52 +31,83 @@ const STATES = [
   { value: 'closed', label: 'Ended' },
 ] as const
 
-function RowLink({ href, children, ...props }: DataTableLinkProps) {
-  return (
-    <Link href={href} {...props}>
-      {children}
-    </Link>
-  )
-}
-
 const columnsFor = (queue: boolean): DataTableColumn<ApprovalSummary>[] => [
-  { id: 'title', header: 'Asked for', cell: (request) => request.title },
+  {
+    id: 'title',
+    header: 'Asked for',
+    grow: true,
+    cell: (request) => request.title,
+  },
   {
     id: 'amount',
     header: 'Amount',
-    cell: (request) =>
-      request.amount && request.asset ? (
-        <AmountDisplay
-          value={request.amount}
-          {...amountDisplayOf(request.asset)}
+    width: '9rem',
+    unit: 'ACUSD',
+    amount: ({ amount, asset }) =>
+      amount && asset ? { value: amount, ...amountDisplayOf(asset) } : null,
+  },
+  {
+    // The customer, or the user whose roles would change
+    id: 'about',
+    header: 'About',
+    width: '9rem',
+    onSmall: 'line',
+    cell: ({ customerId, aboutName }) =>
+      customerId ? (
+        <CustomerName
+          id={customerId}
+          name={aboutName}
+          href={customerTransfersHref(customerId)}
         />
       ) : (
-        'None'
+        aboutName
       ),
   },
   {
     id: 'by',
-    header: 'By',
-    cell: (request) => (
-      <span className="[overflow-wrap:anywhere]">
-        {request.requestedBy.name ?? request.requestedBy.id}
-      </span>
-    ),
+    header: 'Asked by',
+    width: '9rem',
+    cell: ({ requestedBy }) => requestedBy.name ?? requestedBy.id,
   },
-  {
-    id: 'at',
-    header: queue ? 'Waits until' : 'Ended',
-    numeric: true,
-    cell: (request) =>
-      formatTime(
-        queue ? request.expiresAt : (request.closedAt ?? request.expiresAt)
-      ),
-  },
-  {
-    id: 'state',
-    header: 'State',
-    cell: (request) => <StatusPill {...APPROVAL_PILLS[request.state]} />,
-  },
+  ...(queue
+    ? ([
+        {
+          id: 'waiting',
+          header: 'Waiting',
+          numeric: true,
+          width: '7rem',
+          cell: ({ requestedAt }) => <Waited since={requestedAt} />,
+        },
+        {
+          id: 'until',
+          header: 'Waits until',
+          numeric: true,
+          width: '8.5rem',
+          cell: ({ expiresAt }) => (
+            <time dateTime={expiresAt} title={formatTime(expiresAt)}>
+              {formatListTime(expiresAt)}
+            </time>
+          ),
+        },
+      ] satisfies DataTableColumn<ApprovalSummary>[])
+    : ([
+        {
+          id: 'state',
+          header: 'State',
+          width: '7.5rem',
+          onSmall: 'aside',
+          cell: ({ state }) => <StatusPill {...APPROVAL_PILLS[state]} />,
+        },
+        {
+          id: 'ended',
+          header: 'Ended',
+          numeric: true,
+          width: '8.5rem',
+          onSmall: 'line',
+          cell: ({ closedAt, expiresAt }) =>
+            formatListTime(closedAt ?? expiresAt),
+        },
+      ] satisfies DataTableColumn<ApprovalSummary>[])),
 ]
 
 /**
@@ -92,76 +119,56 @@ export function ApprovalsQueue() {
   const filters = useUrlState(approvalFilters)
   const { state } = filters.values
   const queue = state === 'pending'
-  const requests = useQuery(
-    approvalListQueryOptions({
+  const requests = useQuery({
+    ...approvalListQueryOptions({
       state,
       ...(filters.cursor ? { cursor: filters.cursor } : {}),
-    })
-  )
-  const tableId = useId()
+    }),
+    // The page before stays while the next one loads. A list in another
+    // state does not: its rows have other columns
+    placeholderData: (before, beforeQuery) =>
+      beforeQuery?.queryKey[2]?.params?.query?.state === state
+        ? before
+        : undefined,
+  })
 
   return (
-    <div className="flex flex-col gap-4">
-      <FilterBar
-        state={filters}
-        label="Filter requests"
-        selects={[{ key: 'state', label: 'State', options: STATES }]}
-      />
-      <Card padding="none" className="overflow-hidden">
-        {requests.isError && requests.data && (
-          <p className="px-4 pt-4 text-body-sm text-fg-muted">
-            The requests could not be loaded again. These are the ones loaded
-            before.
-          </p>
-        )}
-        <DataTable
-          id={tableId}
-          columns={columnsFor(queue)}
-          rows={requests.data?.approvals ?? []}
-          rowKey={(request) => request.id}
-          rowHref={(request) => `/ops/approvals/${request.id}`}
-          linkAs={RowLink}
-          caption={
-            queue
-              ? 'Requests that wait for a second person, the oldest first'
-              : 'Requests that ended, the newest first'
-          }
-          loading={requests.isPending}
-          error={
-            showsLoadError(requests)
-              ? {
-                  title: 'The requests did not load',
-                  description: errorMessage(
-                    requests.error,
-                    'Try again in a moment.'
-                  ),
-                  onRetry: () => void requests.refetch(),
-                }
-              : null
-          }
-          empty={
-            queue
-              ? {
-                  title: 'Nothing is waiting',
-                  description:
-                    'What someone asks a second person to approve shows up here.',
-                }
-              : {
-                  title: 'No request has ended yet',
-                  description:
-                    'Approved, declined and withdrawn requests are kept here.',
-                }
-          }
-        />
-        <CursorPager
+    <>
+      <Toolbar>
+        <FilterBar
           state={filters}
-          nextCursor={requests.data?.nextCursor}
-          loading={requests.isPending || requests.isPlaceholderData}
-          focusTarget={tableId}
-          label="Pages of requests"
-          className="border-t border-border p-4"
+          label="Filter requests"
+          selects={[{ key: 'state', label: 'State', options: STATES }]}
         />
-      </Card>
-    </div>
+      </Toolbar>
+      <RecordTable
+        what="requests"
+        query={requests}
+        rows={requests.data?.approvals}
+        state={filters}
+        columns={columnsFor(queue)}
+        rowKey={(request) => request.id}
+        rowHref={(request) => `/ops/approvals/${request.id}`}
+        linkAs={RowLink}
+        caption={
+          queue
+            ? 'Requests that wait for a second person, the oldest first'
+            : 'Requests that ended, the newest first'
+        }
+        empty={
+          queue
+            ? {
+                title: 'Nothing is waiting',
+                description:
+                  'What someone asks a second person to approve shows up here.',
+              }
+            : {
+                title: 'No request has ended yet',
+                description:
+                  'Approved, declined and withdrawn requests are kept here.',
+              }
+        }
+      />
+    </>
   )
 }

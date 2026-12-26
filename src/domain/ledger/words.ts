@@ -1,7 +1,17 @@
+/** What the first words of a kind mean, for the ones that only we would know. */
+const SHORT_FOR: readonly [RegExp, string][] = [
+  [/^conversion\.mint\b/, 'conversion to ACUSD'],
+  [/^conversion\.burn\b/, 'conversion to dollars'],
+  [/^trade\.(buy|sell)\b/, '$1'],
+]
+
 /** A journal kind in words: `deposit.settled.reverted` as "Deposit settled, undone". */
 export function journalKindWords(kind: string): string {
   const reverted = kind.endsWith('.reverted')
-  const base = (reverted ? kind.slice(0, -'.reverted'.length) : kind)
+  const base = SHORT_FOR.reduce(
+    (words, [start, meaning]) => words.replace(start, meaning),
+    reverted ? kind.slice(0, -'.reverted'.length) : kind
+  )
     .replace(/[._]+/g, ' ')
     .trim()
   const words = base.charAt(0).toUpperCase() + base.slice(1)

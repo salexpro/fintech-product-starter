@@ -18,10 +18,10 @@ import {
   Timeline,
   Typography,
 } from '@acme/ui'
+import { amountDisplayOf, formatTime } from '~components/ops/format'
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { Code } from '~components/ops/Code'
-import { amountDisplayOf, formatTime } from '~components/ops/holds/holds-query'
 import { TEXT_LINK } from '~components/ops/text-link'
 import {
   CUSTOMER_STATUS_LABELS,

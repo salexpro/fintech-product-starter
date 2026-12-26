@@ -45,6 +45,7 @@ const NOW = new Date('2026-03-04T10:00:00.000Z')
 const stuck: OpsOrder = {
   id: ORDER_ID,
   customerId: 'c0ffee00-0000-4000-8000-000000000001',
+  customerName: 'Jordan Lee',
   symbol: 'NOVA',
   side: 'buy',
   type: 'limit',
@@ -215,7 +216,7 @@ describe('OrderDetail: the order', () => {
       'Buy 2.5 NOVA'
     )
     expect(screen.getByText('At the broker')).toBeVisible()
-    expect(screen.getByText('Polling ended')).toBeVisible()
+    expect(screen.getByText('Past its time')).toBeVisible()
     expect(
       screen.getByText(
         'The sweeper stopped asking the broker about this order. It waits for a person.'
@@ -224,7 +225,7 @@ describe('OrderDetail: the order', () => {
     expect(screen.getByText('Jordan Lee')).toBeVisible()
     expect(screen.getByRole('link', { name: 'Their orders' })).toHaveAttribute(
       'href',
-      '/ops/orders?view=all&find=customer&id=c0ffee00-0000-4000-8000-000000000001'
+      '/ops/orders?view=all&id=c0ffee00-0000-4000-8000-000000000001'
     )
     expect(screen.getByText('trade.buy.locked')).toBeVisible()
     expect(screen.getByText('Dead')).toBeVisible()

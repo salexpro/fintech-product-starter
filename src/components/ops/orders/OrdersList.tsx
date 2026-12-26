@@ -1,10 +1,8 @@
 'use client'
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useId } from 'react'
 
 import {
-  DataTable,
   StatusPill,
   Tabs,
   TabsContent,
@@ -14,13 +12,15 @@ import {
 } from '@acme/ui'
 import { INSTRUMENTS } from '~domain/money/assets'
 import { ORDER_STATES } from '~domain/orders/order'
-import { CursorPager } from '~components/data/CursorPager'
 import { FilterBar } from '~components/data/FilterBar'
-import { errorMessage } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
-import { useUrlState } from '~lib/url-state'
+import { RecordTable } from '~components/data/RecordTable'
+import { amountDisplayOf, formatListTime } from '~components/ops/format'
+import { CustomerName, RowLink } from '~components/ops/list-parts'
+import { Toolbar } from '~components/ops/ListPage'
+import { useUrlState, type UrlState } from '~lib/url-state'
 
 import {
+  customerOrdersHref,
   ORDER_STATE_LABELS,
   ORDER_STATE_PILLS,
   orderFilters,
@@ -28,17 +28,18 @@ import {
   orderView,
   SIDE_LABELS,
   type OpsOrderSummary,
+  type OrderView,
 } from './orders-query'
-import { formatTime, RowLink, STUCK_LABELS, trimDecimal } from './record-parts'
+import { STUCK_LABELS, trimDecimal } from './record-parts'
 
 const VIEWS = {
   stuck: {
     label: 'Stuck',
-    caption: 'Orders the sweeper left for a person, the oldest first',
+    caption: 'Orders that background work gave up on, the oldest first',
     empty: {
       title: 'Nothing is stuck',
       description:
-        'An order the broker has not ended two days after it was placed shows up here.',
+        'An order the broker has not ended within two days, or one behind a dead event, shows up here.',
     },
   },
   all: {
@@ -49,11 +50,10 @@ const VIEWS = {
       description: 'Orders customers place show up here.',
     },
   },
-} as const
+} as const satisfies Record<OrderView, object>
 
-type View = keyof typeof VIEWS
-
-const isView = (value: string): value is View => Object.hasOwn(VIEWS, value)
+const isView = (value: string): value is OrderView =>
+  Object.hasOwn(VIEWS, value)
 
 /** What an order is, in a few words: "Buy 2.5 NOVA". */
 export const orderTitle = (order: {
@@ -63,36 +63,65 @@ export const orderTitle = (order: {
 }) =>
   `${SIDE_LABELS[order.side]} ${trimDecimal(order.quantity)} ${order.symbol}`
 
-const columnsFor = (view: View): DataTableColumn<OpsOrderSummary>[] => [
-  { id: 'order', header: 'Order', cell: orderTitle },
+const nothingYet = (amount: string) => /^0(\.0*)?$/.test(amount)
+
+const columns: DataTableColumn<OpsOrderSummary>[] = [
+  { id: 'order', header: 'Order', width: '11rem', cell: orderTitle },
   {
-    id: 'state',
-    header: 'State',
-    cell: (order) => (
-      <StatusPill
-        status={ORDER_STATE_PILLS[order.state]}
-        label={ORDER_STATE_LABELS[order.state]}
+    id: 'customer',
+    header: 'Customer',
+    width: '9rem',
+    onSmall: 'line',
+    cell: ({ customerId, customerName }) => (
+      <CustomerName
+        id={customerId}
+        name={customerName}
+        href={customerOrdersHref(customerId)}
       />
     ),
   },
   {
-    id: 'stuck',
-    header: view === 'stuck' ? 'Why' : 'Stuck',
-    cell: (order) => (order.stuck ? STUCK_LABELS[order.stuck] : 'No'),
+    id: 'state',
+    header: 'State',
+    grow: true,
+    onSmall: 'aside',
+    cell: ({ state, stuck }) => (
+      <>
+        <StatusPill
+          status={ORDER_STATE_PILLS[state]}
+          label={ORDER_STATE_LABELS[state]}
+        />
+        {stuck && (
+          <span className="ml-2 hidden text-fg-muted sm:inline">
+            {STUCK_LABELS[stuck]}
+          </span>
+        )}
+      </>
+    ),
   },
   {
-    id: 'customer',
-    header: 'Customer',
-    hideOnSmall: true,
-    cell: (order) => (
-      <code className="text-body-sm">{order.customerId.slice(0, 8)}</code>
-    ),
+    id: 'stuck',
+    header: 'Why',
+    smallOnly: true,
+    cell: ({ stuck }) => stuck && STUCK_LABELS[stuck],
+  },
+  {
+    // What has moved so far. Nothing has before the first fill
+    id: 'filled',
+    header: 'Filled for',
+    width: '8rem',
+    amount: ({ filledAmount }) =>
+      nothingYet(filledAmount)
+        ? null
+        : { value: filledAmount, ...amountDisplayOf('USD') },
   },
   {
     id: 'placed',
     header: 'Placed',
     numeric: true,
-    cell: (order) => formatTime(order.createdAt),
+    width: '8.5rem',
+    onSmall: 'line',
+    cell: (order) => formatListTime(order.createdAt),
   },
 ]
 
@@ -105,7 +134,7 @@ const STATE_OPTIONS = [
 ]
 
 const SIDE_OPTIONS = [
-  { value: 'any', label: 'Buys and sells' },
+  { value: 'any', label: 'Any side' },
   { value: 'buy', label: 'Buys' },
   { value: 'sell', label: 'Sells' },
 ]
@@ -118,13 +147,8 @@ const SYMBOL_OPTIONS = [
   })),
 ]
 
-const FIND_OPTIONS = [
-  { value: 'order', label: 'Order id' },
-  { value: 'customer', label: 'Customer id' },
-]
-
 /**
- * Every order, or the ones the sweeper left for a person, a page at a
+ * Every order, or the ones background work left for a person, a page at a
  * time. The view, the filters and the page are in the URL, so a list
  * can be shared as a link and Back steps through what was chosen. Each
  * row links to the order.
@@ -133,15 +157,6 @@ export function OrdersList() {
   const tab = useUrlState(orderView)
   const filters = useUrlState(orderFilters)
   const { view } = tab.values
-  const orders = useQuery({
-    ...orderListQueryOptions(view, filters.values, filters.cursor),
-    // The page before stays on screen while the next one loads
-    placeholderData: keepPreviousData,
-  })
-  const tableId = useId()
-  const rows = orders.data?.orders ?? []
-  const findLabel =
-    filters.values.find === 'customer' ? 'Customer id' : 'Order id'
 
   return (
     <Tabs
@@ -150,14 +165,17 @@ export function OrdersList() {
         if (isView(value)) tab.set({ view: value })
       }}
     >
-      <div className="flex flex-col gap-4 px-4 pt-4">
-        <TabsList aria-label="Which orders">
-          {Object.entries(VIEWS).map(([value, { label }]) => (
-            <TabsTrigger key={value} value={value}>
-              {label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+      <Toolbar
+        tabs={
+          <TabsList aria-label="Which orders">
+            {Object.entries(VIEWS).map(([value, { label }]) => (
+              <TabsTrigger key={value} value={value}>
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        }
+      >
         <FilterBar
           state={filters}
           label="Filter orders"
@@ -165,69 +183,55 @@ export function OrdersList() {
             { key: 'state', label: 'State', options: STATE_OPTIONS },
             { key: 'side', label: 'Side', options: SIDE_OPTIONS },
             { key: 'symbol', label: 'Share', options: SYMBOL_OPTIONS },
-            { key: 'find', label: 'Find by', options: FIND_OPTIONS },
           ]}
           search={{
             key: 'id',
-            label: findLabel,
+            label: 'Order or customer id',
             hint: 'The id in full, as the record shows it.',
             invalidMessage: 'That is not an id. Paste it in full.',
           }}
         />
-      </div>
-      {Object.keys(VIEWS).map((value) => (
-        <TabsContent key={value} value={value} className="mt-2">
-          {value === view && (
-            <>
-              {/* A load that failed with orders on screen keeps them */}
-              {orders.isError && orders.data && (
-                <p className="px-4 pb-2 text-body-sm text-fg-muted">
-                  The orders could not be loaded again. These are the ones
-                  loaded before.
-                </p>
-              )}
-              <DataTable
-                id={tableId}
-                columns={columnsFor(view)}
-                rows={rows}
-                rowKey={(order) => order.id}
-                rowHref={(order) => `/ops/orders/${order.id}`}
-                linkAs={RowLink}
-                caption={VIEWS[view].caption}
-                loading={orders.isPending}
-                error={
-                  showsLoadError(orders)
-                    ? {
-                        title: 'The orders did not load',
-                        description: errorMessage(
-                          orders.error,
-                          'Try again in a moment.'
-                        ),
-                        onRetry: () => void orders.refetch(),
-                      }
-                    : null
-                }
-                empty={
-                  filters.filtered
-                    ? {
-                        title: 'No orders match',
-                        description: 'Change the filters, or clear them.',
-                      }
-                    : VIEWS[view].empty
-                }
-              />
-            </>
-          )}
+      </Toolbar>
+      {(Object.keys(VIEWS) as OrderView[]).map((value) => (
+        <TabsContent key={value} value={value} className="mt-0">
+          <OrdersPanel view={value} filters={filters} />
         </TabsContent>
       ))}
-      <CursorPager
-        state={filters}
-        nextCursor={orders.data?.nextCursor}
-        loading={orders.isPending || orders.isPlaceholderData}
-        focusTarget={tableId}
-        label="Pages of orders"
-        className="border-t border-border p-4"
-      />
     </Tabs>
+  )
+}
+
+function OrdersPanel({
+  view,
+  filters,
+}: {
+  view: OrderView
+  filters: UrlState<(typeof orderFilters)['shape']>
+}) {
+  const query = useQuery({
+    ...orderListQueryOptions(view, filters.values, filters.cursor),
+    // The page before stays on screen while the next one loads
+    placeholderData: keepPreviousData,
+  })
+  return (
+    <RecordTable
+      what="orders"
+      query={query}
+      rows={query.data?.orders}
+      state={filters}
+      columns={columns}
+      rowKey={(order) => order.id}
+      rowHref={(order) => `/ops/orders/${order.id}`}
+      linkAs={RowLink}
+      caption={VIEWS[view].caption}
+      empty={
+        filters.filtered
+          ? {
+              title: 'No orders match',
+              description: 'Change the filters, or clear them.',
+            }
+          : VIEWS[view].empty
+      }
+    />
   )
 }

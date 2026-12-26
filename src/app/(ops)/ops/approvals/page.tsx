@@ -1,7 +1,7 @@
-import { Typography } from '@acme/ui'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { DemoQueueNote } from '~components/demo/DemoQueueNote'
 import { ApprovalsQueue } from '~components/ops/approvals/ApprovalsQueue'
+import { ListPage } from '~components/ops/ListPage'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
 
@@ -20,19 +20,16 @@ export default async function ApprovalsPage() {
   const canDecide = access.permissions.includes('ops:approvals:decide')
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <Typography variant="h2" as="h1">
-          Approvals
-        </Typography>
-        <Typography tone="muted">
-          {canDecide
-            ? 'Actions one person asked for and another has to approve. Nothing happens until someone does, and nobody approves their own.'
-            : 'Actions one person asked for and another has to approve. Your role can read them and cannot decide them.'}
-        </Typography>
-      </div>
-      <DemoQueueNote queue="approvals" />
+    <ListPage
+      title="Approvals"
+      about={
+        canDecide
+          ? 'What one person asked for and another has to approve. Nothing happens until then, and nobody approves their own.'
+          : 'What one person asked for and another has to approve. Your role can read it and cannot decide it.'
+      }
+      note={<DemoQueueNote queue="approvals" />}
+    >
       <ApprovalsQueue />
-    </div>
+    </ListPage>
   )
 }

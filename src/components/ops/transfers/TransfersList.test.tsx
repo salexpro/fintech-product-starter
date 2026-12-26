@@ -12,6 +12,7 @@ import {
 } from 'vitest'
 
 import { fakeBrowser } from '~test/support/fake-navigation'
+import { rowsOf } from '~test/support/table-rows'
 
 import type { OpsTransferSummary } from './transfers-query'
 import { listQueryOf, TransfersList } from './TransfersList'
@@ -42,6 +43,7 @@ const summary = (
   reason: 'PROVIDER_RETRIES_EXHAUSTED',
   reasonLabel: 'The provider stayed down',
   customerId: CUSTOMER,
+  customerName: 'Jordan Lee',
   asset: 'USD',
   amount: `${40 + n}.17`,
   providerReference: null,
@@ -107,7 +109,10 @@ beforeEach(() => {
   })
 })
 
-afterEach(() => fakeBrowser.restore())
+afterEach(() => {
+  fakeBrowser.restore()
+  vi.useRealTimers()
+})
 
 function renderList() {
   const client = new QueryClient({
@@ -133,7 +138,60 @@ describe('TransfersList: the parked view', () => {
     expect(asked()).toEqual(['state=parked'])
     expect(fakeBrowser.search).toBe('')
     // The state is the view here, so there is no state to choose
-    expect(within(panel).queryByRole('combobox', { name: 'State' })).toBeNull()
+    expect(screen.getByRole('combobox', { name: 'Kind' })).toBeVisible()
+    expect(screen.queryByRole('combobox', { name: 'State' })).toBeNull()
+  })
+
+  it('says why each waits, for how long and for whom, and not that it is parked', async () => {
+    vi.useFakeTimers({
+      now: new Date('2026-03-02T12:30:00.000Z'),
+      toFake: ['Date'],
+    })
+    pages['state=parked'] = {
+      transfers: [
+        summary(1, { providerReference: 'mock_rails_1' }),
+        summary(2, {
+          asset: 'ACUSD',
+          amount: '0.5',
+          customerId: 'c0ffee00-0000-4000-8000-000000000002',
+          customerName: null,
+        }),
+      ],
+      nextCursor: null,
+    }
+    renderList()
+    await screen.findByRole('link', { name: /41\.17/ })
+    expect(rowsOf(screen.getByRole('table'))).toEqual([
+      ['Amount', 'Kind', 'Customer', 'Why', 'Waiting', 'Reference'],
+      [
+        '$41.17',
+        'Withdrawal',
+        'Jordan Lee',
+        'The provider stayed down',
+        '2 hours',
+        'mock_r…ls_1',
+      ],
+      // Nobody has a name for this one, and the provider no reference
+      [
+        '0.50 ACUSD',
+        'Withdrawal',
+        'c0ffee…0002',
+        'The provider stayed down',
+        '2 hours',
+        '',
+      ],
+    ])
+  })
+
+  it('leads from a customer to all of their transfers', async () => {
+    renderList()
+    const [customer] = await screen.findAllByRole('link', {
+      name: 'Jordan Lee',
+    })
+    expect(customer).toHaveAttribute(
+      'href',
+      `/ops/transfers?view=all&customer=${CUSTOMER}`
+    )
   })
 
   it('pages with the cursor in the URL, and Back returns to the first page', async () => {
@@ -202,21 +260,19 @@ describe('TransfersList: the full list and its filters', () => {
     ).toBeVisible()
     expect(asked()).toContain('')
 
-    await userEvent.click(
-      within(panel).getByRole('combobox', { name: 'State' })
-    )
+    await userEvent.click(screen.getByRole('combobox', { name: 'State' }))
     await userEvent.click(await screen.findByRole('option', { name: 'Failed' }))
     expect(fakeBrowser.search).toBe('view=all&state=failed')
     await waitFor(() => expect(asked()).toContain('state=failed'))
 
-    await userEvent.click(within(panel).getByRole('combobox', { name: 'Kind' }))
+    await userEvent.click(screen.getByRole('combobox', { name: 'Kind' }))
     await userEvent.click(
       await screen.findByRole('option', { name: 'Deposits' })
     )
     expect(fakeBrowser.search).toBe('view=all&state=failed&kind=deposit')
 
     await userEvent.type(
-      within(panel).getByRole('textbox', { name: 'Transfer or reference' }),
+      screen.getByRole('textbox', { name: 'Transfer id or reference' }),
       'mock_rails_4{Enter}'
     )
     expect(fakeBrowser.search).toBe(
@@ -261,9 +317,9 @@ describe('TransfersList: the full list and its filters', () => {
 
     expect(await screen.findByRole('link', { name: /44\.17/ })).toBeVisible()
     expect(asked()).toEqual([`customerId=${CUSTOMER}`])
-    expect(
-      screen.getByText(/Only the transfers of customer/)
-    ).toHaveTextContent('c0ffee00')
+    const narrowed = screen.getByText(/Only the transfers of customer/)
+    expect(narrowed).toHaveTextContent('c0ffee…0001')
+    expect(within(narrowed).getByTitle(CUSTOMER)).toBeVisible()
 
     await userEvent.click(
       screen.getByRole('button', {
@@ -289,7 +345,29 @@ describe('TransfersList: the stuck view', () => {
     const panel = await screen.findByRole('tabpanel', { name: 'Stuck' })
     expect(await within(panel).findByText('Nothing is stuck')).toBeVisible()
     expect(asked()).toEqual(['view=stuck'])
-    expect(within(panel).queryByRole('combobox', { name: 'State' })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'State' })).toBeNull()
+  })
+
+  it('says of each where it stands, and why where something says so', async () => {
+    fakeBrowser.reset('/ops/transfers', 'view=stuck')
+    pages['view=stuck'] = {
+      transfers: [
+        summary(1),
+        summary(2, { state: 'submitting', reason: null, reasonLabel: null }),
+      ],
+      nextCursor: null,
+    }
+    renderList()
+    await screen.findByRole('link', { name: /41\.17/ })
+    const [headings, parked, other] = rowsOf(screen.getByRole('table'))
+    // The reason stands next to the state, and on a phone on its own line
+    expect(headings.slice(3, 5)).toEqual(['State', 'Why'])
+    expect(parked.slice(3, 5)).toEqual([
+      'ParkedThe provider stayed down',
+      'The provider stayed down',
+    ])
+    // No reason is an empty place, and not a word such as "None"
+    expect(other[4]).toBe('')
   })
 })
 

@@ -8,6 +8,15 @@ describe('the ledger in words', () => {
       'Deposit settled, undone'
     )
     expect(journalKindWords('withdrawal.locked')).toBe('Withdrawal locked')
+    expect(journalKindWords('trade.buy.filled')).toBe('Buy filled')
+    expect(journalKindWords('trade.settled')).toBe('Trade settled')
+    // Minting and burning are words of the chain, and not of who reads this
+    expect(journalKindWords('conversion.mint.locked')).toBe(
+      'Conversion to ACUSD locked'
+    )
+    expect(journalKindWords('conversion.burn.confirmed.reverted')).toBe(
+      'Conversion to dollars confirmed, undone'
+    )
   })
 
   it('says of an earlier decision what it did to the money, and which button makes it again', () => {
@@ -23,7 +32,7 @@ describe('the ledger in words', () => {
       /^The money of this deposit is out .+Mark returned or Mark failed/
     )
     expect(ledgerAheadMessage(['trade.buy.filled', 'trade.settled'])).toMatch(
-      /^The ledger has a fill .+Trade buy filled; Trade settled\.$/
+      /^The ledger has a fill .+Buy filled; Trade settled\.$/
     )
     // Any other kind has words as well
     expect(ledgerAheadMessage(['conversion.mint.confirmed'])).toMatch(

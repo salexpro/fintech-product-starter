@@ -4189,6 +4189,8 @@ export interface components {
       reasonLabel: string | null
       /** Format: uuid */
       customerId: string
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      customerName: string | null
       /** @description USD or ACUSD. */
       asset: string
       amount: components['schemas']['Amount']
@@ -4218,6 +4220,8 @@ export interface components {
       reasonLabel: string | null
       /** Format: uuid */
       customerId: string
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      customerName: string | null
       /** @description USD or ACUSD. */
       asset: string
       amount: components['schemas']['Amount']
@@ -4423,6 +4427,8 @@ export interface components {
       id: string
       /** Format: uuid */
       customerId: string
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      customerName: string | null
       symbol: components['schemas']['InstrumentSymbol']
       side: components['schemas']['OrderSide']
       type: components['schemas']['OrderType']
@@ -4464,6 +4470,8 @@ export interface components {
       id: string
       /** Format: uuid */
       customerId: string
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      customerName: string | null
       symbol: components['schemas']['InstrumentSymbol']
       side: components['schemas']['OrderSide']
       type: components['schemas']['OrderType']
@@ -4568,6 +4576,8 @@ export interface components {
       id: string
       /** Format: uuid */
       customerId: string
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      customerName: string | null
       direction: components['schemas']['ConversionDirection']
       /** @description In dollars. */
       usdAmount: components['schemas']['Amount']
@@ -4597,6 +4607,8 @@ export interface components {
       id: string
       /** Format: uuid */
       customerId: string
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      customerName: string | null
       direction: components['schemas']['ConversionDirection']
       /** @description In dollars. */
       usdAmount: components['schemas']['Amount']
@@ -4989,6 +5001,10 @@ export interface components {
       asset: string | null
       /** @description Null for a change of roles. */
       amount: components['schemas']['Amount'] | null
+      /** @description Whose money it is about. Null for a change of roles. */
+      customerId: string | null
+      /** @description Who it is about: what the customer is called, or the user whose roles change. Null when there is no name. */
+      aboutName: string | null
       requestedBy: {
         id: string
         name: string | null
@@ -5025,6 +5041,10 @@ export interface components {
       asset: string | null
       /** @description Null for a change of roles. */
       amount: components['schemas']['Amount'] | null
+      /** @description Whose money it is about. Null for a change of roles. */
+      customerId: string | null
+      /** @description Who it is about: what the customer is called, or the user whose roles change. Null when there is no name. */
+      aboutName: string | null
       requestedBy: {
         id: string
         name: string | null
@@ -13610,6 +13630,8 @@ export interface operations {
         customerId?: string
         /** @description Only the order with this id. */
         orderId?: string
+        /** @description The order with this id, or the orders of the customer with it. */
+        search?: string
         /** @description The `nextCursor` of the page before, for the same view. */
         cursor?: string
         /** @description Orders per page, 25 by default. */
@@ -14001,6 +14023,8 @@ export interface operations {
         customerId?: string
         /** @description Only the conversion with this id. */
         conversionId?: string
+        /** @description The conversion with this id, or the conversions of the customer with it. */
+        search?: string
         /** @description The `nextCursor` of the page before, for the same view. */
         cursor?: string
         /** @description Conversions per page, 25 by default. */

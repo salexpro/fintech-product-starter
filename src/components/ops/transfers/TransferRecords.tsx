@@ -7,8 +7,9 @@ import {
   Typography,
   type DataTableColumn,
 } from '@acme/ui'
+import { amountDisplayOf, formatTime } from '~components/ops/format'
+import { RowLink } from '~components/ops/list-parts'
 import { journalKindWords } from '~domain/ledger/words'
-import { amountDisplayOf, formatTime } from '~components/ops/holds/holds-query'
 
 import type {
   LedgerPosting,
@@ -16,7 +17,6 @@ import type {
   TransferOutboxEvent,
 } from './transfers-query'
 import { Code } from '~components/ops/Code'
-import { RowLink } from '~components/ops/orders/record-parts'
 
 /**
  * The records behind a transfer, for the detail screen: its journals

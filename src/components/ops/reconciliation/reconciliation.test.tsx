@@ -15,6 +15,7 @@ import { LiveRegion } from '@acme/ui'
 import { permissionsFor } from '~domain/authz/permissions'
 import type { Role } from '~domain/authz/roles'
 import { fakeBrowser } from '~test/support/fake-navigation'
+import { rowsOf } from '~test/support/table-rows'
 
 import { BreakDetail } from './BreakDetail'
 import { DayDetail } from './DayDetail'
@@ -229,11 +230,13 @@ describe('the days', () => {
     show(<ReconciliationView />)
     const link = await screen.findByRole('link', { name: 'Mar 2, 2026' })
     expect(link).toHaveAttribute('href', `/ops/reconciliation/days/${id(2)}`)
-    const table = screen.getByRole('table')
-    expect(table).toHaveTextContent('$1,675.00')
-    expect(table).toHaveTextContent('+$75.00')
+    const [headings, day] = rowsOf(screen.getByRole('table'))
+    expect(headings).toEqual(['Day', 'Outcome', 'Bank', 'Ledger', 'Difference'])
+    expect(day.slice(2)).toEqual(['$1,675.00', '$1,600.00', '+$75.00'])
     expect(
-      screen.getByText(/2 newer movements in the ledger are not on/)
+      screen.getByText(
+        /^Statements until .+\. 2 newer movements are not on one/
+      )
     ).toBeVisible()
   })
 

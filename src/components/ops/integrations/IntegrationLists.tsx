@@ -3,7 +3,8 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { DataTable, StatusPill, type DataTableColumn } from '@acme/ui'
-import { formatTime, RowLink } from '~components/ops/orders/record-parts'
+import { formatListTime } from '~components/ops/format'
+import { RowLink } from '~components/ops/list-parts'
 import { errorMessage } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
@@ -15,31 +16,39 @@ import {
   type ApiKey,
   type WebhookEndpoint,
 } from './integrations-query'
-import { Code } from '~components/ops/Code'
 
 const keyColumns: DataTableColumn<ApiKey>[] = [
-  { id: 'name', header: 'Name', cell: (key) => key.name },
+  { id: 'name', header: 'Name', grow: true, cell: (key) => key.name },
   {
     id: 'prefix',
     header: 'Prefix',
+    width: '10rem',
+    onSmall: 'line',
     cell: (key) => <code>{key.prefix}</code>,
   },
   {
     id: 'state',
     header: 'State',
+    width: '8rem',
+    onSmall: 'aside',
     cell: (key) => <StatusPill {...KEY_STATE_PILLS[key.state]} />,
   },
   {
     id: 'used',
     header: 'Last used',
+    numeric: true,
+    width: '9rem',
     hideOnSmall: true,
-    cell: (key) => (key.lastUsedAt ? formatTime(key.lastUsedAt) : 'Never'),
+    cell: ({ lastUsedAt }) =>
+      lastUsedAt ? formatListTime(lastUsedAt) : 'Not used yet',
   },
   {
     id: 'expires',
     header: 'Expires',
+    numeric: true,
+    width: '9rem',
     hideOnSmall: true,
-    cell: (key) => (key.expiresAt ? formatTime(key.expiresAt) : 'Never'),
+    cell: ({ expiresAt }) => (expiresAt ? formatListTime(expiresAt) : 'Never'),
   },
 ]
 
@@ -75,7 +84,7 @@ export function ApiKeysList() {
         }}
       />
       {keys.data?.nextCursor && (
-        <p className="px-4 pb-4 text-body-sm text-fg-muted sm:px-6">
+        <p className="border-t border-border px-4 py-3 text-body-sm text-fg-muted">
           The newest 25 keys are shown. An older one is linked from its rows in
           the audit log.
         </p>
@@ -88,11 +97,14 @@ const endpointColumns: DataTableColumn<WebhookEndpoint>[] = [
   {
     id: 'url',
     header: 'URL',
-    cell: (endpoint) => <Code>{endpoint.url}</Code>,
+    grow: true,
+    cell: (endpoint) => <span title={endpoint.url}>{endpoint.url}</span>,
   },
   {
     id: 'status',
     header: 'Status',
+    width: '8rem',
+    onSmall: 'aside',
     cell: (endpoint) => (
       <StatusPill {...ENDPOINT_STATUS_PILLS[endpoint.status]} />
     ),
@@ -101,13 +113,15 @@ const endpointColumns: DataTableColumn<WebhookEndpoint>[] = [
     id: 'waiting',
     header: 'Waiting',
     numeric: true,
-    cell: (endpoint) => endpoint.deliveries.waiting,
+    width: '7rem',
+    cell: ({ deliveries }) => deliveries.waiting,
   },
   {
     id: 'failed',
     header: 'Failed',
     numeric: true,
-    cell: (endpoint) => endpoint.deliveries.failed,
+    width: '7rem',
+    cell: ({ deliveries }) => deliveries.failed,
   },
 ]
 
@@ -143,7 +157,7 @@ export function WebhookEndpointsList() {
         }}
       />
       {endpoints.data?.nextCursor && (
-        <p className="px-4 pb-4 text-body-sm text-fg-muted sm:px-6">
+        <p className="border-t border-border px-4 py-3 text-body-sm text-fg-muted">
           The newest 25 endpoints are shown. An older one is linked from its
           rows in the audit log.
         </p>

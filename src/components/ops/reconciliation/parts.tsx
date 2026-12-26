@@ -2,8 +2,13 @@
 
 import type { ReactNode } from 'react'
 
-import { AmountDisplay, InfoList, InfoRow } from '@acme/ui'
-import { amountDisplayOf } from '~components/ops/orders/record-parts'
+import {
+  AmountDisplay,
+  InfoList,
+  InfoRow,
+  type DataTableAmount,
+} from '@acme/ui'
+import { amountDisplayOf } from '~components/ops/format'
 
 import { isZero, type ReconImport, type ReconProof } from './recon-query'
 
@@ -17,6 +22,12 @@ export function Usd({ value, plus }: { value: string; plus?: boolean }) {
     />
   )
 }
+
+/** The same, for a column of amounts. */
+export const usdAmount = (
+  value: string,
+  sign: DataTableAmount['sign'] = 'negative'
+): DataTableAmount => ({ value, ...amountDisplayOf('USD'), sign })
 
 export function Notice({
   tone,

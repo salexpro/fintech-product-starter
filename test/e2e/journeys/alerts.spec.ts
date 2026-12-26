@@ -87,7 +87,7 @@ test('a stop that was forgotten is told, taken by somebody, and over once it is 
     await riley.reload()
     await expect(riley.getByText('No alert is open')).toBeVisible()
     const past = riley
-      .getByRole('table', { name: /Alerts that are over/ })
+      .getByRole('table', { name: /^Past alerts/ })
       .getByRole('row', { name: new RegExp(TITLE) })
     await expect(past).toContainText('Riley Chen')
     await past.getByText('Messages (2)').click()

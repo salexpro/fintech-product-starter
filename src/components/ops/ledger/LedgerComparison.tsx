@@ -7,11 +7,12 @@ import {
   CardHeader,
   CardTitle,
   DataTable,
+  shortenId,
   Typography,
   type DataTableColumn,
 } from '@acme/ui'
-import { Code } from '~components/ops/Code'
-import { formatTime } from '~components/ops/holds/holds-query'
+import { formatTime } from '~components/ops/format'
+import { journalKindWords } from '~domain/ledger/words'
 
 import type { LedgerHealth } from './ledger-query'
 
@@ -29,33 +30,36 @@ const TITLES: Record<Difference['type'], string> = {
 const columnsOf = ({
   type,
 }: Difference): DataTableColumn<DifferentJournal>[] => [
-  { id: 'kind', header: 'Kind', cell: ({ kind }) => <Code>{kind}</Code> },
+  {
+    id: 'kind',
+    header: 'What was posted',
+    grow: true,
+    cell: ({ kind }) => <span title={kind}>{journalKindWords(kind)}</span>,
+  },
   {
     id: 'reference',
     header: 'Reference',
     cell: ({ reference }) =>
       // A lost request left no record, so there is nothing to look at
       type === 'orphaned_lock' ? (
-        <Code>{reference}</Code>
+        <code title={reference}>{shortenId(reference)}</code>
       ) : (
         <Link
           href={`/ops/ledger?reference=${encodeURIComponent(reference)}`}
           className="rounded-control text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Code>{reference}</Code>
+          <code title={reference}>{shortenId(reference)}</code>
         </Link>
       ),
   },
   {
     id: 'found',
     header: 'Found',
-    nowrap: true,
     cell: ({ foundAt }) => formatTime(foundAt),
   },
   {
     id: 'state',
     header: 'State',
-    nowrap: true,
     cell: ({ isStuck }) => (
       <Badge tone={isStuck ? 'danger' : 'neutral'}>
         {isStuck ? 'Needs a person' : 'Just found'}

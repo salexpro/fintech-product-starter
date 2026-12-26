@@ -205,6 +205,16 @@ export function ineligibleProblems(action: Action): RouteProblem[] {
 }
 
 /**
+ * What a list of the ops console calls the customer of a record. Only on
+ * a list whose permission also opens the page of the record, which names
+ * the customer (customerNames in src/server/ops/people.ts).
+ */
+export const customerNameSchema = z.string().nullable().meta({
+  description:
+    'The approved legal name of a business, or the name a person signs in with. Null when there is none.',
+})
+
+/**
  * In a response: how often the record has changed. A record that
  * people act on carries one.
  */

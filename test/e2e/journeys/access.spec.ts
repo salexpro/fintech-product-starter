@@ -131,7 +131,11 @@ test('an auditor reads a hold and the audit log, and is offered no action', asyn
     const frozen = new Date(Date.parse(holds.oldestAt) + 2.5 * 60 * 60 * 1000)
     await avery.clock.setFixedTime(frozen)
     await avery.goto('/ops')
-    const card = avery.getByRole('region', { name: 'Holds' })
-    await expect(card).toContainText('The oldest has waited 2 hours.')
+    const holdsLine = avery
+      .getByRole('region', { name: 'Needs attention' })
+      .getByRole('link', { name: /^Holds/ })
+    await expect(holdsLine).toContainText(`${holds.open} waiting`)
+    await expect(holdsLine).toContainText('The oldest: 2 hours')
+    await expect(holdsLine).toHaveAttribute('href', '/ops/holds')
   })
 })

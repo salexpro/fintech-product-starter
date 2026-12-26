@@ -3,8 +3,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 
 import { AmountDisplay } from '@acme/ui'
+import { amountDisplayOf } from '~components/ops/format'
 import { useMe } from '~components/auth/use-me'
-import { amountDisplayOf } from '~components/ops/holds/holds-query'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
 import { APPROVAL_GATE_MESSAGES } from '~domain/approvals/gate'
 import { api } from '~lib/api/client'

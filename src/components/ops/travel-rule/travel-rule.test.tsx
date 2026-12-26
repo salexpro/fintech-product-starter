@@ -18,6 +18,7 @@ import type { Role } from '~domain/authz/roles'
 import { stepUpStore } from '~lib/auth/step-up-store'
 import { registerStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
 import { fakeBrowser } from '~test/support/fake-navigation'
+import { rowsOf } from '~test/support/table-rows'
 
 import {
   travelRuleQueryOptions,
@@ -312,6 +313,22 @@ describe('TravelRuleDetail', () => {
 })
 
 describe('TravelRuleQueue', () => {
+  it('keeps its rows while the next page loads', async () => {
+    fetchMock.mockImplementationOnce(async () =>
+      json({ records: [summary], nextCursor: 'page-2' })
+    )
+    render(
+      <QueryClientProvider client={client()}>
+        <TravelRuleQueue />
+      </QueryClientProvider>
+    )
+    await screen.findByText('Tessa Vale')
+    fetchMock.mockImplementation(() => new Promise<Response>(() => {}))
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(screen.getByText('Tessa Vale')).toBeVisible()
+  })
+
   it('lists what waits, and every record when asked', async () => {
     fetchMock.mockImplementation(async (input) => {
       const state = new URL((input as Request).url).searchParams.get('state')
@@ -347,7 +364,13 @@ describe('TravelRuleQueue', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'All' }))
     expect(await screen.findByText('Lantern Demo Pay')).toBeVisible()
     // Without the name, as an auditor has it, the customer's id
-    expect(screen.getByText('c0ffee00')).toBeVisible()
-    expect(screen.queryByText('Why it waits')).toBeNull()
+    expect(screen.getByText('c0ffee…0001')).toBeVisible()
+    expect(rowsOf(screen.getByRole('table'))[0]).toEqual([
+      'Amount',
+      'Customer',
+      'Wallet',
+      'State',
+      'Made',
+    ])
   })
 })

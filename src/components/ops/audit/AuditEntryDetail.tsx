@@ -17,8 +17,8 @@ import {
   Typography,
   type DataTableColumn,
 } from '@acme/ui'
+import { formatTime } from '~components/ops/format'
 import type { AuditEntityType, AuditSeverity } from '~domain/audit/types'
-import { formatTime } from '~components/ops/holds/holds-query'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 

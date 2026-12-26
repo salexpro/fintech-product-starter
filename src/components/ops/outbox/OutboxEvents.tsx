@@ -1,22 +1,15 @@
 'use client'
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
-import { useId } from 'react'
 import { z } from 'zod'
 
-import {
-  DataTable,
-  StatusPill,
-  type DataTableColumn,
-  type DataTableLinkProps,
-} from '@acme/ui'
+import { ShortId, StatusPill, type DataTableColumn } from '@acme/ui'
 import { isEventType } from '~domain/outbox/events'
-import { CursorPager } from '~components/data/CursorPager'
 import { FilterBar } from '~components/data/FilterBar'
-import { formatTime } from '~components/ops/holds/holds-query'
-import { errorMessage } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
+import { RecordTable } from '~components/data/RecordTable'
+import { formatListTime } from '~components/ops/format'
+import { RowLink } from '~components/ops/list-parts'
+import { Toolbar } from '~components/ops/ListPage'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import {
@@ -25,11 +18,9 @@ import {
   OUTBOX_STATUS_PILLS,
   outboxEventsQueryOptions,
   outboxSummaryQueryOptions,
-  shortId,
   type OutboxEventSummary,
   type OutboxEventsQuery,
 } from './outbox-query'
-import { Code } from '~components/ops/Code'
 
 const STATUS_OPTIONS = [
   { value: 'unfinished', label: 'Not done' },
@@ -78,51 +69,48 @@ const AGGREGATE_OPTIONS = [
   })),
 ]
 
-/** A row link that moves on the client, as the app's other links do. */
-function RowLink({ href, children, ...props }: DataTableLinkProps) {
-  return (
-    <Link href={href} {...props}>
-      {children}
-    </Link>
-  )
-}
-
 const columns: DataTableColumn<OutboxEventSummary>[] = [
   {
     id: 'type',
     header: 'Event',
-    cell: (event) => <Code>{event.type}</Code>,
+    grow: true,
+    cell: (event) => <code>{event.type}</code>,
   },
   {
     id: 'record',
     header: 'Record',
-    cell: (event) => (
-      <span>
-        {aggregateLabel(event.aggregate.type)}{' '}
-        <code title={event.aggregate.id}>{shortId(event.aggregate.id)}</code>
-      </span>
-    ),
+    width: '9rem',
+    onSmall: 'line',
+    cell: (event) => aggregateLabel(event.aggregate.type),
+  },
+  {
+    id: 'recordId',
+    header: 'Record id',
+    width: '9.5rem',
+    hideOnSmall: true,
+    cell: (event) => <ShortId value={event.aggregate.id} label="record id" />,
   },
   {
     id: 'status',
     header: 'Status',
-    cell: (event) => {
-      const pill = OUTBOX_STATUS_PILLS[event.status]
-      return <StatusPill status={pill.status} label={pill.label} />
-    },
+    width: '8rem',
+    onSmall: 'aside',
+    cell: (event) => <StatusPill {...OUTBOX_STATUS_PILLS[event.status]} />,
   },
   {
     id: 'attempts',
     header: 'Attempts',
     numeric: true,
+    width: '6.5rem',
     cell: (event) => `${event.attempts} of ${event.maxAttempts}`,
   },
   {
     id: 'created',
-    header: 'Appended',
+    header: 'Added',
     numeric: true,
-    hideOnSmall: true,
-    cell: (event) => formatTime(event.createdAt),
+    width: '8.5rem',
+    onSmall: 'line',
+    cell: (event) => formatListTime(event.createdAt),
   },
 ]
 
@@ -135,7 +123,6 @@ export function OutboxEvents() {
   const filters = useUrlState(outboxEventFilters)
   const { status, type, aggregateType, aggregateId } = filters.values
   const summary = useQuery(outboxSummaryQueryOptions())
-  const tableId = useId()
 
   const query: OutboxEventsQuery = {
     ...(status !== 'unfinished' ? { status } : {}),
@@ -159,8 +146,8 @@ export function OutboxEvents() {
   ].sort()
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="px-4 pt-4 sm:px-6">
+    <>
+      <Toolbar>
         <FilterBar
           state={filters}
           label="Filter events"
@@ -187,34 +174,17 @@ export function OutboxEvents() {
             invalidMessage: 'An id has letters, digits and dashes only.',
           }}
         />
-      </div>
-      {events.isError && events.data && (
-        <p className="px-4 text-body-sm text-fg-muted sm:px-6">
-          The events could not be loaded again. These are the ones loaded
-          before.
-        </p>
-      )}
-      <DataTable
-        id={tableId}
-        columns={columns}
+      </Toolbar>
+      <RecordTable
+        what="events"
+        query={events}
         rows={events.data?.events}
+        state={filters}
+        columns={columns}
         rowKey={(event) => event.eventId}
         rowHref={(event) => `/ops/outbox/${event.eventId}`}
         linkAs={RowLink}
         caption="Events, dead ones first, then the oldest first"
-        loading={events.isPending}
-        error={
-          showsLoadError(events)
-            ? {
-                title: 'The events did not load',
-                description: errorMessage(
-                  events.error,
-                  'Try again in a moment.'
-                ),
-                onRetry: () => void events.refetch(),
-              }
-            : null
-        }
         empty={
           filters.filtered
             ? {
@@ -228,14 +198,6 @@ export function OutboxEvents() {
               }
         }
       />
-      <CursorPager
-        state={filters}
-        nextCursor={events.data?.nextCursor}
-        loading={events.isPending || events.isPlaceholderData}
-        focusTarget={tableId}
-        label="Pages of events"
-        className="px-4 pb-4 sm:px-6"
-      />
-    </div>
+    </>
   )
 }

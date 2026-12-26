@@ -276,7 +276,7 @@ describe('reading breaks', () => {
     const row = await openTestBreak(t)
     const admin = await breakOf(await person(['ops_admin']), row.id)
     expect(admin).toMatchObject({
-      typeLabel: 'Not known here',
+      typeLabel: 'Unknown bank line',
       difference: '75.00',
       bankAmount: '75.00',
       ledgerAmount: null,

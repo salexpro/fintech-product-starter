@@ -11,6 +11,7 @@ import {
   StatusPill,
   Typography,
 } from '@acme/ui'
+import { amountDisplayOf, formatTime } from '~components/ops/format'
 import {
   WEBHOOK_EVENT_LABELS,
   WEBHOOK_OUTCOME_LABELS,
@@ -18,12 +19,7 @@ import {
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
-import {
-  amountDisplayOf,
-  formatTime,
-  Id,
-  Section,
-} from '~components/ops/orders/record-parts'
+import { Id, Section } from '~components/ops/orders/record-parts'
 import { TEXT_LINK } from '~components/ops/text-link'
 import { api } from '~lib/api/client'
 
