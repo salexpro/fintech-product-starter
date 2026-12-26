@@ -13,11 +13,13 @@ const CONNECTION_CODES = new Set([
 ])
 
 // SQLSTATE classes: 08 connection exception, 53 insufficient resources,
-// 57 operator intervention (shutdown, cannot connect now), 58 system error
-const UNAVAILABLE_CLASSES = ['08', '53', '57', '58']
+// 57 operator intervention (shutdown, cannot connect now), 58 system error.
+// And two states with which Postgres ends the connection as well: a
+// transaction that did nothing for too long, or that took too long in all
+const UNAVAILABLE_STATES = /^(?:(?:08|53|57|58)[0-9A-Z]{3}|25P03|25P04)$/
 
 const CONNECTION_MESSAGES =
-  /connection terminated|timeout exceeded when trying to connect|the database system is (starting up|shutting down)/i
+  /connection terminated|client has encountered a connection error|timeout exceeded when trying to connect|the database system is (starting up|shutting down)/i
 
 /**
  * Whether an error means the database is unreachable or unable to
@@ -29,12 +31,7 @@ export function isDatabaseUnavailable(error: unknown): boolean {
     const { code } = current as { code?: unknown }
     if (typeof code === 'string') {
       if (CONNECTION_CODES.has(code)) return true
-      if (
-        /^[0-9A-Z]{5}$/.test(code) &&
-        UNAVAILABLE_CLASSES.includes(code.slice(0, 2))
-      ) {
-        return true
-      }
+      if (UNAVAILABLE_STATES.test(code)) return true
     }
     if (CONNECTION_MESSAGES.test(current.message)) return true
     // An AggregateError from a failed connect holds one error per address

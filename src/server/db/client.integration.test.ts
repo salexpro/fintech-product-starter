@@ -6,7 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ASSET_CODES } from '~domain/money/assets'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
-import { withTx } from './client'
+import { createDb, createPool, withTx, type Tx } from './client'
+import { isDatabaseUnavailable } from './errors'
 import { assets, instruments } from './schema'
 import { minorUnits } from './schema/columns'
 import { seedReferenceData } from './seed'
@@ -136,6 +137,73 @@ describe('a connection that the server closed while nobody used it', () => {
       expect(await withTx(small.db, async () => 'it works')).toBe('it works')
     } finally {
       await closer.end()
+      await small.close()
+    }
+  })
+})
+
+describe('two parts of the app that wait for each other', () => {
+  // One has a row and waits, outside the database, for the other, which waits
+  // for the row. Postgres cannot see that. Migration 0073 has it end the one
+  // that does nothing after a minute. Here it takes a third of a second
+  it('do not stand still for ever', async () => {
+    const both = await createTestDb({ poolMax: 2 })
+    try {
+      await both.pool.query(
+        `ALTER DATABASE "${both.name}" SET idle_in_transaction_session_timeout = '300ms'`
+      )
+      const pool = createPool(both.url)
+      const db = createDb(pool)
+      const usd = sql`SELECT 1 FROM assets WHERE code = 'USD' FOR UPDATE`
+      let second: Promise<unknown> | undefined
+      const first = withTx(db, async (tx) => {
+        await tx.execute(usd)
+        second = withTx(db, (other) => other.execute(usd))
+        await second
+        await tx.execute(sql`SELECT 1`)
+      })
+      // So its request is told to try again, and not that something broke
+      await expect(first).rejects.toSatisfy(isDatabaseUnavailable)
+      await expect(second).resolves.toBeDefined()
+      // The connection that was ended is not in the pool any more
+      expect(await withTx(db, async () => 'it works')).toBe('it works')
+      await pool.end()
+    } finally {
+      await both.close()
+    }
+  })
+})
+
+describe('a transaction that Postgres ends', () => {
+  // The app hears of it with a statement, so the error has a code of Postgres
+  // and not the words of the driver. It means the same: try again
+  it.each([
+    [
+      'did nothing for too long, in a process that stood still',
+      async (tx: Tx) => {
+        await tx.execute(
+          sql`SET LOCAL idle_in_transaction_session_timeout = '100ms'`
+        )
+        // Nothing runs meanwhile, as in a function that the platform froze
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400)
+        await tx.execute(sql`SELECT 1`)
+      },
+    ],
+    [
+      'took too long in all, in the middle of a statement',
+      async (tx: Tx) => {
+        await tx.execute(sql`SET LOCAL transaction_timeout = '200ms'`)
+        await tx.execute(sql`SELECT pg_sleep(2)`)
+      },
+    ],
+  ])('is a database that is away, when it %s', async (_, work) => {
+    const small = await createTestDb({ poolMax: 1 })
+    try {
+      await expect(withTx(small.db, work)).rejects.toSatisfy(
+        isDatabaseUnavailable
+      )
+      expect(await withTx(small.db, async () => 'it works')).toBe('it works')
+    } finally {
       await small.close()
     }
   })

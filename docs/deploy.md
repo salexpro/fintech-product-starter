@@ -77,6 +77,15 @@ most. Leave it at the default, 5.
   Postgres, so the number of instances matters far less. Raise the
   setting only if the logs show requests waiting for a connection.
 
+**A transaction that does nothing for a minute is ended**, and gives its locks
+back. Without that, two parts of the app that wait for each other, one of them
+outside the database, would keep a customer's payments waiting until somebody
+restarts something. A migration sets it on the database itself
+(`idle_in_transaction_session_timeout`), so it holds through a pooler too. Only
+the owner of a database can. When the role that migrates is not the owner, the
+migration goes on without it, and the owner runs
+`ALTER DATABASE <name> SET idle_in_transaction_session_timeout = '1min'`.
+
 The platform's guide to connection pooling suggests a short idle
 timeout and attaching the pool to the function, so idle connections
 close before an instance is suspended. The app does the first. The

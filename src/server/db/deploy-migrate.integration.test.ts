@@ -106,6 +106,29 @@ describe('applyMigrations', () => {
     expect(await applied(url)).toBe(journal.entries.length)
   })
 
+  it('has a transaction that stands still for a minute ended, on every new connection', async () => {
+    const url = await freshDatabase()
+    await applyMigrations(url, 'direct')
+    expect(
+      await query(url, 'SHOW idle_in_transaction_session_timeout')
+    ).toEqual([{ idle_in_transaction_session_timeout: '1min' }])
+  })
+
+  it('goes on without that when the role that migrates does not own the database', async () => {
+    const url = await freshDatabase()
+    const role = `migrates_${randomBytes(6).toString('hex')}`
+    await query(url, `CREATE ROLE ${role}`)
+    const text = readFileSync(
+      join(migrationsFolder, '0073_idle_transactions.sql'),
+      'utf8'
+    )
+    await query(url, `SET ROLE ${role}; ${text}`)
+    await query(url, `DROP ROLE ${role}`)
+    expect(
+      await query(url, 'SHOW idle_in_transaction_session_timeout')
+    ).toEqual([{ idle_in_transaction_session_timeout: '0' }])
+  })
+
   it('lets two builds at once on a new database take turns, and both pass', async () => {
     const url = await freshDatabase()
     await Promise.all([

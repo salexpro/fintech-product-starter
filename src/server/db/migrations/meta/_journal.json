@@ -512,6 +512,13 @@
       "when": 1798151935643,
       "tag": "0072_second_factor",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798159155552,
+      "tag": "0073_idle_transactions",
+      "breakpoints": true
     }
   ]
 }
