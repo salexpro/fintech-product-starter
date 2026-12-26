@@ -235,7 +235,13 @@ describe('seedPersonas', () => {
         .from(authUser)
         .where(inArray(authUser.id, personaIds)),
       accounts: await t.db
-        .select({ id: authAccount.id, password: authAccount.password })
+        // When it was written too: a password hashed again is the same here
+        // (rememberPasswords)
+        .select({
+          id: authAccount.id,
+          password: authAccount.password,
+          updatedAt: authAccount.updatedAt,
+        })
         .from(authAccount)
         .where(inArray(authAccount.userId, personaIds)),
       factors: await t.db

@@ -22,6 +22,35 @@ export interface TestAuth {
   adapter: AuthAdapter
 }
 
+const hashes = new Map<string, Promise<string>>()
+const checks = new Map<string, Promise<boolean>>()
+
+/** What is known under the key, or else what the work brings. */
+function once<Value>(
+  known: Map<string, Promise<Value>>,
+  key: string,
+  work: () => Promise<Value>
+): Promise<Value> {
+  const value = known.get(key) ?? work()
+  known.set(key, value)
+  return value
+}
+
+/**
+ * Hashes each password once in a test file, and checks it once. Both are slow
+ * on purpose, nearly every test signs somebody in, and most of the users have
+ * the same password. The functions stay the real ones.
+ */
+async function rememberPasswords(auth: BetterAuth): Promise<void> {
+  const { password } = await auth.$context
+  const { hash, verify } = password
+  password.hash = (plain) => once(hashes, plain, () => hash(plain))
+  password.verify = (input) =>
+    once(checks, JSON.stringify([input.hash, input.password]), () =>
+      verify(input)
+    )
+}
+
 /** Better Auth and its adapter on a test database. */
 export function createTestAuth(
   t: TestDb,
@@ -44,6 +73,7 @@ export function createTestAuth(
     trustLocalOrigin: options.trustLocalOrigin ?? false,
     log: false,
   })
+  void rememberPasswords(auth)
   return {
     auth,
     adapter: createBetterAuthAdapter({

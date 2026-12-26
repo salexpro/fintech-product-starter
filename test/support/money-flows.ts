@@ -3,6 +3,7 @@ import { eq, inArray, ne, sql } from 'drizzle-orm'
 import { formatDecimal } from '~domain/money/decimal'
 import { priceBand } from '~domain/market/walk'
 import { ORDER_POLLING_MAX_AGE_MS } from '~domain/orders/limits'
+import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
 import { DEMO_BANK_RETURN_WINDOW_HOURS } from '~domain/transfers/schedule'
 import { withTx } from '~server/db/client'
 import {
@@ -519,6 +520,13 @@ const sumsOf = (
 /** How often background work runs before a flow counts as stuck. */
 const ROUNDS = 150
 
+/**
+ * A provider that stays down is asked some thirty times, and each time is like
+ * the one before. So only so many of the first tries are played, and of the
+ * last.
+ */
+const PLAYED_TRIES = 4
+
 export type World = Awaited<ReturnType<typeof createWorld>>
 
 /**
@@ -617,9 +625,14 @@ export async function createWorld(t: TestDb) {
       now: () => now,
     })
     // An event that failed waits by the clock of the database
+    const { attempts } = outboxEvents
+    const lastOnes = DEFAULT_MAX_ATTEMPTS - PLAYED_TRIES
     await t.db
       .update(outboxEvents)
-      .set({ nextAttemptAt: sql`now()` })
+      .set({
+        nextAttemptAt: sql`now()`,
+        attempts: sql`CASE WHEN ${attempts} < ${PLAYED_TRIES} THEN ${attempts} ELSE greatest(${attempts}, ${lastOnes}) END`,
+      })
       .where(eq(outboxEvents.status, 'pending'))
   }
 
