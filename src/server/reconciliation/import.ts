@@ -84,7 +84,12 @@ async function refusalOf(
   return repeated ? 'STATEMENT_LINES_INVALID' : null
 }
 
-async function store(tx: Tx, statement: BankStatement, hash: string) {
+/** Writes a statement that passed its checks, and its lines. */
+export async function storeStatement(
+  tx: Tx,
+  statement: BankStatement,
+  hash: string
+): Promise<void> {
   const [row] = await tx
     .insert(externalStatements)
     .values({
@@ -132,7 +137,7 @@ export async function importStatement(
   const hash = statementHash(statement)
   const refusal = await refusalOf(tx, statement, hash)
   if (refusal === null) {
-    await store(tx, statement, hash)
+    await storeStatement(tx, statement, hash)
     await updateSource(tx, {
       lastSequence: statement.sequence,
       lastError: null,

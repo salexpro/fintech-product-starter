@@ -128,7 +128,7 @@ const HOLDING = {
   throughCompany: false,
 } as const
 
-/** What Mila Brandt sends for Example Freight: she owns half of it. */
+/** What Mila Brandt, who owns half of it, sends for Example Freight. */
 export const MILA_BUSINESS: BusinessDetailsInput = {
   company: 'example_freight',
   applicant: { country: 'DE', authority: 'director', ...HOLDING },

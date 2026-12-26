@@ -27,6 +27,7 @@ import { writeAudit } from '~server/audit/write'
 import { withTx, type Db, type Tx } from '~server/db/client'
 import { outboxEvents } from '~server/db/schema'
 import { describeError } from '~server/describe-error'
+import { getRouteRuntime } from '~server/http/runtime'
 import { switchesOn } from '~server/system/switches'
 
 import {
@@ -501,7 +502,8 @@ async function handle(
         .update(outboxEvents)
         .set({
           status: 'done',
-          processedAt: new Date(),
+          // On the app's clock, as what the handler wrote
+          processedAt: getRouteRuntime().now(),
           claimedBy: null,
           claimedAt: null,
           startedAt: null,

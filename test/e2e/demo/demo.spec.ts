@@ -708,11 +708,12 @@ test.describe('the demo', () => {
 
     await page.goto('/ops/reconciliation')
     const days = page.getByRole('table', { name: /^Days of the bank account/ })
-    // The newest first, so the day the world starts with is the last
-    const first = days.getByRole('row').last()
-    await expect(first).toContainText('Agrees')
+    // The newest first. The day before the breaks agrees, as every day of
+    // the three months before it
+    const agrees = days.getByRole('row').filter({ hasText: 'Agrees' }).first()
+    await expect(agrees).toBeVisible()
     await expectNoViolations()
-    await first.getByRole('link').click()
+    await agrees.getByRole('link').click()
     await expect(
       page.getByText('The bank and the ledger agree, to the cent.')
     ).toBeVisible()

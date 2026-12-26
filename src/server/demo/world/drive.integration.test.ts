@@ -1,9 +1,10 @@
-import { eq } from 'drizzle-orm'
+import { asc, eq, like, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { withTx, type Db } from '~server/db/client'
-import { mockProviderRecords } from '~server/db/schema'
+import { mockProviderRecords, outboxEvents } from '~server/db/schema'
 import { getRouteRuntime, setRouteRuntime } from '~server/http/runtime'
+import { append } from '~server/outbox/append'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import { inWorld, WorldClosedError } from './drive'
@@ -53,6 +54,70 @@ describe('inWorld', () => {
         .from(mockProviderRecords)
         .where(eq(mockProviderRecords.reference, 'mock_world_inside'))
     ).toEqual([{ reference: 'mock_world_inside' }])
+  })
+
+  it("dates a row by the world's clock where the database would by its own, and leaves a time that was given", async () => {
+    const given = new Date('2026-12-01T09:00:00.000Z')
+    const rows = await withTx(t.db, (tx) =>
+      inWorld(tx, start, async (world) => {
+        const reference = (name: string) => `mock_world_${name}`
+        await world.tx
+          .insert(mockProviderRecords)
+          .values(record(reference('dated')))
+        // In a savepoint of a savepoint, and several at once
+        world.clock.advance(60_000)
+        await world.db.transaction((outer) =>
+          outer.transaction((inner) =>
+            inner
+              .insert(mockProviderRecords)
+              .values([
+                record(reference('nested')),
+                { ...record(reference('given')), createdAt: given },
+              ])
+          )
+        )
+        return world.tx
+          .select({
+            reference: mockProviderRecords.reference,
+            createdAt: mockProviderRecords.createdAt,
+            updatedAt: mockProviderRecords.updatedAt,
+          })
+          .from(mockProviderRecords)
+          .where(like(mockProviderRecords.reference, 'mock_world_%ed'))
+          .orderBy(asc(mockProviderRecords.reference))
+      })
+    )
+    const later = new Date(start.getTime() + 60_000)
+    expect(rows).toEqual([
+      { reference: 'mock_world_dated', createdAt: start, updatedAt: start },
+      { reference: 'mock_world_nested', createdAt: later, updatedAt: later },
+    ])
+    const [kept] = await t.db
+      .select()
+      .from(mockProviderRecords)
+      .where(eq(mockProviderRecords.reference, 'mock_world_given'))
+    expect(kept).toMatchObject({ createdAt: given, updatedAt: later })
+  })
+
+  it("leaves what is due in the outbox to the database's clock, which the world can be ahead of", async () => {
+    const ahead = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
+    const [event] = await withTx(t.db, (tx) =>
+      inWorld(tx, ahead, async (world) => {
+        await append(world.tx, {
+          aggregateType: 'transfer',
+          aggregateId: 'transfer-ahead',
+          type: 'transfer.created',
+          key: 'created',
+        })
+        return world.tx
+          .select({
+            createdAt: outboxEvents.createdAt,
+            isDue: sql<boolean>`${outboxEvents.nextAttemptAt} <= now()`,
+          })
+          .from(outboxEvents)
+      })
+    )
+    expect(event).toEqual({ createdAt: ahead, isDue: true })
   })
 
   it('refuses every query once the build has settled, so a late mock call writes nothing', async () => {

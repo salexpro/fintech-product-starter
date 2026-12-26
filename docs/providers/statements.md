@@ -57,6 +57,10 @@ one of `50.19` as "Missing at the bank" four days after.
 `statementSandbox()?.addLine()` has the mock bank book a line nothing
 asked for. The demo world and the tests use it.
 
+`mockStatementsBy()` works out every statement up to a moment at once.
+The demo world begins with a hundred days of them. A test holds them to
+the ones the mock gives when it is asked day by day.
+
 ## A real adapter
 
 - Give each statement a number that goes up by one. When the bank does

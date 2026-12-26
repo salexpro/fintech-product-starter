@@ -22,9 +22,9 @@ import {
  *
  * `at` is the date of the record behind the journal, on the app's
  * clock: when the transfer settled, when it was returned, when the
- * order was filled. The journal's own time is the database's, and in
- * the demo world every journal has the time of the reset. It is used
- * only for a journal with no such record, as `pnpm persona:fund` posts.
+ * order was filled. The journal's own time is when it was written, on the
+ * database's clock. It is used only for a journal with no such record, as
+ * `pnpm persona:fund` posts.
  *
  * `customerId` is whose money it is, by the record or else by the
  * customer account in the same journal.

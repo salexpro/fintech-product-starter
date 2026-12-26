@@ -449,14 +449,15 @@ what to do when a reset fails in
 
 - **Jordan Lee** has a verified identity, an authenticator, the two
   linked bank accounts every demo customer has, and two saved addresses:
-  "Demo wallet", a wallet of his own, and "Watched wallet", an account
+  "Demo wallet", which is Jordan's own, and "Watched wallet", an account
   at Harbor Demo Exchange, which screening holds a send to.
-  He holds about $940 he can spend, 2,000 ACUSD, 2 ACME and 10 ORBT. His
-  dollars follow the prices his two buys filled at, so they move by up
-  to about $25 from one night to the next. His history:
+  There are about $7,700 to spend, 2,000 ACUSD, 6 ACME, 13 ORBT and
+  9 NOVA. The dollars follow the prices the orders filled at, so they
+  differ a little from one night to the next. Most of it comes from
+  [the three months before](#the-three-months-before). The last evening:
   - deposits of $3,000.00 and $800.00, completed;
   - a deposit of $250.13 the bank sent back before it arrived. It never
-    showed as completed, and never counted in his balance;
+    showed as completed, and never counted in the balance;
   - limit buys of 2 ACME and 10 ORBT at the top of their price band,
     which every price the market reaches meets, both filled;
   - a limit buy of 4 NOVA below any price the market reaches, open
@@ -467,18 +468,51 @@ what to do when a reset fails in
     of 25.00;
   - a withdrawal of $150.00 to savings, completed;
   - a withdrawal of $90.17 to checking, which the bank was down for on
-    every try. It is parked for a person, and he sees it as processing,
-    with the amount locked.
+    every try. It is parked for a person, and Jordan sees it as
+    processing, with the amount locked.
 - **Sam Patel** has a customer record and nothing else: no verified
   identity, no authenticator, no money.
 - **Dana Ortiz** is the applicant of Example Bakery, a business that was
   approved, with an authenticator and the same two addresses. The
-  business has $2,400.00, from one deposit that settled. Her record is
+  business has $2,400.00, from one deposit that settled. Its record is
   written by the seed (`src/server/business/seed.ts`).
 - **Riley Chen, Morgan Diaz and Avery Kim** have their roles and
   authenticators, and no customer records.
 - **Eight made-up customers** give the ops console its work. They have no
   password and no authenticator, so nobody can sign in as them.
+
+### The three months before
+
+The accounts have a past of thirteen weeks before the last days, so there
+is something to scroll through and to draw a chart of. It is a story as
+data, in `src/server/demo/world/past.ts`:
+
+- **Jordan Lee** puts a part of the pay here every second Friday,
+  $1,980.40 and, after a raise, $2,061.85. Out of it go $1,120.00 of rent
+  a month, bills, some savings, and once $1,740.30 for a trip. Jordan
+  buys and sells all three shares. One limit order ran out, and one was
+  cancelled. Twice dollars were turned into ACUSD, most of them sent to
+  "Demo wallet" and the rest turned back. The bank sent one deposit back,
+  of $412.13, and the money came from the other account the day after. In
+  two of the weeks nothing happened.
+- **Elena Ruiz** has three deposits, two withdrawals, orders for ORBT and
+  NOVA, and dollars turned into ACUSD and some of them back.
+- **Ines Moreau** has two deposits, three withdrawals and 2 ACME.
+- **Dana Ortiz** has the one deposit of her business, and **Tomas Varga,
+  Kofi Mensah and Mara Lind** the money that their part in the last days
+  needs.
+
+The dates move with the reset. They count back from the last Friday
+before the last days, so a payday is a Friday whatever day the reset runs
+on, and the first record is about a hundred days old. People act by day
+in Europe and in the Americas, off the full minute, and less on weekends.
+An order has the price of its moment in the simulated market, and no
+price is written down. A test makes sure that there is money for every
+act at any price the market can reach.
+
+Nothing in it waits for anybody. Every transfer, order and conversion has
+ended, and a test runs background work, the clean-up and the alerts
+through the next day: they leave all of it alone.
 
 ### What waits in the ops console
 
@@ -500,8 +534,9 @@ what to do when a reset fails in
 The console's home shows these counts, and each list shows the same
 records.
 
-Under Reconciliation the first day agrees with the bank to the cent, the
-next one has the two breaks, and the days since have nothing new. What a
+Under Reconciliation there is a statement for every day since the past
+began. Three months of them agree with the ledger to the cent. The next
+day has the two breaks, and the days since have nothing new. What a
 visitor moves is on a statement only after midnight UTC, and until then
 the page counts it as not covered yet. Between 00:10 UTC and the reset,
 the statement of the evening is in as well. Priya Nair's returned
@@ -512,53 +547,75 @@ until the reset, as its other records.
 Under Alerts (`/ops/alerts`) four are open a moment after the first look: for
 the dead event, the transfers, the order and the conversion that are stuck. The
 decisions have not waited for a day, and no money waits in a review. Under
-"Over" is the stop that Morgan Diaz forgot: turned on for a piece of work on
-the first day, told after half an hour, taken by Riley Chen, and over ten
+"Over" is the stop that Morgan Diaz forgot: turned on for a piece of work the
+day before the breaks, told after half an hour, taken by Riley Chen, and over ten
 minutes after Morgan turned it off. A visitor sees one begin by turning the
 stop on as Morgan: the demo looks every 20 seconds and tells after a minute
 (`DEMO_ALERT_TIMINGS`), where a product takes half an hour. Its schedule comes
 once a day, so only a day and a half without a run is late there.
 
 Under Integrations (`/ops/integrations`) there is no API key and one
-webhook endpoint, which Morgan Diaz added a few minutes before the
+webhook endpoint, which Morgan Diaz added about twenty minutes before the
 reset: every event type, to the sink inside the app. It has a delivery
 for each transfer of the world that settled, failed or was returned
-after it was added, all delivered. The returned deposits' deliveries
-each took a second try, since the sink answers the first try of every
+after it was added, all delivered. That of the returned deposit took a
+second try, since the sink answers the first try of every
 `transfer.returned` with a 503. The build's check fails a world whose
 deliveries came out otherwise.
 
 ### How the world is built
 
-Through the app's own functions, the ones the routes call, with a clock
-the build moves on by hand: a record is created, then the clock moves
-past the mock providers' delay and background work runs, as the tick
-would. So the ledger balances, every record has its timeline and its
-audit rows, and the mock providers hold the records the app handed
-them. The mocks write into the reset's transaction, and only the build
-sees its clock and that transaction (`withRouteRuntime`). Once the
-build is over, the transaction refuses every query from it, so a mock
-call that missed its deadline cannot write later through a connection
-the pool has handed to someone else.
+**The last days are played.** They go through the app's own functions,
+the ones the routes call, with a clock the build moves on by hand: a
+record is created, then the clock moves past the mock providers' delay
+and background work runs, as the tick would. So the ledger balances,
+every record has its timeline and its audit rows, and the mock providers
+hold the records the app handed them. The mocks write into the reset's
+transaction, and only the build sees its clock and that transaction
+(`withRouteRuntime`). Once the build is over, the transaction refuses
+every query from it, so a mock call that missed its deadline cannot write
+later through a connection the pool has handed to someone else.
 
-Most of the world happens in the few minutes before the reset. The
-stuck order and the stuck conversion are placed two days and one day
-before, so that by the reset they are past the age at which background
-work asks about them. A day before those, two deposits make the day that
-agrees with the bank: 25 hours apart, so the two are on different days
-whatever hour the world is built at. Two states would take hours of retries, and are
+What Jordan did last, and what waits for a decision, happens in the half
+hour before the reset. The stuck order and the stuck conversion are placed
+more than two days and more than one day before, so that by the reset they
+are past the age at which background work asks about them. The day before
+that order has nothing but two deposits, and agrees with the bank. Those
+days are set to an hour of the afternoon in UTC, whatever hour the world
+is built at. Two states would take hours of retries, and are
 set the way the integration tests set them: the outbox's retries of the
 two payouts whose provider is down for every try run out (their last
 attempt then parks them for real), and Ines Moreau's event dies.
 
-Rows the database stamps by itself, such as the steps of a timeline,
-the audit log and the outbox events, carry the moment of the reset.
+**The three months before are written.** Played, their 59 records make
+about 24,000 round trips to the database, two minutes at 5 ms each, and a
+reset has fifty seconds. So `written.ts` works out the rows the flows
+would have left and writes them in batches, one INSERT for each table, in
+fewer than 200 round trips:
+
+- The steps, the audit rows and the events go through the functions the
+  flows call, and every transfer, order and conversion is handed to the
+  mock of its provider, which says how it ended.
+- The money is posted through the ledger's own `post`, with a journal of
+  the flows' own templates for every step, in the order things happened.
+- The bank's statements are worked out from what the mock bank was handed,
+  never from the ledger, and pass the importer's checks. The first run of
+  background work after that matches them for real.
+
+A test plays one of each act through the real flows, writes the same acts,
+and compares every row of every table. A flow that changes, and leaves the
+written past behind, fails there.
+
+Both parts have the world's time in every row, also where the app leaves
+it to the database: the steps of a timeline, the journals, the audit log
+and the outbox events. Only `updated_at` can say the moment of the reset.
 
 The build checks itself before it commits: the ledger balances, every
-record is in its planned state, the outbox holds nothing unfinished but
-the one dead event, each queue holds what the table above says, and the
-bank and the ledger differ by the two planned breaks and nothing else. A
-world that comes out differently is not kept.
+record is in its planned state, the past is as long as it should be and
+nothing in it waits, the outbox holds nothing unfinished but the one dead
+event, each queue holds what the table above says, and the bank and the
+ledger differ by the two planned breaks and nothing else. A world that
+comes out differently is not kept.
 
 ### The reset
 
@@ -594,10 +651,10 @@ itself alone: 15 seconds of waiting for a lock (another reset's
 included: the later one then gives up and says another reset is
 running), 45 seconds for one statement, 30 seconds of silence from the
 client, as from a function that was frozen, and 50 seconds in all where
-Postgres has `transaction_timeout`. A reset takes under a second next
-to its database, whatever the database held, and makes under 4,500
-round trips to it, which a test holds it to: a few seconds behind a
-pooler in the same region.
+Postgres has `transaction_timeout`. A reset takes about two seconds next
+to its database, whatever the database held, and makes about 2,750
+round trips to it: 16 seconds at 5 ms each, and a few seconds behind a
+pooler in the same region. A test holds it under 3,500.
 
 `POST /api/cron/demo-reset` (`runCronDemoReset`) runs it, called like
 the other cron routes with `CRON_SECRET`, and `GET` does the same for
@@ -1154,9 +1211,9 @@ sees:
 - **Integrations.** Morgan makes an API key behind a code and sees its
   secret once. The key reads the partner API, is refused a scope it was
   not given and an ops route, and its secret is gone once the page is
-  left. Morgan revokes it with no code, and it is refused at once. He
-  adds a webhook endpoint behind another code and sees its signing
-  secret once. Riley finds no Integrations in the nav, a notice on the
+  left. Morgan revokes it with no code, and it is refused at once. A
+  webhook endpoint takes another code, and its signing secret is seen
+  once. Riley finds no Integrations in the nav, a notice on the
   page and 403 from its routes.
 
 The smoke tests (`test/e2e/smoke.spec.ts`, tagged `@smoke`) only read:

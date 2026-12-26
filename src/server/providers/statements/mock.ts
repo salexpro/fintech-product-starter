@@ -212,6 +212,103 @@ function orderLines(
   })
 }
 
+/** What the mock bank and the mock broker were handed, by reference. */
+export interface MockHandedOver {
+  transfers: readonly { reference: string; data: MockRailsTransfer }[]
+  orders: readonly { reference: string; data: MockBrokerOrder }[]
+}
+
+/** Everything of it that the bank booked by `now`. */
+const bookedOf = (
+  { transfers, orders }: MockHandedOver,
+  now: Date,
+  delaySeconds: number
+): BankStatementLine[] => [
+  ...transfers.flatMap(({ reference, data }) =>
+    transferLines(reference, data, now, delaySeconds)
+  ),
+  ...orders.flatMap(({ reference, data }) =>
+    orderLines(reference, data, now, delaySeconds)
+  ),
+]
+
+/** The statement of the day that begins at `start`, from all that is booked. */
+function statementOf(
+  day: { sequence: number; start: Date; opening: bigint },
+  booked: readonly BankStatementLine[]
+): StoredStatement {
+  const { sequence, start, opening } = day
+  const end = new Date(start.getTime() + DAY_MS)
+  const lines = booked
+    // A fill or a return that came after the day is not on it
+    .filter((line) => line.bookedAt >= start && line.bookedAt < end)
+    .sort(
+      (a, b) =>
+        a.bookedAt.getTime() - b.bookedAt.getTime() || (a.id < b.id ? -1 : 1)
+    )
+  const closing = lines.reduce((sum, line) => sum + signedAmount(line), opening)
+  return {
+    sequence,
+    periodStart: start.toISOString(),
+    periodEnd: end.toISOString(),
+    opening: usd(opening),
+    closing: usd(closing),
+    lines: lines.map(storeLine),
+  }
+}
+
+/** Whether the statement of the day that begins at `start` is out. */
+const isOut = (start: Date, now: Date) =>
+  now.getTime() >= start.getTime() + DAY_MS + MOCK_STATEMENT_DELAY_MS
+
+/** What the mock keeps under a key of its own, so that it is kept once. */
+interface KeptOnce {
+  reference: string
+  idempotencyKey: string
+  data: Stored
+}
+const accountRecord = (openedOn: Date): KeptOnce => ({
+  reference: 'mock_account',
+  idempotencyKey: 'account',
+  data: { type: 'account', openedOn: openedOn.toISOString() },
+})
+const statementRecord = (statement: StoredStatement): KeptOnce => ({
+  reference: statementId(statement.sequence),
+  idempotencyKey: `statement:${statement.sequence}`,
+  data: { type: 'statement', statement },
+})
+
+/**
+ * Every statement that is out by `now`, worked out at once, and what the
+ * mock keeps of them. They are the ones nextStatement would have given, had
+ * it been asked for each. For the past that the demo's world begins with:
+ * it has a hundred of them.
+ */
+export function mockStatementsBy(
+  now: Date,
+  handed: MockHandedOver,
+  delaySeconds: number = mockSettleSeconds()
+): { statements: BankStatement[]; records: KeptOnce[] } {
+  const booked = bookedOf(handed, now, delaySeconds)
+  const first = [...handed.transfers, ...handed.orders].reduce(
+    (earliest, { data }) =>
+      Math.min(earliest, new Date(data.submittedAt).getTime()),
+    now.getTime()
+  )
+  const openedOn = utcDayStart(new Date(first))
+  const published: StoredStatement[] = []
+  for (let start = openedOn; isOut(start, now);) {
+    const opening = cents(published.at(-1)?.closing ?? '0.00')
+    const sequence = published.length + 1
+    published.push(statementOf({ sequence, start, opening }, booked))
+    start = new Date(start.getTime() + DAY_MS)
+  }
+  return {
+    statements: published.map(readStatement),
+    records: [accountRecord(openedOn), ...published.map(statementRecord)],
+  }
+}
+
 export interface MockLineInput {
   direction: BankDirection
   amount: bigint
@@ -275,11 +372,7 @@ export function createMockStatements(
       ),
     ]
     const first = new Date(Math.min(...times.map((time) => time.getTime())))
-    const { data } = await kept.create({
-      reference: 'mock_account',
-      idempotencyKey: 'account',
-      data: { type: 'account', openedOn: utcDayStart(first).toISOString() },
-    })
+    const { data } = await kept.create(accountRecord(utcDayStart(first)))
     if (data.type !== 'account') throw new Error('Not the account')
     return new Date(data.openedOn)
   }
@@ -300,49 +393,23 @@ export function createMockStatements(
         })
       }
       const start = before?.periodEnd ?? (await openedOn(now))
-      const end = new Date(start.getTime() + DAY_MS)
-      if (now.getTime() < end.getTime() + MOCK_STATEMENT_DELAY_MS) return null
+      if (!isOut(start, now)) return null
 
-      const delay = mockSettleSeconds()
-      const lines = [
-        ...(await transfers()).flatMap(({ reference, data }) =>
-          transferLines(reference, data, now, delay)
-        ),
-        ...(await broker.list()).flatMap(({ reference, data }) =>
-          // Asked as of the end of the day: a later fill is not on it
-          orderLines(reference, data, end, delay)
-        ),
+      const handed = {
+        transfers: await transfers(),
+        orders: await broker.list(),
+      }
+      const booked = [
+        ...bookedOf(handed, now, mockSettleSeconds()),
         ...(await kept.list()).flatMap(({ data }) =>
           data.type === 'line' ? [readLine(data.line)] : []
         ),
       ]
-        .filter((line) => line.bookedAt >= start && line.bookedAt < end)
-        .sort(
-          (a, b) =>
-            a.bookedAt.getTime() - b.bookedAt.getTime() ||
-            (a.id < b.id ? -1 : 1)
-        )
       const opening = before?.closing ?? 0n
-      const closing = lines.reduce(
-        (sum, line) => sum + signedAmount(line),
-        opening
-      )
       // Of two asked at once, the second gets what the first one kept
-      const { data } = await kept.create({
-        reference: statementId(sequence),
-        idempotencyKey: `statement:${sequence}`,
-        data: {
-          type: 'statement',
-          statement: {
-            sequence,
-            periodStart: start.toISOString(),
-            periodEnd: end.toISOString(),
-            opening: usd(opening),
-            closing: usd(closing),
-            lines: lines.map(storeLine),
-          },
-        },
-      })
+      const { data } = await kept.create(
+        statementRecord(statementOf({ sequence, start, opening }, booked))
+      )
       if (data.type !== 'statement') throw new Error('Not a statement')
       return readStatement(data.statement)
     },

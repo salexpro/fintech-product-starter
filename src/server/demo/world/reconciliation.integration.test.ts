@@ -63,8 +63,8 @@ const daysOf = async (tx: Tx, now: Date) =>
   ).map((day) => day.summary)
 
 describe('the demo world, against its bank', () => {
-  // The reset's own hour, noon, and both sides of midnight UTC and of
-  // the moment the statement comes out
+  // The reset's own hour, noon, and both sides of midnight UTC, of the
+  // moment the statement comes out and of the rounds of the last half hour
   it.each([
     '04:00:00',
     '12:00:00',
@@ -72,11 +72,21 @@ describe('the demo world, against its bank', () => {
     '00:00:00',
     '00:00:40',
     '00:02:00',
+    '00:05:30',
     '00:09:59',
     '00:10:00',
     '00:12:30',
+    '00:15:00',
+    '00:20:00',
+    '00:24:00',
+    '00:33:00',
     '01:01:30',
     '02:03:00',
+    // And of the hours the days before it are set to
+    '15:12:00',
+    '16:38:00',
+    '17:05:00',
+    '18:24:00',
   ])('builds at any hour, midnight included: %s', async (time) => {
     const now = new Date(`2026-12-03T${time}.000Z`)
     await world(now, async (tx) => {
@@ -88,13 +98,14 @@ describe('the demo world, against its bank', () => {
     })
   })
 
-  it('has a day that agrees to the cent and a day with the two breaks', async () => {
+  it('has three months of days that agree to the cent, and then a day with the two breaks', async () => {
     const now = new Date('2026-12-03T04:00:00.000Z')
     await world(now, async (tx) => {
       const days = await daysOf(tx, now)
+      // The first day of all has one deposit
       expect(days[0].proof).toEqual({
-        bank: '1300.00',
-        ledger: '1300.00',
+        bank: '1200.00',
+        ledger: '1200.00',
         difference: '0.00',
         inFlight: '0.00',
         openBreaks: '0.00',
@@ -102,12 +113,24 @@ describe('the demo world, against its bank', () => {
         unexplained: '0.00',
         atOpening: '0.00',
       })
-      expect(days.map((day) => [day.status, day.openBreaks])).toEqual([
+      expect(days.length).toBeGreaterThan(93)
+      const breaks = days.findIndex((day) => day.status === 'open')
+      for (const day of days.slice(0, breaks)) {
+        expect(day.status, day.periodStart).toBe('clean')
+        expect(day.proof.difference).toBe('0.00')
+      }
+      expect(
+        days.slice(breaks - 1).map((day) => [day.status, day.openBreaks])
+      ).toEqual([
         ['clean', 0],
         ['open', 2],
-        // Nothing of its own, and the breaks are still in its sums
+        // Nothing of their own, and the breaks are still in their sums
+        ['carried', 0],
         ['carried', 0],
       ])
+      // The day before the breaks has the two deposits of the first stretch
+      const [before, last] = days.slice(breaks - 2, breaks)
+      expect(Number(last.proof.bank) - Number(before.proof.bank)).toBe(1300)
     })
   })
 

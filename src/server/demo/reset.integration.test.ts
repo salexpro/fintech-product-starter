@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, isNotNull, sql } from 'drizzle-orm'
+import { and, count, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm'
 import { Client } from 'pg'
 import {
   afterAll,
@@ -90,6 +90,7 @@ import {
   queuesOf,
   WORLD_CUSTOMERS,
   worldSnapshot,
+  worldTimeline,
   type WorldSnapshot,
 } from './world'
 
@@ -225,11 +226,42 @@ const jordan = personaByKey('jordan')!
 const sam = personaByKey('sam')!
 const morgan = personaByKey('morgan')!
 
-/** Everything but Jordan's dollars, which follow the prices of his fills. */
+/** Everything but the dollars of who bought shares: they follow the prices. */
 function withoutPrices(snapshot: WorldSnapshot) {
   const copy = structuredClone(snapshot)
-  copy.customers[jordan.id].balances.USD.available = 'follows the prices'
+  for (const id of [jordan.id, 'world_elena_ruiz', 'world_ines_moreau']) {
+    copy.customers[id].balances.USD.available = 'follows the prices'
+  }
   return copy
+}
+
+/** What Jordan made since the first of the played days, as its states. */
+async function lastDaysOfJordan() {
+  const mine = <
+    Table extends typeof transfers | typeof orders | typeof conversions,
+  >(
+    table: Table
+  ) =>
+    and(
+      eq(
+        table.customerId,
+        sql`(select id from ${customers} where ${customers.userId} = ${jordan.id})`
+      ),
+      gte(table.createdAt, worldTimeline(now).cleanDay)
+    )
+  return {
+    transfers: (await t.db.select().from(transfers).where(mine(transfers)))
+      .map(({ kind, state }) => `${kind}:${state}`)
+      .sort(),
+    orders: (await t.db.select().from(orders).where(mine(orders)))
+      .map(({ symbol, state }) => `${symbol}:${state}`)
+      .sort(),
+    conversions: (
+      await t.db.select().from(conversions).where(mine(conversions))
+    )
+      .map(({ direction, state }) => `${direction}:${state}`)
+      .sort(),
+  }
 }
 
 describe('resetDemo', () => {
@@ -266,21 +298,23 @@ describe('resetDemo', () => {
   it('gives Jordan Lee what the tour needs, and leaves Sam Patel and the staff as they start', async () => {
     const snapshot = await worldSnapshot(t.db)
     const mine = snapshot.customers[jordan.id]
-    expect(mine.transfers).toEqual([
-      'deposit:returned',
-      'deposit:settled',
-      'deposit:settled',
-      'withdrawal:parked',
-      'withdrawal:settled',
-    ])
-    expect(mine.orders).toEqual([
-      'ACME:filled',
-      'NOVA:submitted',
-      'ORBT:filled',
-    ])
-    expect(mine.conversions).toEqual(['mint:confirmed'])
-    expect(mine.balances.ACME.available).toBe('2.000000')
-    expect(mine.balances.ORBT.available).toBe('10.000000')
+    // What the docs tell of the last days, next to what was before
+    expect(await lastDaysOfJordan()).toEqual({
+      transfers: [
+        'deposit:returned',
+        'deposit:settled',
+        'deposit:settled',
+        'withdrawal:parked',
+        'withdrawal:settled',
+      ],
+      orders: ['ACME:filled', 'NOVA:submitted', 'ORBT:filled'],
+      conversions: ['mint:confirmed'],
+    })
+    expect(mine.transfers.length).toBeGreaterThan(20)
+    expect(mine.orders.length).toBeGreaterThan(10)
+    // Two of the six ACME and ten of the thirteen ORBT are from last night
+    expect(mine.balances.ACME.available).toBe('6.000000')
+    expect(mine.balances.ORBT.available).toBe('13.000000')
     // Eighty tours of 25.00, since every visitor is the same Jordan
     expect(mine.balances.ACUSD.available).toBe('2000.000000')
     // The open order and the parked withdrawal hold their dollars
@@ -814,17 +848,18 @@ describe('resetDemo', () => {
 
     expect(result?.status).toBe('reset')
     if (result?.status !== 'reset') return
-    // Under a second next to the database. The bound leaves room for a
+    // About two seconds next to the database. The bound leaves room for a
     // machine running other tests at the same time
     expect(result.durationMs).toBeLessThan(20_000)
-    // Measured at about 4,200. At 5 ms a round trip the limit is under 23
+    // Measured at about 2,750. At 5 ms a round trip the limit is under 18
     // seconds of a 60 second function
-    expect(statements).toBeLessThan(4_500)
+    expect(statements).toBeLessThan(3_500)
     // The busy day is gone, and the world is back
     const { outbox } = await worldSnapshot(t.db)
     expect(Object.keys(outbox).sort()).toEqual(['dead', 'done'])
     expect(outbox.dead).toBe(1)
-    expect(outbox.done).toBeLessThan(200)
+    // The world's own, most of them from the three months before
+    expect(outbox.done).toBeLessThan(400)
   }, 120_000)
 
   it('refuses a marked database that holds someone the demo did not make, and changes nothing', async () => {

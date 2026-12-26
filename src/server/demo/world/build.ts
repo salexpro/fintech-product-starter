@@ -5,11 +5,16 @@ import { eq } from 'drizzle-orm'
 import { ALERT_TIMINGS } from '~domain/alerts/timings'
 import { CONVERSION_POLLING_MAX_AGE_MS } from '~domain/conversions/conversion'
 import { DEMO_WEBHOOK_URL } from '~domain/demo/limits'
-import { personaByKey } from '~domain/demo/personas'
+import {
+  personaByKey,
+  type Persona,
+  type PersonaKey,
+} from '~domain/demo/personas'
 import { WEBHOOK_EVENT_TYPES } from '~domain/integrations/webhooks'
 import { ORDER_POLLING_MAX_AGE_MS } from '~domain/orders/limits'
 import { OUTBOX_PAUSED_SWITCH } from '~domain/outbox/events'
 import type { OutboxSwitchNote } from '~domain/outbox/ops-gate'
+import { DAY_MS, utcDayStart } from '~domain/reconciliation/statement'
 import { TRANSFER_EVENTS } from '~domain/transfers/events'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import type { WalletHolder } from '~domain/travel-rule/details'
@@ -38,6 +43,7 @@ import { lockTransfer } from '~server/transfers/moves'
 import { newWorkerId } from '~server/work/run'
 
 import {
+  addressOf,
   buy,
   CHECKING,
   customerOf,
@@ -49,8 +55,6 @@ import {
   withdraw,
 } from './acts'
 import {
-  DANA_DEPOSIT,
-  fillingLimit,
   JORDAN_STORY,
   KOFI_WALLET,
   MARA_WALLET,
@@ -74,24 +78,30 @@ import {
   worldStepMs,
   type World,
 } from './drive'
+import { lastAfternoonActs, PAST_DAYS, pastActs, type DatedAct } from './past'
+import { writeActs, writeStatements } from './written'
 
 /**
  * The demo world, built on the clock of the moment it is built, so it
  * always looks recent. The same `now` gives the same world: the same
  * people, records, states, amounts and balances. Only the ids of the
- * records are new each time, and the prices the two filled orders got,
- * which follow the simulated market of their moment. Two builds at
- * different moments therefore differ in Jordan Lee's dollars by what
- * the shares cost.
+ * records are new each time, and the prices the orders got, which follow
+ * the simulated market of their moment. Two builds at different moments
+ * therefore differ in what the shares cost, and in the dollars that left.
  *
- * The world is built in four stretches of time, each through the
- * app's own functions and background work:
+ * It has a past, and a few last days.
  *
- *   0. A day before A: Elena Ruiz and Ines Moreau each make a deposit,
+ * **The past** is thirteen weeks, most of them of three customers: Jordan
+ * Lee, Elena Ruiz and Ines Moreau (past.ts). It is written and not played
+ * (written.ts), because playing it takes longer than a reset may.
+ *
+ * **The last days** are played, in four stretches of time, each through
+ * the app's own functions and background work:
+ *
+ *   0. The day before A: Elena Ruiz and Ines Moreau each make a deposit,
  *      and nothing else happens. Its bank statement agrees with the
- *      ledger to the cent. It is 25 hours before A, so the two are on
- *      different days in UTC whatever the hour. Later on, Morgan Diaz
- *      stops background work and forgets it: the one alert that is over.
+ *      ledger to the cent. Later on, Morgan Diaz stops background work
+ *      and forgets it: the one alert that is over.
  *   A. Two days and more before `now`: Elena Ruiz places an order and
  *      Ines Moreau asks for a withdrawal. Nobody asks about the order
  *      again, so by `now` it is past the age at which the broker is
@@ -100,73 +110,127 @@ import {
  *      here knows: the two reconciliation breaks.
  *   B. A day and more before `now`: Elena converts dollars, and nobody
  *      asks the issuer again, so the conversion is stuck too.
- *   C. The minutes before `now`: Jordan Lee's history, and the work the
- *      other made-up customers leave for the ops queues.
+ *   C. The half hour before `now`: what is still open, for Jordan Lee and
+ *      in the ops queues.
+ *
+ * What Jordan did on the afternoon between B and C is over by then, and is
+ * written as the past is.
  *
  * Two states take hours to reach in production and are set the way the
  * integration tests set them (drive.ts): the outbox's retries running
  * out (onItsLastTry, then the real last attempt parks the transfer),
  * and an event dying after its last attempt (markEventDead).
  *
- * What the world holds is listed in cast.ts, and checked at the end
- * (check.ts): a build that does not come out as planned throws, and the
- * transaction it runs in leaves the old world as it was.
+ * What the world holds is listed in cast.ts and past.ts, and checked at
+ * the end (check.ts): a build that does not come out as planned throws,
+ * and the transaction it runs in leaves the old world as it was.
  */
 
 /** The moments the stretches of the world start at. */
 export interface WorldTimeline {
+  /** When the first people got their accounts, before anything happened. */
+  opened: Date
+  /** The Friday the past ends on, at midnight UTC. Its days count back from it. */
+  lastFriday: Date
   /** Stretch 0: the day on which the bank and the ledger agree. */
   cleanDay: Date
   /** Stretch A: the stuck order and the dead event. */
   longAgo: Date
   /** Stretch B: the stuck conversion. */
   dayAgo: Date
-  /** Stretch C: everything else, in rounds of `stepMs`. */
+  /** Jordan's last afternoon. */
+  afternoon: Date
+  /** Stretch C: everything that is still open, in rounds of `roundMs`. */
   recent: Date
-  /** One round: long enough for every mock to answer. */
+  /** The shortest round: long enough for every mock to answer. */
   stepMs: number
+  /** One round of stretch C. */
+  roundMs: number
 }
 
 /** Rounds of stretch C after its start. */
-const RECENT_ROUNDS = 5
+const RECENT_ROUNDS = 2
 
-const HOUR = 60 * 60 * 1000
+const MINUTE = 60 * 1000
+const HOUR = 60 * MINUTE
+
+/** Time for what people do in stretch C, one thing after the other. */
+const RECENT_ACTS_MS = 4 * MINUTE
+
+/** The last moment before `before` at which it was `hour`:`minute` UTC. */
+export function lastAt(hour: number, minute: number, before: Date): Date {
+  const at = utcDayStart(before).getTime() + hour * HOUR + minute * MINUTE
+  return new Date(at < before.getTime() ? at : at - DAY_MS)
+}
+
+/** Midnight at the start of the last Friday before the day of `day`. */
+function fridayBefore(day: Date): Date {
+  const midnight = utcDayStart(day)
+  const FRIDAY = 5
+  const days = (midnight.getUTCDay() - FRIDAY + 7) % 7 || 7
+  return new Date(midnight.getTime() - days * DAY_MS)
+}
 
 /**
  * When each stretch starts, for a world built at `now`. Stretch C ends
  * a minute before `now`, so nothing in the world is later than the
- * moment it was built.
+ * moment it was built. The days before it have the hours people keep,
+ * whatever the hour of the build.
  */
 export function worldTimeline(
   now: Date,
   stepMs: number = worldStepMs()
 ): WorldTimeline {
-  const recent = new Date(now.getTime() - RECENT_ROUNDS * stepMs - 60_000)
-  // Placed more than the polling age before every round of C, with a
-  // round of A to spare
-  const longAgo = new Date(
-    recent.getTime() - ORDER_POLLING_MAX_AGE_MS - stepMs - HOUR
+  const roundMs = Math.max(stepMs, 8 * MINUTE)
+  const recent = new Date(
+    now.getTime() - RECENT_ROUNDS * roundMs - RECENT_ACTS_MS - MINUTE
   )
+  /** The last moment that is `ms` before stretch C, and before `next`. */
+  const before = (ms: number, next = recent) =>
+    new Date(Math.min(recent.getTime() - ms, next.getTime()))
+
+  // Three hours and a bit, and everything that follows from them
+  const afternoon = lastAt(16, 2, before(6 * HOUR))
+  // Submitted more than the polling age before every round of C
+  const dayAgo = lastAt(
+    18,
+    24,
+    before(CONVERSION_POLLING_MAX_AGE_MS + HOUR, afternoon)
+  )
+  // Placed more than the polling age before them, a round after A starts
+  const longAgo = lastAt(
+    16,
+    38,
+    new Date(before(ORDER_POLLING_MAX_AGE_MS + HOUR, dayAgo).getTime() - stepMs)
+  )
+  const cleanDay = lastAt(15, 12, utcDayStart(longAgo))
+  const lastFriday = fridayBefore(cleanDay)
   return {
-    cleanDay: new Date(longAgo.getTime() - 25 * HOUR),
+    // One account a day, and then the past begins
+    opened: new Date(
+      lastFriday.getTime() - (PAST_DAYS + 9) * DAY_MS + 13 * HOUR + 20 * MINUTE
+    ),
+    lastFriday,
+    cleanDay,
     longAgo,
-    // Submitted more than the polling age before every round of C
-    dayAgo: new Date(recent.getTime() - CONVERSION_POLLING_MAX_AGE_MS - HOUR),
+    dayAgo,
+    afternoon,
     recent,
     stepMs,
+    roundMs,
   }
 }
 
 /** What a build made, for the reset's answer and the tests. */
 export interface DemoWorldSummary {
-  /** Where the world's clock stopped: a minute before `now`. */
+  /** Where the world's clock stopped: a minute or two before `now`. */
   endedAt: Date
 }
 
-const personaId = (key: string) => {
-  const persona = personaByKey(key)
-  if (!persona) throw new Error(`There is no persona ${key}`)
-  return persona.id
+function persona(key: PersonaKey): Persona {
+  const found = personaByKey(key)
+  if (!found) throw new Error(`There is no persona ${key}`)
+  return found
 }
 
 /** The mock screening provider did not answer, on every attempt. */
@@ -180,8 +244,9 @@ const screeningDown = () =>
 
 /**
  * Builds the demo world in `tx`, on a database that holds the reference
- * data and the personas and nothing else: Jordan Lee verified, with his
- * two addresses, Dana Ortiz with her approved business, and Sam Patel and the staff as the seed leaves them.
+ * data and the personas and nothing else: Jordan Lee verified and with two
+ * addresses, Dana Ortiz with an approved business, and Sam Patel and the
+ * staff as the seed leaves them.
  * Run it in the transaction that emptied the database, or in one of its
  * own on a new demo database.
  */
@@ -190,8 +255,15 @@ export function buildDemoWorld(
   input: { now: Date }
 ): Promise<DemoWorldSummary> {
   const timeline = worldTimeline(input.now)
-  return inWorld(tx, timeline.cleanDay, async (world) => {
+  return inWorld(tx, timeline.opened, async (world) => {
     const people = await openPeople(world)
+    const wallet = await addressOf(world, people.jordan, 'Demo wallet')
+    const write = (acts: readonly DatedAct[]) =>
+      writeActs(world, { acts, people, wallet })
+    await write(pastActs(timeline.lastFriday))
+    await writeStatements(world, timeline.cleanDay)
+
+    world.clock.moveTo(timeline.cleanDay)
     await cleanDay(world, people)
     await forgottenStop(world)
 
@@ -202,9 +274,10 @@ export function buildDemoWorld(
     await dayAgo(world, people)
 
     world.clock.moveTo(timeline.recent)
+    await write(lastAfternoonActs(timeline.afternoon))
     // Told about everything from here on
     await openSink(world)
-    await recent(world, people, wallets)
+    await recent(world, people, wallets, timeline.roundMs)
     // The schedule came, and the ledger adds up. Nobody outside is called
     // for a run that never was
     await endScheduledRun(world.db, {
@@ -220,23 +293,24 @@ export function buildDemoWorld(
   })
 }
 
-type People = Record<WorldCustomerKey | 'jordan' | 'dana', Customer>
+/** The made-up customers who are new, and ask to be verified in stretch C. */
+const NEW_PEOPLE = ['noor', 'mila'] as const
 
-/** The made-up customers whose applications wait for a reviewer. */
-const UNVERIFIED: readonly WorldCustomerKey[] = ['noor', 'mila']
+/** Everybody else who has a customer record and does something. */
+type PersonKey =
+  Exclude<WorldCustomerKey, (typeof NEW_PEOPLE)[number]> | 'jordan' | 'dana'
+type People = Record<PersonKey, Customer>
 
-/** The made-up customers, all but two verified long ago. */
+/** The customers who were here before, one account a day. */
 async function openPeople(world: World): Promise<People> {
   const people: Partial<People> = {
-    jordan: await customerOf(world, personaId('jordan')),
-    dana: await customerOf(world, personaId('dana')),
+    jordan: await customerOf(world, persona('jordan').id),
+    dana: await customerOf(world, persona('dana').id),
   }
   for (const person of WORLD_CUSTOMERS) {
-    people[person.key] = await openWorldCustomer(
-      world,
-      person,
-      UNVERIFIED.includes(person.key) ? null : world.clock.now
-    )
+    if ((NEW_PEOPLE as readonly string[]).includes(person.key)) continue
+    world.clock.advance(DAY_MS + 37 * MINUTE)
+    people[person.key as PersonKey] = await openWorldCustomer(world, person)
   }
   return people as People
 }
@@ -262,7 +336,7 @@ async function cleanDay(world: World, people: People) {
 async function forgottenStop(world: World) {
   const { scheduleLateMs } = getRouteRuntime().alertTimings
   const alertTimings = { ...ALERT_TIMINGS, scheduleLateMs }
-  const [morgan, riley] = [personaId('morgan'), personaId('riley')]
+  const [morgan, riley] = [persona('morgan').id, persona('riley').id]
   const later = (minutes: number) => world.clock.advance(minutes * 60_000)
   const look = async () => {
     const run = await runWatch(world.db, {
@@ -367,65 +441,40 @@ async function dayAgo(world: World, people: People) {
   await drainOnly(world)
 }
 
-/** Stretch C, in rounds: Jordan Lee's history and the ops queues. */
+/** Stretch C, in rounds: what is still open, for Jordan Lee and in the ops queues. */
 async function recent(
   world: World,
   people: People,
-  wallets: { kofi: string; mara: string }
+  wallets: { kofi: string; mara: string },
+  roundMs: number
 ) {
   const { jordan } = people
   const story = JORDAN_STORY
   const { tomas, priya, kofi, mara } = QUEUE_STORIES
 
-  // Round 0. Money comes in, and Noor Haddad asks to be verified. What
+  // Round 0. Jordan and Priya Nair ask for money from their banks, and
+  // Noor Haddad and Mila Brandt sign up and ask to be verified. What
   // stretches A and B left is past its polling age, and stays.
-  await runWork(world)
-  await deposit(world, jordan, story.settledDeposits[0], CHECKING)
-  await deposit(world, jordan, story.settledDeposits[1], SAVINGS)
   await deposit(world, jordan, story.returnedDeposit, CHECKING)
-  await deposit(world, people.tomas, tomas.deposit)
   await deposit(world, people.priya, priya.lateReturnedDeposit)
-  await deposit(world, people.kofi, kofi.deposit)
-  await deposit(world, people.mara, mara.deposit)
-  await deposit(world, people.dana, DANA_DEPOSIT)
-  await sendBusinessApplication(world, people.mila)
-  const application = await submitApplication(world.tx, {
-    customer: people.noor,
-    answers: NOOR_ANSWERS,
-    actor: { type: 'user', id: people.noor.userId },
-    audit: (entry) =>
-      writeAudit(world.tx, {
-        ...entry,
-        actor: { type: 'user', id: people.noor.userId },
-        trigger: 'api',
-      }),
-    requestId: 'demo-world',
-    now: world.clock.now,
-  })
+  await sendBusinessApplication(world)
+  const { noor, applicationId } = await sendIdentityApplication(world)
   await runWork(world)
-  await sendToReviewer(world, people.noor, application.id)
+  await sendToReviewer(world, noor, applicationId)
 
-  // Round 1. The deposits have settled, but for the one the bank sent
-  // back, the check has sent Noor Haddad to a reviewer, and the checks
-  // of Mila Brandt's business have reported. Jordan spends; the others move money for the queues.
-  await nextRound(world)
-  for (const order of story.filledBuys) {
-    await buy(world, jordan, {
-      ...order,
-      limitPrice: fillingLimit(order.symbol),
-    })
-  }
+  // Round 1. The bank sent Jordan's deposit back and Priya's has settled,
+  // the check has sent Noor Haddad to a reviewer, and the checks of Mila
+  // Brandt's business have reported. Jordan places an order that waits,
+  // Priya spends what came in, and screening holds what Tomas Varga takes
+  // out.
+  await nextRound(world, roundMs)
   await buy(world, jordan, {
     ...story.openBuy,
     limitPrice: neverFillingLimit(story.openBuy.symbol),
   })
-  await mint(world, jordan, story.mint)
-  await withdraw(world, jordan, story.settledWithdrawal, SAVINGS)
   const parked = await withdraw(world, jordan, story.parkedWithdrawal, CHECKING)
   await withdraw(world, people.tomas, tomas.heldWithdrawal, SAVINGS)
   await withdraw(world, people.priya, priya.withdrawal, SAVINGS)
-  await mint(world, people.kofi, kofi.mint)
-  await mint(world, people.mara, mara.mint)
   // Screening clears the payouts, which then wait for their turn. The
   // bank is down for every try of one of them (.17), and by the time
   // its turn comes the outbox has tried it all it will
@@ -433,26 +482,17 @@ async function recent(
   await onItsLastTry(world, TRANSFER_AGGREGATE, parked.id)
   await runWork(world)
 
-  // Round 2. The orders have filled but the open one, the conversions
-  // are confirmed and the withdrawals have left. The bank sends Priya
-  // Nair's deposit back after she spent it. Kofi Mensah sends ACUSD to
-  // his wallet while the custodian is down (.17), and Mara Lind to a
-  // provider the Travel Rule vendor cannot reach.
-  await nextRound(world)
+  // Round 2. Priya's withdrawal has left. The bank sends the deposit back
+  // after it was spent, and the sink takes the
+  // returned deposit's webhook, whose first try it answered with a 503.
+  // Kofi Mensah sends ACUSD to a wallet while the custodian is down
+  // (.17), and Mara Lind to a provider the Travel Rule vendor cannot
+  // reach.
+  await nextRound(world, roundMs)
   const sent = await send(world, people.kofi, kofi.send, wallets.kofi)
   await send(world, people.mara, mara.send, wallets.mara)
   await drainOnly(world, [TRANSFER_EVENTS.cleared])
   await onItsLastTry(world, TRANSFER_AGGREGATE, sent.id)
-  await runWork(world)
-
-  // Round 3. Nothing new: the last answers come in.
-  await nextRound(world)
-
-  // Two rounds on, at once. The sink answered the first try of each
-  // returned deposit with a 503, and the second try, a minute or so
-  // later, gets through. One run of background work for both rounds
-  // keeps the reset's round trips down.
-  world.clock.advance(2 * world.stepMs)
   await runWork(world)
   await askToFail(world, people.kofi, sent.id)
 }
@@ -483,7 +523,7 @@ async function askToFail(world: World, kofi: Customer, transferId: string) {
       aboutUserId: kofi.userId,
       money: transfer,
     },
-    requestedBy: personaByKey('morgan')!.id,
+    requestedBy: persona('morgan').id,
     now: world.clock.now,
   })
 }
@@ -501,29 +541,50 @@ async function openSink(world: World) {
     url: DEMO_WEBHOOK_URL,
     eventTypes: [...WEBHOOK_EVENT_TYPES],
     secretBox: sealSecret(newWebhookSecret(), id),
-    createdBy: personaByKey('morgan')!.id,
+    createdBy: persona('morgan').id,
     createdAt: world.clock.now,
   })
 }
 
-/** Mila Brandt sends her business application, as the form sends it. */
-async function sendBusinessApplication(world: World, mila: Customer) {
+/** Mila Brandt signs up and applies for a business. */
+async function sendBusinessApplication(world: World) {
+  const person = worldCustomer('mila')
+  const mila = await openWorldCustomer(world, person, { isVerified: false })
   const actor = { type: 'user', id: mila.userId } as const
   await submitBusinessApplication(world.tx, {
     customer: mila,
     details: MILA_BUSINESS,
-    applicantName: worldCustomer('mila').name,
+    applicantName: person.name,
     actor,
     audit: (entry) => writeAudit(world.tx, { ...entry, actor, trigger: 'api' }),
     requestId: 'demo-world',
     now: world.clock.now,
   })
+  world.clock.pause()
+}
+
+/** Noor Haddad signs up and sends the answers to be verified. */
+async function sendIdentityApplication(world: World) {
+  const person = worldCustomer('noor')
+  const noor = await openWorldCustomer(world, person, { isVerified: false })
+  const actor = { type: 'user', id: noor.userId } as const
+  const { id: applicationId } = await submitApplication(world.tx, {
+    customer: noor,
+    answers: NOOR_ANSWERS,
+    actor,
+    audit: (entry) => writeAudit(world.tx, { ...entry, actor, trigger: 'api' }),
+    requestId: 'demo-world',
+    now: world.clock.now,
+  })
+  world.clock.pause()
+  return { noor, applicationId }
 }
 
 /**
- * Noor Haddad's part on the identity provider's page: she finishes the
- * check, and it cannot decide. The pick is made on the mock's sandbox,
- * as the page makes it, and the question about it is queued at once.
+ * Noor Haddad's part on the identity provider's page: finishing the
+ * check, which cannot decide. The pick is made on the mock's sandbox,
+ * as the page makes it, and the question about it is queued for the next
+ * run.
  */
 async function sendToReviewer(
   world: World,
@@ -549,5 +610,4 @@ async function sendToReviewer(
     after: { outcome: 'refer' },
   })
   await queueCheckNow(world.tx, applicationId, world.clock.now)
-  await runWork(world)
 }

@@ -18,15 +18,9 @@
 // already is left as it is, and `pnpm demo:reset` builds it again.
 import '../load-env'
 
-import { PERSONAS } from '~domain/demo/personas'
 import { EnvError } from '~lib/env'
 import { getUserProvisioner } from '~server/auth'
-import { closeDb, getDb, withTx, type Db } from '~server/db/client'
-import {
-  seedPersonaAddresses,
-  seedPersonas,
-  seedReferenceData,
-} from '~server/db/seed'
+import { closeDb, getDb, withTx } from '~server/db/client'
 import {
   demoMeta,
   markDemoDatabase,
@@ -47,7 +41,7 @@ import {
   DemoResetBusyError,
   lockDemo,
 } from '~server/demo/reset'
-import { worldTimeline } from '~server/demo/world'
+import { seedDemoPeople } from '~server/demo/world'
 import { validateEnv } from '~server/env'
 
 /** The script will not go on. The message says why, for a person. */
@@ -68,11 +62,9 @@ async function main() {
   try {
     const db = getDb()
 
-    // The world is built as of now. The personas are verified, and
-    // given their addresses, before its history starts, as the reset
-    // does it.
+    // The world is built as of now, and its people were there before its
+    // history starts
     const now = new Date()
-    const { longAgo } = worldTimeline(now)
     const provision = getUserProvisioner()
 
     // The checks, the personas and the mark in one transaction, under
@@ -92,11 +84,7 @@ async function main() {
       // them out of the deployment, which cannot read what it writes
       await assertPersonaAuthenticatorsReadable(tx)
       const marked = await markDemoDatabase(tx, now)
-      // The seed steps open a transaction per persona: savepoints here
-      const inner = tx as unknown as Db
-      await seedReferenceData(tx)
-      await seedPersonas(inner, provision, PERSONAS, longAgo)
-      await seedPersonaAddresses(inner, PERSONAS, longAgo)
+      await seedDemoPeople(tx, { now, provision })
       return marked
     })
     console.log('Reference data and the six demo personas are in place.')

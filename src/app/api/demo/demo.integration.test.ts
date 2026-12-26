@@ -694,7 +694,7 @@ describe('signing in as a persona', () => {
 
     it('signs in with no password and no second factor, a locked factor and another password included', async () => {
       const jordan = byKey('jordan')
-      // As if the provider had locked Jordan's second factor, and his
+      // As if the provider had locked Jordan's second factor, and the
       // password were another: signing in asks for neither
       await t.db
         .update(authTwoFactor)

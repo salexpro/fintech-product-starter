@@ -1,9 +1,12 @@
-import { sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { priceBand } from '~domain/market/walk'
 import { fillAmountFor } from '~domain/orders/fills'
-import { checkStatement } from '~domain/reconciliation/statement'
+import {
+  checkStatement,
+  type BankStatement,
+} from '~domain/reconciliation/statement'
 import { mockProviderRecords } from '~server/db/schema'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
@@ -11,7 +14,7 @@ import { createMockBroker } from '../broker/mock'
 import { ProviderError } from '../errors'
 import { mockSettleSeconds } from '../mock'
 import { createMockRails } from '../rails/mock'
-import { createMockStatements } from './mock'
+import { createMockStatements, mockStatementsBy } from './mock'
 
 let t: TestDb
 const db = { db: () => t.db }
@@ -232,5 +235,70 @@ describe('the mock bank statements', () => {
     })
     const { lines } = await firstDay()
     expect(lines).toMatchObject([{ id, kind: 'other', amount: 75_00n }])
+  })
+
+  // The demo's world begins with a hundred of them
+  it('are the same worked out all at once as asked for one after the other', async () => {
+    await submit('deposit', 120_50n, at(2, 11))
+    await submit('deposit', 250_13n, at(3, 9))
+    await submit('payout', 40_18n, at(3, 15))
+    await submit('deposit', 33_23n, at(4, 10))
+    // Taken before midnight, and booked and filled after it
+    await submit('payout', 12_40n, new Date(at(5, 0).getTime() - 1000))
+    const order = (id: string, now: Date) =>
+      broker.placeOrder({
+        key: id,
+        orderId: id,
+        symbol: 'NOVA',
+        side: 'sell',
+        type: 'market',
+        quantity: 2_500_000n,
+        worstPrice: priceBand('NOVA').low,
+        expiresAt: null,
+        now,
+      })
+    await order('order-1', at(4, 14))
+    await order('order-2', new Date(at(6, 0).getTime() - 1000))
+    // Nothing happens on the day after, and the one after that is not over
+    const now = at(8, 12)
+
+    const stored = await t.db.select().from(mockProviderRecords)
+    const of = <Data>(kind: string) =>
+      stored
+        .filter((record) => record.kind === kind)
+        .map((record) => record as unknown as { reference: string; data: Data })
+    const atOnce = mockStatementsBy(now, {
+      transfers: of('rails'),
+      orders: of('broker'),
+    })
+
+    const oneByOne: BankStatement[] = []
+    for (;;) {
+      const afterSequence = oneByOne.at(-1)?.sequence ?? null
+      const next = await statements.nextStatement({ afterSequence, now })
+      if (!next) break
+      expect(checkStatement(next, oneByOne.at(-1) ?? null)).toBeNull()
+      oneByOne.push(next)
+    }
+    expect(oneByOne).toHaveLength(6)
+    expect(oneByOne.map(({ lines }) => lines.length)).toEqual([
+      1, 3, 1, 2, 1, 0,
+    ])
+    expect(atOnce.statements).toEqual(oneByOne)
+
+    // And what the mock keeps of them is the same too
+    const kept = await t.db
+      .select({
+        reference: mockProviderRecords.reference,
+        idempotencyKey: mockProviderRecords.idempotencyKey,
+        data: mockProviderRecords.data,
+      })
+      .from(mockProviderRecords)
+      .where(eq(mockProviderRecords.kind, 'statements'))
+    const byReference = (a: { reference: string }, b: { reference: string }) =>
+      a.reference < b.reference ? -1 : 1
+    expect(atOnce.records.toSorted(byReference)).toEqual(
+      kept.toSorted(byReference)
+    )
   })
 })
