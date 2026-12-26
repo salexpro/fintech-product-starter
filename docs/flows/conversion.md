@@ -214,7 +214,7 @@ and leaves nothing behind when it does.
 
 As Jordan Lee, with dollars from `pnpm persona:fund jordan 500`, open
 `/app/convert`. A conversion shows as in progress for about 20 seconds,
-the delay of the mock issuer, with the ACUSD pending in the balances,
+the delay of the mock issuer, with the ACUSD on its way on the home page,
 and then as done. An amount that ends in 13 cents is refused by the
 issuer, and one that ends in 66 cents fails on chain after it was
 accepted. Both give everything back.

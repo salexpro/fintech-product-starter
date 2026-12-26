@@ -4,7 +4,7 @@ Status: accepted
 
 ## Context
 
-A customer should see what they have in all, and a line of it over a week,
+The home page shows what a customer has in all, and a line of it over a week,
 a month or three. The ledger has balances of now and entries of the past. It
 has no total of last Tuesday.
 

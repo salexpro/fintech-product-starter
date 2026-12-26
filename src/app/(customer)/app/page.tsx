@@ -1,164 +1,131 @@
 import Link from 'next/link'
-import { ArrowRight, ShieldAlert, ShieldCheck } from 'lucide-react'
-
+import { HydrationBoundary } from '@tanstack/react-query'
 import {
-  Badge,
-  Button,
-  Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  InfoList,
-  InfoRow,
-  Typography,
-} from '@acme/ui'
-import { BalancesCard } from '~components/balances/BalancesCard'
+  ArrowDownToLine,
+  ArrowRight,
+  ArrowUpFromLine,
+  ChartLine,
+  Repeat,
+} from 'lucide-react'
+
+import { Button, cn, Typography } from '@acme/ui'
+import { LATEST } from '~components/activity/latest'
+import { LatestActivity } from '~components/activity/LatestActivity'
+import { PageHeader } from '~components/app/PageHeader'
+import { HoldingsCard } from '~components/balances/HoldingsCard'
+import { FIRST_RANGE } from '~components/balances/total-chart'
+import { TotalCard } from '~components/balances/TotalCard'
 import { SetupCard } from '~components/onboarding/SetupCard'
 import { NoCustomerAccount } from '~components/transfers/TransferPageParts'
-import { ROLE_LABELS } from '~domain/authz/roles'
 import { getMeta } from '~lib/metadata'
 import { businessStatusOfCustomer } from '~server/business/view'
-import { businessNameOf } from '~server/customers/legal-name'
 import { getDb } from '~server/db/client'
+import { getRouteRuntime } from '~server/http/runtime'
 import { onboardingStatusOfCustomer } from '~server/onboarding/view'
 import { getPageAccess } from '~server/pages/access'
 import { getPageCustomer } from '~server/pages/customer'
+import { homeState } from '~server/pages/home'
 
 export const metadata = getMeta({
-  title: 'Overview',
+  title: 'Home',
   path: '/app',
   noIndex: true,
 })
 
-export default async function OverviewPage() {
+const ACTIONS = [
+  { href: '/app/deposit', label: 'Deposit', icon: ArrowDownToLine },
+  { href: '/app/withdraw', label: 'Withdraw', icon: ArrowUpFromLine },
+  { href: '/app/convert', label: 'Convert', icon: Repeat },
+  { href: '/app/trade', label: 'Trade', icon: ChartLine },
+] as const
+
+/**
+ * The four things to do with money, one of them in the brand colour. On
+ * a phone they are four tiles, each as wide as a thumb needs.
+ */
+function Actions({ className }: { className?: string }) {
+  return (
+    <div className={cn('grid grid-cols-4 gap-2 sm:flex', className)}>
+      {ACTIONS.map(({ href, label, icon: Icon }, index) => (
+        <Button
+          key={href}
+          asChild
+          variant={index === 0 ? 'primary' : 'outline'}
+          className="max-sm:h-16 max-sm:flex-col max-sm:gap-1.5 max-sm:px-1 max-sm:text-caption max-sm:font-medium max-sm:[&_svg]:size-5"
+        >
+          <Link href={href}>
+            <Icon aria-hidden />
+            {label}
+          </Link>
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+export default async function HomePage() {
   const access = await getPageAccess()
   // The layout has already turned everyone else away
   if (access.status !== 'ready') return null
   const { user } = access.session
-  const firstName = user.name.split(' ')[0]
+  const hello = `Hello, ${user.name.split(' ')[0]}`
   // Staff sign in here too, and have no customer record and no balances
   const customer = await getPageCustomer(user.id)
-  const opsAccess = access.permissions.includes('ops:console:access')
+  if (!customer) {
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader title={hello} />
+        <NoCustomerAccount
+          description="Balances belong to customers."
+          action={
+            access.permissions.includes('ops:console:access') && (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/ops">
+                  Go to the ops console
+                  <ArrowRight aria-hidden />
+                </Link>
+              </Button>
+            )
+          }
+        />
+      </div>
+    )
+  }
+
   // Until the identity checks pass, the next step is to finish them
-  const setup =
-    customer && !customer.verifiedAt
-      ? customer.kind === 'business'
-        ? await businessStatusOfCustomer(getDb(), customer)
-        : await onboardingStatusOfCustomer(getDb(), customer)
-      : null
-  const businessName =
-    customer?.kind === 'business'
-      ? await businessNameOf(getDb(), customer)
-      : null
+  const setup = customer.verifiedAt
+    ? null
+    : customer.kind === 'business'
+      ? await businessStatusOfCustomer(getDb(), customer)
+      : await onboardingStatusOfCustomer(getDb(), customer)
+  const state = await homeState(getDb(), customer.id, {
+    range: FIRST_RANGE,
+    latest: LATEST,
+    now: getRouteRuntime().now(),
+  })
 
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-2">
-        <Typography variant="h2" as="h1">
-          Hello, {firstName}
-        </Typography>
-        <Typography tone="muted">
-          {customer
-            ? 'What you hold, your account and its security.'
-            : 'Your account and its security.'}
-        </Typography>
-      </div>
-
-      <div className="flex flex-col gap-4">
-        {setup && <SetupCard status={setup} kind={customer?.kind} />}
-        {customer ? (
-          <BalancesCard />
-        ) : (
-          <NoCustomerAccount
-            description="Balances belong to customers."
-            more="Your account and its security are below."
-            action={
-              opsAccess && (
-                <Button asChild variant="outline" size="sm">
-                  <Link href="/ops">
-                    Go to the ops console
-                    <ArrowRight aria-hidden />
-                  </Link>
-                </Button>
-              )
-            }
-          />
-        )}
-
-        <div className="grid gap-4 md:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle as="h2">Your account</CardTitle>
-              <CardDescription>
-                What the server knows about you.
-              </CardDescription>
-            </CardHeader>
-            <InfoList>
-              {businessName && (
-                <InfoRow
-                  label="Business"
-                  value={
-                    <Link
-                      href="/app/business"
-                      className="rounded-sm text-brand-fg underline underline-offset-4 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      {businessName}
-                    </Link>
-                  }
-                />
-              )}
-              <InfoRow label="Name" value={user.name} />
-              <InfoRow label="Email" value={user.email} />
-              <InfoRow
-                label="Roles"
-                value={
-                  access.roles.length > 0 ? (
-                    <span className="flex flex-wrap justify-end gap-1">
-                      {access.roles.map((role) => (
-                        <Badge key={role} tone="brand" size="sm">
-                          {ROLE_LABELS[role]}
-                        </Badge>
-                      ))}
-                    </span>
-                  ) : (
-                    'None'
-                  )
-                }
-              />
-            </InfoList>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between gap-3">
-                <CardTitle as="h2">Second factor</CardTitle>
-                {user.twoFactorEnabled ? (
-                  <Badge tone="success">
-                    <ShieldCheck aria-hidden />
-                    On
-                  </Badge>
-                ) : (
-                  <Badge tone="warning">
-                    <ShieldAlert aria-hidden />
-                    Off
-                  </Badge>
-                )}
-              </div>
-              <CardDescription>
-                {user.twoFactorEnabled
-                  ? 'Your authenticator app is asked for at sign-in and before sensitive actions.'
-                  : 'Set up an authenticator app. Sensitive actions, such as signing out your other sessions, need a code from it.'}
-              </CardDescription>
-            </CardHeader>
-            <Button asChild variant="outline" className="mt-auto self-start">
-              <Link href="/app/settings/security">
-                Security settings
-                <ArrowRight aria-hidden />
-              </Link>
-            </Button>
-          </Card>
+    <HydrationBoundary state={state}>
+      <div className="grid grid-cols-1 gap-4 sm:gap-6">
+        <div className="contents sm:flex sm:items-center sm:justify-between sm:gap-4">
+          {/* As high as the title of every other page (PageHeader) */}
+          <Typography
+            variant="h2"
+            as="h1"
+            className="flex min-h-10 items-center max-sm:mb-2"
+          >
+            {hello}
+          </Typography>
+          {/* On a phone the total comes first, and what to do after it */}
+          <Actions className="max-sm:order-1" />
+        </div>
+        {setup && <SetupCard status={setup} kind={customer.kind} />}
+        <TotalCard />
+        <div className="grid grid-cols-1 gap-4 max-sm:order-2 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_24.5rem]">
+          <HoldingsCard />
+          <LatestActivity />
         </div>
       </div>
-    </div>
+    </HydrationBoundary>
   )
 }

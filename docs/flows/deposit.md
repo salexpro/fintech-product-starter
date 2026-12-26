@@ -298,8 +298,14 @@ and from ten minutes on once a minute, so a transfer in review for days
 costs little; coming back to the tab asks at once (`pollInterval`). A
 4xx answer stops the asking. A check that fails leaves the transfer on
 screen with a line that says so. Once it is final the page stops asking
-and reads the balances again. `/app/transfers` asks again for its first
-page only, while a transfer on it is under way.
+and reads the balances and the total again. `/app/transfers` asks again
+for its first page only, while a transfer on it is under way.
+
+The home page follows along. The deposit is on its list of latest
+activity, and the dollars under "What you hold" say "more on its way".
+That amount is not in the total before it has arrived. When it has, the
+total and its chart are read again, so it counts as money in and never as
+a gain (`usePortfolioHistory`).
 
 A completed deposit can still be sent back while its return window
 lasts, and only a run of background work books the return. So reading
@@ -314,9 +320,9 @@ pnpm dev
 ```
 
 Sign in as Jordan Lee, open `/app/deposit`, and deposit `120.00`. The
-page shows "Processing", and the balance shows the amount as pending.
-About 20 seconds later (`MOCK_SETTLE_SECONDS`) the deposit is
-completed and the amount is available.
+page shows "Processing", and the home page shows the amount as more on
+its way. About 20 seconds later (`MOCK_SETTLE_SECONDS`) the deposit is
+completed and the amount is in the total.
 
 Amounts ending in certain cents take the rare paths. See the table in
 [docs/providers/rails.md](../providers/rails.md#magic-amounts): `120.13`

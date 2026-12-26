@@ -290,7 +290,7 @@ that did not reach it ([ops.md](../ops.md#resolving-a-parked-transfer)).
 Sign in as Jordan Lee, give the account a balance with
 `pnpm persona:fund jordan 250.00`, open `/app/withdraw` and send
 `40.00`. The form asks for a code first (`pnpm persona:code jordan`).
-The balance shows the amount as locked at once, and the transfer
+The home page shows the amount as set aside at once, and the transfer
 completes about 20 seconds later.
 
 `40.17` keeps the bank down: the transfer stays "processing" and is

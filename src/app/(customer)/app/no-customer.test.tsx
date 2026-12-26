@@ -35,6 +35,7 @@ vi.mock('~server/pages/access', () => ({
 vi.mock('~server/pages/customer', () => ({
   getPageCustomer: async () => access.customer,
 }))
+vi.mock('~server/pages/home', () => ({ homeState: read }))
 vi.mock('~server/pages/trade', () => ({ tradeState: read }))
 vi.mock('~server/pages/share', () => ({ shareState: read }))
 vi.mock('~server/pages/forms', () => ({ formState: read }))
@@ -95,8 +96,14 @@ vi.mock('~components/transfers/DestinationsCard', () => ({
 vi.mock('~components/transfers/LatestTransfers', () => ({
   LatestTransfers: () => null,
 }))
-vi.mock('~components/balances/BalancesCard', () => ({
-  BalancesCard: () => <p>balances card</p>,
+vi.mock('~components/balances/TotalCard', () => ({
+  TotalCard: () => <p>total card</p>,
+}))
+vi.mock('~components/balances/HoldingsCard', () => ({
+  HoldingsCard: () => null,
+}))
+vi.mock('~components/activity/LatestActivity', () => ({
+  LatestActivity: () => null,
 }))
 vi.mock('~components/onboarding/OnboardingFlow', () => ({
   OnboardingFlow: () => <p>onboarding flow</p>,
@@ -116,7 +123,7 @@ import DepositPage from './deposit/page'
 import OnboardingPage from './onboarding/page'
 import OrderPage from './orders/[orderId]/page'
 import OrdersPage from './orders/page'
-import OverviewPage from './page'
+import HomePage from './page'
 import SharePage from './trade/[symbol]/page'
 import TradePage from './trade/page'
 import TransferPage from './transfers/[transferId]/page'
@@ -128,7 +135,7 @@ const withParams = (params: Record<string, string>) =>
   ({ params: Promise.resolve(params) }) as never
 
 const pages: [string, () => Promise<ReactElement | null>, string][] = [
-  ['overview', () => OverviewPage(), 'balances card'],
+  ['home', () => HomePage(), 'total card'],
   ['onboarding', () => OnboardingPage(), 'onboarding flow'],
   ['transfers', () => TransfersPage(), 'transfer list'],
   [

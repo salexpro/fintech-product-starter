@@ -67,10 +67,12 @@ starter does not have.
 
 A request outside them is answered 422 with the field that is wrong.
 
-Prices are shown on screen with every decimal of the price scale, four,
-as `$128.4000` (`Price` in `src/components/trade`). A quote that
-refreshes then keeps its width, and a limit price such as `$10.0001` is
-never shown rounded. Dollar amounts, such as a cost, keep two decimals.
+A price that an order rests on is shown with every decimal of the price
+scale, four, as `$128.4000` (`Price` in `src/components/trade`): in the
+form, on the order and on its fills. A quote that refreshes then keeps
+its width, and a limit price such as `$10.0001` is never shown rounded.
+Where a price is only there to look at, on a chart, in the list of shares
+and on the home page, it has two decimals, as dollar amounts have.
 
 ## What a buy and a sell set aside
 
