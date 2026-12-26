@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { sql } from 'drizzle-orm'
+import { and, eq, gt, gte, sql } from 'drizzle-orm'
 import { createHmac, randomBytes, randomInt } from 'node:crypto'
 
 import {
@@ -14,11 +14,11 @@ import {
 } from '~domain/demo/visitors'
 import type { BetterAuth } from '~server/auth/better-auth/auth'
 import { provisionUser } from '~server/auth/better-auth/provision'
-import { API_ERROR_CODES } from '~lib/api/problem'
+import { API_ERROR_CODES, type ProblemCode } from '~lib/api/problem'
 import { setRoles } from '~server/authz/roles'
 import { customerOfUser } from '~server/customers/customers'
-import { withTx, type Db, type Executor } from '~server/db/client'
-import { rateLimitBuckets } from '~server/db/schema'
+import { withTx, type Db, type Executor, type Tx } from '~server/db/client'
+import { authUser, rateLimitBuckets } from '~server/db/schema'
 import { ApiProblem } from '~server/http/problem'
 import { hitRateLimit } from '~server/http/rate-limit'
 
@@ -87,10 +87,64 @@ export const visitorCapKeys = {
   address: (addressKey: string) => `demo.visitors:address:${addressKey}`,
 }
 
-const rule = (limit: number) => ({
-  limit,
-  windowSeconds: VISITOR_CAP_WINDOW_SECONDS,
-})
+/** A cap of the day, and what a request past it is told. */
+interface Cap {
+  key: string
+  limit: number
+  code: ProblemCode
+  detail: string
+}
+
+/** The caps a new customer counts against: the address's, and the demo's. */
+const capsOf = (addressKey: string): readonly [Cap, Cap] => [
+  {
+    key: visitorCapKeys.address(addressKey),
+    limit: VISITORS_PER_ADDRESS_PER_DAY,
+    code: DEMO_ERROR_CODES.visitor_limit,
+    detail: `You have started ${VISITORS_PER_ADDRESS_PER_DAY} new customers today, which is as many as one address can. Continue as one of the demo people, or start another tomorrow.`,
+  },
+  {
+    key: visitorCapKeys.all,
+    limit: VISITORS_PER_DAY,
+    code: DEMO_ERROR_CODES.visitors_full,
+    detail:
+      'The demo has taken as many new customers as it can today. Continue as one of the demo people, or start one tomorrow.',
+  },
+]
+
+/** Refuses a request past a cap that is used up already. It counts nothing. */
+async function refusePast(db: Db, cap: Cap, now: Date): Promise<void> {
+  const { key, limit, code, detail } = cap
+  const [full] = await db
+    .select({ until: rateLimitBuckets.expiresAt })
+    .from(rateLimitBuckets)
+    .where(
+      and(
+        eq(rateLimitBuckets.key, key),
+        gte(rateLimitBuckets.count, limit),
+        gt(rateLimitBuckets.expiresAt, now)
+      )
+    )
+  if (!full) return
+  const retryAfterSeconds = Math.ceil(
+    (full.until.getTime() - now.getTime()) / 1000
+  )
+  throw new ApiProblem({ status: 429, code, detail, retryAfterSeconds })
+}
+
+/** Counts a new customer against a cap, and refuses one past it. */
+async function countAgainst(tx: Tx, cap: Cap, now: Date): Promise<void> {
+  const { key, limit, code, detail } = cap
+  const { allowed, retryAfterSeconds } = await hitRateLimit(tx, {
+    key,
+    rule: { limit, windowSeconds: VISITOR_CAP_WINDOW_SECONDS },
+    now,
+  })
+  if (!allowed) {
+    // Rolls the visitor back with everything else
+    throw new ApiProblem({ status: 429, code, detail, retryAfterSeconds })
+  }
+}
 
 interface NewVisitorInput {
   addressKey: string
@@ -108,44 +162,43 @@ interface NewVisitorInput {
  * The customer belongs to the journey of the browser, as what they do later
  * does. So only this visitor, as staff, can freeze their account.
  *
+ * The password is hashed before the transaction, which takes longer than all
+ * the rest. When many come at once, nobody holds a connection meanwhile, or
+ * the table of users, which the nightly reset waits for. A cap that is used
+ * up is seen before that, so a refused request costs no hash.
+ *
  * The address's count comes first: its row is shared only by requests
  * from that address. The demo's total comes last, right after the
  * roles, so the one row every visitor waits on is held only for the
- * rest of the transaction, and not while the password is hashed.
+ * rest of the transaction.
  *
  * It runs on a transaction of its own, which has to commit before the
  * visitor can sign in: Better Auth reads the user on its own
  * connection.
  */
-export function createVisitor(
+export async function createVisitor(
   db: Db,
   auth: BetterAuth,
   { addressKey, now, request }: NewVisitorInput
 ): Promise<NewVisitor> {
-  return withTx(db, async (tx) => {
-    const fromAddress = await hitRateLimit(tx, {
-      key: visitorCapKeys.address(addressKey),
-      rule: rule(VISITORS_PER_ADDRESS_PER_DAY),
-      now,
-    })
-    if (!fromAddress.allowed) {
-      throw new ApiProblem({
-        status: 429,
-        code: DEMO_ERROR_CODES.visitor_limit,
-        detail: `You have started ${VISITORS_PER_ADDRESS_PER_DAY} new customers today, which is as many as one address can. Continue as one of the demo people, or start another tomorrow.`,
-        retryAfterSeconds: fromAddress.retryAfterSeconds,
-      })
-    }
+  const [ofAddress, ofDemo] = capsOf(addressKey)
+  await refusePast(db, ofAddress, now)
+  await refusePast(db, ofDemo, now)
 
-    const tag = randomBytes(8).toString('hex')
-    const id = `visitor_${tag}`
-    const visitor: NewVisitor = {
-      id,
-      name: visitorName(randomInt(1000, 10_000)),
-      email: visitorEmail(tag),
-      password: await visitorPassword(auth, id),
-    }
-    await provisionUser(auth, tx, visitor)
+  const tag = randomBytes(8).toString('hex')
+  const id = `visitor_${tag}`
+  const visitor: NewVisitor = {
+    id,
+    name: visitorName(randomInt(1000, 10_000)),
+    email: visitorEmail(tag),
+    password: await visitorPassword(auth, id),
+  }
+  const context = await auth.$context
+  const passwordHash = await context.password.hash(visitor.password)
+
+  return withTx(db, async (tx) => {
+    await countAgainst(tx, ofAddress, now)
+    await provisionUser(auth, tx, { ...visitor, passwordHash })
     // Opens the customer record and its ledger account as well
     await setRoles(tx, {
       userId: visitor.id,
@@ -156,24 +209,32 @@ export function createVisitor(
     if (customer) {
       await recordJourney(tx, request, { type: 'customer', id: customer.id })
     }
-
-    const everyone = await hitRateLimit(tx, {
-      key: visitorCapKeys.all,
-      rule: rule(VISITORS_PER_DAY),
-      now,
-    })
-    if (!everyone.allowed) {
-      // Rolls the visitor back with everything else
-      throw new ApiProblem({
-        status: 429,
-        code: DEMO_ERROR_CODES.visitors_full,
-        detail:
-          'The demo has taken as many new customers as it can today. Continue as one of the demo people, or start one tomorrow.',
-        retryAfterSeconds: everyone.retryAfterSeconds,
-      })
-    }
+    await countAgainst(tx, ofDemo, now)
     return visitor
   })
+}
+
+/**
+ * Runs `work` for a new customer who was there a moment ago. The nightly
+ * reset can come in between and take them away. What fails then is told as a
+ * demo that is not ready, and not as something that broke.
+ */
+export async function whileThere<T>(
+  db: Executor,
+  visitorId: string,
+  work: () => Promise<T>
+): Promise<T> {
+  try {
+    return await work()
+  } catch (error) {
+    if ((await db.$count(authUser, eq(authUser.id, visitorId))) > 0) throw error
+    throw new ApiProblem({
+      status: 503,
+      code: API_ERROR_CODES.service_unavailable,
+      detail: 'The demo is starting fresh. Try again in a minute.',
+      retryAfterSeconds: 30,
+    })
+  }
 }
 
 export interface AuthenticatorSetupStart {

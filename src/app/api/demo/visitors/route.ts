@@ -5,7 +5,11 @@ import {
   signInWithPassword,
 } from '~server/demo/sign-in'
 import { refuseStrangers } from '~server/demo/strangers'
-import { createVisitor, refuseUntilTheDemoIsSetUp } from '~server/demo/visitor'
+import {
+  createVisitor,
+  refuseUntilTheDemoIsSetUp,
+  whileThere,
+} from '~server/demo/visitor'
 import { startDemoVisitorContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { clientAddressKey } from '~server/http/rate-limit'
@@ -25,10 +29,12 @@ export const POST = demoOnly(
         now,
         request,
       })
-      const { sessionCookie } = await signInWithPassword(
-        betterAuth,
-        { email: visitor.email, password: visitor.password },
-        request.headers
+      const { sessionCookie } = await whileThere(db, visitor.id, () =>
+        signInWithPassword(
+          betterAuth,
+          { email: visitor.email, password: visitor.password },
+          request.headers
+        )
       )
       // Once the new session exists, as for a persona
       await endSessionSoon(betterAuth, request.headers)

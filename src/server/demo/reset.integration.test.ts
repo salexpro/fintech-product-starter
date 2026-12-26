@@ -1,4 +1,13 @@
-import { and, count, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm'
+import {
+  and,
+  count,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  sql,
+  type SQL,
+} from 'drizzle-orm'
 import { Client } from 'pg'
 import {
   afterAll,
@@ -34,6 +43,8 @@ import {
   alertWatch,
   apiKeys,
   apiKeyUses,
+  auditLog,
+  authPasskeyChallenge,
   authSession,
   authUser,
   conversions,
@@ -81,6 +92,7 @@ import {
   resetDemo,
   schemaTables,
   tablesToEmpty,
+  tablesToLock,
   type DemoResetOptions,
   type DemoTransactionLimits,
 } from './reset'
@@ -693,6 +705,108 @@ describe('resetDemo', () => {
     expect((await resetting)?.status).toBe('reset')
   }, 120_000)
 
+  /** A request that is under way as a reset comes, and holds a table. */
+  async function withRequestUnderWay(work: () => Promise<unknown>) {
+    let resetting: ReturnType<typeof reset> | undefined
+    await withTx(t.db, async (tx) => {
+      await tx.select().from(withdrawalDestinations)
+      resetting = reset(now)
+      await vi.waitFor(async () => {
+        const { rows } = await t.db.execute(
+          sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`
+        )
+        expect(rows).toHaveLength(1)
+      })
+      await work()
+    })
+    expect((await resetting)?.status).toBe('reset')
+  }
+
+  it('is not in the way of what a request writes last, or on a second connection', async () => {
+    await withRequestUnderWay(() =>
+      withTx(t.db, async (second) => {
+        for (const table of [
+          auditLog,
+          authPasskeyChallenge,
+          demoJourneys,
+          mockProviderRecords,
+        ]) {
+          // Fails when the reset that waits has it already
+          await second.execute(
+            sql`LOCK TABLE ${table} IN ROW EXCLUSIVE MODE NOWAIT`
+          )
+        }
+      })
+    )
+  }, 120_000)
+
+  it('lets go for a request that asks for another table on a second connection, and comes again', async () => {
+    // The database sees no circle here, and would let both wait
+    await withRequestUnderWay(() => t.db.select().from(customers))
+  }, 120_000)
+
+  it('gets its turn while visitors go on writing', async () => {
+    // A write holds this table to its end, also while it stands in line for a
+    // customer. Each here does so for longer than one try waits for a table
+    let isOver = false
+    const pause = (ms: number) =>
+      new Promise((resolve) => setTimeout(resolve, ms))
+    const writer = async (_: unknown, index: number) => {
+      await pause(index * 250)
+      while (!isOver) {
+        await withTx(t.db, async (tx) => {
+          await tx.execute(
+            sql`LOCK TABLE ${idempotencyRecords} IN ROW EXCLUSIVE MODE`
+          )
+          await pause(900)
+        })
+      }
+    }
+    const writers = Array.from({ length: 4 }, writer)
+    await pause(500)
+    const { status } = await reset(now).finally(() => {
+      isOver = true
+    })
+    await Promise.all(writers)
+    expect(status).toBe('reset')
+  }, 120_000)
+
+  it('waits for all its tables together no longer than for another reset', async () => {
+    const meta = await demoMeta(t.db)
+    const pause = (ms: number) =>
+      new Promise((resolve) => setTimeout(resolve, ms))
+    let letGo = () => {}
+    const isOver = new Promise<void>((resolve) => {
+      letGo = resolve
+    })
+    const hold = (lock: SQL) =>
+      withTx(t.db, async (tx) => {
+        await tx.execute(lock)
+        await isOver
+      })
+    const reader = hold(sql`LOCK TABLE ${customers} IN ACCESS SHARE MODE`)
+    await pause(200)
+    const failing = reset(now, {
+      limits: { ...DEMO_TRANSACTION_LIMITS, lock: 5_000 },
+    }).catch((thrown: unknown) => thrown)
+    // It has let go and come again a few times. Now somebody has the table that
+    // it takes first, and waits for the longest
+    await pause(3_500)
+    const since = performance.now()
+    const writer = hold(
+      sql`LOCK TABLE ${idempotencyRecords} IN ROW EXCLUSIVE MODE`
+    )
+    try {
+      expect(pgCode(await failing)).toBe('55P03')
+      // Only what was left of the five seconds, not another five
+      expect(performance.now() - since).toBeLessThan(5_000)
+    } finally {
+      letGo()
+      await Promise.all([reader, writer])
+    }
+    expect(await demoMeta(t.db)).toEqual(meta)
+  }, 60_000)
+
   it('gives up on another reset that holds the lock past its bound, and changes nothing', async () => {
     const meta = await demoMeta(t.db)
     const holder = await t.pool.connect()
@@ -703,7 +817,7 @@ describe('resetDemo', () => {
       )
       await expect(
         reset(now, {
-          limits: { ...DEMO_TRANSACTION_LIMITS, lock: '200ms' },
+          limits: { ...DEMO_TRANSACTION_LIMITS, lock: 200 },
         })
       ).rejects.toThrow(DemoResetBusyError)
     } finally {
@@ -1089,7 +1203,7 @@ describe('the bounds of a transaction of demo work', () => {
   it('end a statement that runs too long', async () => {
     await withOwnPool(async (db) => {
       const error = await failureIn(db, async (tx) => {
-        await boundDemoTransaction(tx, short({ statement: '200ms' }))
+        await boundDemoTransaction(tx, short({ statement: 200 }))
         await tx.execute(sql`SELECT pg_sleep(2)`)
       })
       expect(pgCode(error)).toBe('57014')
@@ -1099,7 +1213,7 @@ describe('the bounds of a transaction of demo work', () => {
   it('end the transaction of a client that falls silent, as a frozen function does', async () => {
     await withOwnPool(async (db) => {
       const error = await failureIn(db, async (tx) => {
-        await boundDemoTransaction(tx, short({ idle: '200ms' }))
+        await boundDemoTransaction(tx, short({ idle: 200 }))
         await new Promise((resolve) => setTimeout(resolve, 1_000))
         await tx.execute(sql`SELECT 1`)
       })
@@ -1111,7 +1225,7 @@ describe('the bounds of a transaction of demo work', () => {
   it('end a transaction that lasts too long in all', async () => {
     await withOwnPool(async (db) => {
       const error = await failureIn(db, async (tx) => {
-        await boundDemoTransaction(tx, short({ transaction: '500ms' }))
+        await boundDemoTransaction(tx, short({ transaction: 500 }))
         for (let i = 0; i < 5; i += 1) {
           await tx.execute(sql`SELECT pg_sleep(0.2)`)
         }
@@ -1123,6 +1237,15 @@ describe('the bounds of a transaction of demo work', () => {
 })
 
 describe('the tables a reset empties', () => {
+  it('are locked once each, and one that a single statement writes before the one it looks at', () => {
+    const order = tablesToLock()
+    expect([...order].sort()).toEqual(tablesToEmpty())
+    // An INSERT takes its own table, and then auth_user for the foreign key
+    for (const table of ['auth_session', 'auth_two_factor']) {
+      expect(order.indexOf(table)).toBeLessThan(order.indexOf('auth_user'))
+    }
+  })
+
   it('are every table in the database but the ones it keeps, each named with a reason', async () => {
     const inDatabase = (
       await t.db.execute<{ table_name: string }>(

@@ -61,6 +61,14 @@ describe('defineContract', () => {
       'a resource name that is not snake_case',
       { idempotent: true, resource: 'Thing-1' },
     ],
+    [
+      'a transaction left to the handler on a route with a key',
+      { transaction: 'own', idempotent: true },
+    ],
+    [
+      'a transaction left to the handler on a route with step-up',
+      { transaction: 'own', stepUp: 'security:change' },
+    ],
     ['no responses', { responses: {} }],
     [
       'an error status among the responses',

@@ -18169,7 +18169,7 @@
             }
           },
           "503": {
-            "description": "`SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.",
+            "description": "`SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet. Or the nightly reset took the new customer away in the same moment.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -18644,7 +18644,7 @@
             }
           },
           "503": {
-            "description": "`SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "description": "`SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet. Or the nightly reset took the new customer away in the same moment.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
             "content": {
               "application/problem+json": {
                 "schema": {

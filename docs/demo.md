@@ -410,9 +410,12 @@ day (`DEMO_VISITOR_LIMIT`), and the demo takes 500 a day
 `clientAddressKey`: an IPv6 address by its first 64 bits, so one host
 moving inside its block is one address. The counts are kept in the
 rate limit table under `demo.visitors:`, and a refused request counts
-for nothing. The demo's total is counted last, so the row every visitor
-waits on is not held while a password is hashed. The visitors go at
-the nightly reset. The counts do not, so the caps hold across it.
+for nothing. The password is hashed before the transaction that counts and
+makes the customer, since a hash takes longer than all the rest. So nobody
+holds a connection meanwhile. A cap that is used up is seen before that, and
+costs no hash. The demo's total is counted last, so the row every visitor
+waits on is held for a moment only. The visitors go at the nightly reset.
+The counts do not, so the caps hold across it.
 
 New customers start only in the demo's own database: until its
 `demo_meta` row exists, the route answers 503, the demo is being set
@@ -750,7 +753,18 @@ that makes two resets run one after the other:
    `AUTH_SECRET` than the one it runs with. The route is the exception:
    it runs with the deployment's own secret, the one sign-in reads, so
    it writes them again and repairs what such a script broke.
-4. It empties every table of the schema but four, which it keeps:
+4. It locks every table it is about to empty, and looks at the people
+   once more. It takes them in the order in which the app does
+   (`tablesToLock`), so a request that is under way finds free what it
+   still needs, and ends. What a request writes on a second connection
+   while it holds its first, as every call to a mock provider does, comes
+   last. A reset that had that table would wait for the request, and the
+   request for the reset. For the case nobody thought of it asks in short
+   tries, half a second for a table that is in use, and lets go of all of
+   them before the next one. Only for the first table does it wait with all
+   the time that is left. Every write with a key has that one to its end, so
+   on a busy night half a second would never do.
+5. It empties every table of the schema but four, which it keeps:
    `demo_meta`, `ledger_store`, which says that the ledger is in
    Postgres, and the counters of what callers may still do,
    `rate_limit_buckets` and `auth_rate_limit`, so a reset hands nobody
@@ -758,15 +772,15 @@ that makes two resets run one after the other:
    in `KEPT_TABLES`, and a test fails for one that is in the database
    and in neither list. Sessions and temporary visitors go with the
    rest.
-5. It writes the reference data, the personas and the world again.
-6. After a reset, it moves the epoch on by one and sets `reset_at`. A
+6. It writes the reference data, the personas and the world again.
+7. After a reset, it moves the epoch on by one and sets `reset_at`. A
    first build leaves the epoch at 1.
 
 A failure at any step rolls all of it back, and the old world stays.
 The transaction holds every table while it runs, so it is bounded, for
-itself alone: 15 seconds of waiting for a lock (another reset's
-included: the later one then gives up and says another reset is
-running), 45 seconds for one statement, 30 seconds of silence from the
+itself alone: 15 seconds of waiting for another reset (the later one
+then gives up and says another reset is running) and as long for all the
+tables, 45 seconds for one statement, 30 seconds of silence from the
 client, as from a function that was frozen, and 50 seconds in all where
 Postgres has `transaction_timeout`. A reset takes about two seconds next
 to its database, whatever the database held, and makes about 3,100
@@ -854,6 +868,26 @@ pnpm dev          # the app, with the same settings
 ```
 
 Then open http://localhost:3000/demo.
+
+### Many visitors in the same minute
+
+A link to the demo can bring many people at once. An instance of the app
+has five connections to the database (`DATABASE_POOL_MAX`), so a request
+never asks for one of them while it holds another. Three routes do their
+work on connections of their own: `sign-in`, `visitors` and
+`authenticator/setup`. Their contracts say so (`transaction: 'own'`,
+[docs/api.md](api.md#1-write-the-contract)), and `defineRoute` holds no
+transaction around them. With one, five sign-ins at once would take the
+whole pool, and each would wait for the others.
+
+People who come in while the demo resets wait for it. A new customer whom
+the reset takes away in the same moment is asked to try again in a minute.
+
+`src/app/api/demo/many-visitors.integration.test.ts` runs every route of
+the demo on a single connection, 32 visitors at once on five, and the reset
+while people come in without a pause. On a production build of the demo, 60
+sign-ins at once took 0.2 seconds at the most on a laptop, and a reset came
+through on its first try with 16 people coming in.
 
 ## Guard rails
 

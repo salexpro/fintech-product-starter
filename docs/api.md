@@ -159,6 +159,14 @@ each one:
 - `rateLimit`: a limit per caller, or `null`. Every route that needs a
   session has one.
 
+One more is for the few writes that need it, and left out elsewhere:
+
+- `transaction: 'own'`: the handler does its work on connections of its
+  own, as anything that goes through Better Auth does. The route then holds
+  no transaction, and `db` is the pool. With one, a request would hold a
+  connection and wait for another, and five at once would stop the
+  instance. Such a route takes no key and no step-up.
+
 Add the contract to the list in `src/server/http/contracts/index.ts`.
 
 ### 2. Write the handler

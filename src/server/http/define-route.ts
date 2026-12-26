@@ -182,9 +182,9 @@ export interface RouteInput<Contract extends RouteContract> {
   /**
    * The database. For a write it is the route's transaction: everything
    * written through it commits with the idempotency record and the
-   * step-up grant, or not at all. A cron route is the exception. It
-   * gets the pool, because the work it starts runs in transactions of
-   * its own.
+   * step-up grant, or not at all. A cron route is the exception, and so
+   * is one whose contract says `transaction: 'own'`. They get the pool,
+   * because the work they start runs in transactions of its own.
    *
    * On a deployment without a database, reading this throws. Only a
    * public route can get that far, and it checks `databaseConfigured`
@@ -809,9 +809,11 @@ function buildRoute<Contract extends RouteContract>(
 
     // 5 and 6, without a key. A write still gets one transaction. A
     // cron route gets none: background work opens and commits its own,
-    // one per event, and must not be held inside another.
+    // one per event, and must not be held inside another. Neither does a
+    // route whose contract says that its work opens its own.
+    const isHeld = isWrite && !isCron && contract.transaction !== 'own'
     const result =
-      (isWrite && !isCron) || stepUpGuard
+      isHeld || stepUpGuard
         ? await withTx(runtime.db, (tx) => work(tx))
         : await work(null)
     return jsonResponse(

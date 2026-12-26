@@ -40,7 +40,7 @@ vi.mock('~server/auth', async (original) => ({
 }))
 
 // A shorter wait for the lock of demo work, for the test of a busy one
-const limits = vi.hoisted(() => ({ lock: '15s' }))
+const limits = vi.hoisted(() => ({ lock: 15_000 }))
 vi.mock('~server/demo/reset', async (original) => {
   const actual = await original<typeof import('~server/demo/reset')>()
   return {
@@ -301,7 +301,7 @@ describe('/api/cron/demo-reset in demo mode', () => {
       await holder.query(
         "SELECT pg_advisory_xact_lock(hashtextextended('demo:reset', 0))"
       )
-      limits.lock = '200ms'
+      limits.lock = 200
       const response = await call(POST, 'POST', { query: '?force=true' })
       expect(response.status).toBe(409)
       expect(await response.json()).toMatchObject({

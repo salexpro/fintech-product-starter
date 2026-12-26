@@ -19,11 +19,14 @@ const CREDENTIAL_PROVIDER = 'credential'
  *
  * Safe to run again. A password or secret that already matches is left
  * as it is, so a second run writes nothing new.
+ *
+ * A hash of the password takes longer than all the rest. A caller whose
+ * transaction must be short makes it before and gives it as `passwordHash`.
  */
 export async function provisionUser(
   auth: BetterAuth,
   db: Executor,
-  input: ProvisionUserInput
+  input: ProvisionUserInput & { passwordHash?: string }
 ): Promise<AuthUser> {
   const context = await auth.$context
   const email = input.email.toLowerCase()
@@ -54,7 +57,8 @@ export async function provisionUser(
       password: input.password,
     }))
   if (!passwordMatches) {
-    const password = await context.password.hash(input.password)
+    const password =
+      input.passwordHash ?? (await context.password.hash(input.password))
     if (account) {
       await db
         .update(authAccount)

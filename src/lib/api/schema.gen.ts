@@ -21688,7 +21688,7 @@ export interface operations {
         }
       }
       /**
-       * @description `SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet.
+       * @description `SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet. Or the nightly reset took the new customer away in the same moment.
        *
        *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        */
@@ -22014,7 +22014,7 @@ export interface operations {
         }
       }
       /**
-       * @description `SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet.
+       * @description `SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet. Or the nightly reset took the new customer away in the same moment.
        *
        *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        *

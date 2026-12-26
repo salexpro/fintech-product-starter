@@ -6,6 +6,7 @@ import { getTableConfig, PgTable } from 'drizzle-orm/pg-core'
 import { getUserProvisioner } from '~server/auth'
 import type { UserProvisioner } from '~server/auth/adapter'
 import { withTx, type Db, type Tx } from '~server/db/client'
+import { isDeadlock, isLockTimeout } from '~server/db/errors'
 import * as schema from '~server/db/schema'
 
 import {
@@ -22,7 +23,11 @@ import {
   type DemoMeta,
 } from './meta'
 import { demoMode } from './mode'
-import { assertOnlyDemoPeople } from './strangers'
+import {
+  assertOnlyDemoPeople,
+  strangersInDatabase,
+  StrangersInDatabaseError,
+} from './strangers'
 import { hasDemoWorld, seedDemoWorld } from './world'
 
 /**
@@ -92,26 +97,28 @@ export async function lockDemo(tx: Tx): Promise<void> {
  * network noticed. All of them are set for the transaction alone,
  * never for the session, which a pooler hands on to others.
  *
- * - `lock`: how long it waits for another reset (the advisory lock),
- *   and for a table a request is using. Requests are short, and a reset
- *   takes seconds, so a longer wait means something is stuck.
+ * - `lock`: how long it waits for another reset (the advisory lock). A
+ *   reset takes seconds, so a longer wait means something is stuck. For
+ *   all the tables together it waits as long (lockTables).
  * - `statement`: the longest any one statement may run.
  * - `idle`: how long the database waits for the next statement before
  *   it ends the transaction, as it does when the function was frozen.
  * - `transaction`: the longest the whole transaction may last, below a
  *   function's 60 seconds. Postgres 17 has it; an older server goes
  *   without, and the others still hold.
+ *
+ * In milliseconds, as Postgres reads a number without a unit.
  */
 export const DEMO_TRANSACTION_LIMITS = {
-  lock: '15s',
-  statement: '45s',
-  idle: '30s',
-  transaction: '50s',
+  lock: 15_000,
+  statement: 45_000,
+  idle: 30_000,
+  transaction: 50_000,
 } as const
 
 export type DemoTransactionLimits = Record<
   keyof typeof DEMO_TRANSACTION_LIMITS,
-  string
+  number
 >
 
 /** Sets the bounds of demo work on `tx`, for this transaction alone. */
@@ -120,10 +127,10 @@ export async function boundDemoTransaction(
   limits: DemoTransactionLimits = DEMO_TRANSACTION_LIMITS
 ): Promise<void> {
   await tx.execute(sql`
-    SELECT set_config('lock_timeout', ${limits.lock}, true),
-           set_config('statement_timeout', ${limits.statement}, true),
-           set_config('idle_in_transaction_session_timeout', ${limits.idle}, true),
-           (SELECT set_config('transaction_timeout', ${limits.transaction}, true)
+    SELECT set_config('lock_timeout', ${String(limits.lock)}, true),
+           set_config('statement_timeout', ${String(limits.statement)}, true),
+           set_config('idle_in_transaction_session_timeout', ${String(limits.idle)}, true),
+           (SELECT set_config('transaction_timeout', ${String(limits.transaction)}, true)
               FROM pg_settings
              WHERE name = 'transaction_timeout')
   `)
@@ -140,15 +147,6 @@ export class DemoResetBusyError extends Error {
   }
 }
 
-/** The Postgres error code of `error` or of what caused it. */
-function sqlStateOf(error: unknown): string | undefined {
-  for (let current = error; current instanceof Error; current = current.cause) {
-    const { code } = current as { code?: unknown }
-    if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return code
-  }
-  return undefined
-}
-
 /**
  * Bounds the transaction, then takes the demo's lock. Throws
  * DemoResetBusyError when another reset holds it past the lock's bound.
@@ -161,12 +159,103 @@ async function startDemoWork(
   try {
     await lockDemo(tx)
   } catch (error) {
-    // lock_not_available: the wait ran out
-    if (sqlStateOf(error) === '55P03')
-      throw new DemoResetBusyError({ cause: error })
+    if (isLockTimeout(error)) throw new DemoResetBusyError({ cause: error })
     throw error
   }
 }
+
+/**
+ * The tables a reset empties, in the order it locks them: the one in which
+ * the app takes them. Then the next request waits with nothing in its hands,
+ * and one that is under way finds free what it still needs, and ends.
+ */
+export function tablesToLock(): string[] {
+  const first = [
+    // Where a look of the watch begins, a write with its key, and a step of
+    // background work
+    'alert_watch',
+    'idempotency_records',
+    'outbox_events',
+    // A sign-in is one statement here, which looks at auth_user after it
+    'auth_session',
+    'auth_two_factor',
+    // Where a new customer begins
+    'auth_user',
+  ]
+  // What is written at the end, or on a second connection while a request
+  // holds its first
+  const last = [
+    'audit_log',
+    'auth_passkey_challenge',
+    'demo_journeys',
+    'mock_provider_records',
+  ]
+  const others = tablesToEmpty().filter(
+    (name) => !first.includes(name) && !last.includes(name)
+  )
+  return [...first, ...others, ...last]
+}
+
+/** How long one try waits for a table, and the pause between two. */
+const TABLES_TRY_MS = 500
+const TABLES_PAUSE_MS = 100
+
+/**
+ * Locks every table the reset empties, so that nobody reads or writes one
+ * until it is over.
+ *
+ * It waits a moment for each, and when that is not enough it lets go of all
+ * it has and tries again. A request can take the tables in another order, or
+ * hold one and ask for another on a second connection, which the database
+ * does not know to belong together. A reset that held on would then wait for
+ * the request, and the request for the reset, until the reset gave up for the
+ * night. Between two tries the request gets what it asked for, and ends. A
+ * try is shorter than the second after which Postgres looks for such a circle
+ * and ends one of the two.
+ *
+ * For the first table it waits with all the time that is left. Every write
+ * with a key has that one from its first statement to its end, also while it
+ * stands in line for a customer, so on a busy night half a second would never
+ * do. Nothing is held yet: whoever has it ends, and whoever comes later stands
+ * in line behind.
+ */
+async function lockTables(
+  tx: Tx,
+  { lock }: DemoTransactionLimits = DEMO_TRANSACTION_LIMITS
+): Promise<void> {
+  const started = performance.now()
+  const left = () => lock - (performance.now() - started)
+  for (;;) {
+    try {
+      // What a savepoint locked is free again once it is rolled back
+      return await tx.transaction(async (savepoint) => {
+        const wait = (ms: number) =>
+          savepoint.execute(
+            sql`SELECT set_config('lock_timeout', ${String(Math.ceil(ms))}, true)`
+          )
+        const take = (tables: readonly string[]) =>
+          savepoint.execute(
+            sql`LOCK TABLE ${namesOf(tables)} IN ACCESS EXCLUSIVE MODE`
+          )
+        await wait(Math.max(TABLES_TRY_MS, left()))
+        await take(['idempotency_records'])
+        await wait(TABLES_TRY_MS)
+        await take(tablesToLock())
+        await wait(lock)
+      })
+    } catch (error) {
+      const isInUse = isLockTimeout(error) || isDeadlock(error)
+      if (left() <= 0 || !isInUse) throw error
+    }
+    await new Promise((resolve) => setTimeout(resolve, TABLES_PAUSE_MS))
+  }
+}
+
+const namesOf = (tables: readonly string[]) =>
+  sql.join(
+    tables.map((name) => sql.identifier(name)),
+    sql`, `
+  )
 
 /**
  * Builds the world, and then sets the limits of this transaction again: the
@@ -264,8 +353,9 @@ export const builtAt = (meta: DemoMeta): Date => meta.resetAt ?? meta.seededAt
  * 3. on a marked one, skip when the world is fresh enough
  *    (unlessBuiltWithinMs), and refuse, changing nothing, when it holds
  *    anyone the demo did not make (StrangersInDatabaseError);
- * 4. empty every table but the kept ones (KEPT_TABLES): sessions and
- *    temporary visitors go with everything else;
+ * 4. lock every table but the kept ones (KEPT_TABLES), look at the people
+ *    again, and empty them: sessions and temporary visitors go with
+ *    everything else;
  * 5. put the reference data, the personas and the world back
  *    (src/server/demo/world);
  * 6. move the epoch on and set `reset_at` to `now`, after a reset.
@@ -298,34 +388,28 @@ export async function resetDemo(
       ) {
         return { status: 'skipped' as const, meta, builtAt: last }
       }
+      // A database that is the demo's holds nobody the demo did not make:
+      // a former demo database that now serves people is left alone, and
+      // none of its tables is locked
+      const strangers = await strangersInDatabase(tx)
+      if (strangers.length > 0) throw new StrangersInDatabaseError(strangers)
     } else {
       // The first build. Nothing is written to a database that served
       // anyone but the personas
       const others = await othersInDatabase(tx)
       if (others.length > 0) throw new OtherPeopleInDatabaseError(others)
     }
-    // A database that is the demo's holds nobody the demo did not make:
-    // a former demo database that now serves people is left alone
-    if (meta) await assertOnlyDemoPeople(tx)
     if (options.checkAuthenticators ?? true) {
       await assertPersonaAuthenticatorsReadable(tx, options.secretCheck)
     }
 
-    // Marked first, under the lock of the people's tables: from here
-    // on the database is the demo's, and emptying it is demo work
+    await lockTables(tx, options.limits)
+    // Asked again, now that nobody can be added
+    if (meta) await assertOnlyDemoPeople(tx)
+    // Marked first: from here on the database is the demo's, and emptying
+    // it is demo work
     const marked = meta ?? (await markDemoDatabase(tx, now))
-    const tables = tablesToEmpty()
-    // The watch holds this one while it reads the others. Taken first, so
-    // that the two never wait for each other
-    await tx.execute(
-      sql`LOCK TABLE ${schema.alertWatch} IN ACCESS EXCLUSIVE MODE`
-    )
-    await tx.execute(
-      sql`TRUNCATE TABLE ${sql.join(
-        tables.map((name) => sql.identifier(name)),
-        sql`, `
-      )}`
-    )
+    await tx.execute(sql`TRUNCATE TABLE ${namesOf(tablesToEmpty())}`)
     await buildWorld(tx, { now, provision, limits: options.limits })
     return meta
       ? { status: 'reset' as const, meta: await bumpDemoEpoch(tx, now) }

@@ -120,6 +120,16 @@ export interface RouteContract<
   resource: Resource
   /** Requests allowed per caller and window, if limited. */
   rateLimit: RateLimitRule | null
+  /**
+   * `own` for a write whose handler does its work on connections of its
+   * own, as anything that goes through Better Auth does. The route then
+   * holds no transaction around it, and hands it the pool.
+   *
+   * With one around it, each request would hold a connection and wait for
+   * another. A few at once take every connection of the instance, and each
+   * waits for the others.
+   */
+  transaction?: 'own'
   request: Request
   /** The successful answers, by status. Errors are problem documents. */
   responses: Responses
@@ -198,6 +208,12 @@ export function defineContract<
     contract,
     contract.resource === null || /^[a-z][a-z0-9_]*$/.test(contract.resource),
     'resource must be a name in snake_case'
+  )
+  check(
+    contract,
+    contract.transaction !== 'own' ||
+      (!contract.idempotent && contract.stepUp === null),
+    'a key and a step-up are spent in the transaction of the route, so it cannot leave that to its handler'
   )
 
   const partner = isPartnerPath(path)

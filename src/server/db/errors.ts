@@ -49,14 +49,23 @@ export function isDatabaseUnavailable(error: unknown): boolean {
 
 // SQLSTATE lock_not_available: the wait hit lock_timeout
 const LOCK_NOT_AVAILABLE = '55P03'
+// SQLSTATE deadlock_detected
+const DEADLOCK_DETECTED = '40P01'
 
-/** Whether a statement gave up waiting for a lock. Walks the `cause` chain. */
-export function isLockTimeout(error: unknown): boolean {
+/** Whether an error has this SQLSTATE. Walks the `cause` chain. */
+function hasState(error: unknown, state: string): boolean {
   for (let current = error; current instanceof Error; current = current.cause) {
-    if ((current as { code?: unknown }).code === LOCK_NOT_AVAILABLE) return true
+    if ((current as { code?: unknown }).code === state) return true
   }
   return false
 }
+
+/** Whether a statement gave up waiting for a lock. */
+export const isLockTimeout = (error: unknown) =>
+  hasState(error, LOCK_NOT_AVAILABLE)
+
+/** Whether Postgres ended a statement, since two waited for each other. */
+export const isDeadlock = (error: unknown) => hasState(error, DEADLOCK_DETECTED)
 
 /**
  * How a unique index that holds a client's idempotency key ends its

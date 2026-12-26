@@ -56,6 +56,9 @@ export const signInAsPersonaContract = defineContract({
   idempotent: false,
   resource: null,
   rateLimit: { limit: 20, windowSeconds: 60 },
+  // Better Auth makes the session on a connection of its own, and the
+  // top-up commits before the first page reads the balance
+  transaction: 'own',
   request: {
     body: z.strictObject({ persona: personaKey }),
   },
@@ -232,6 +235,8 @@ export const startDemoVisitorContract = defineContract({
   idempotent: false,
   resource: null,
   rateLimit: { limit: 10, windowSeconds: 60 },
+  // The new customer commits before Better Auth can sign them in
+  transaction: 'own',
   request: {},
   responses: {
     201: {
@@ -247,7 +252,7 @@ export const startDemoVisitorContract = defineContract({
       status: 503,
       code: API_ERROR_CODES.service_unavailable,
       description:
-        "The demo is being set up: its database is not marked as the demo's yet.",
+        "The demo is being set up: its database is not marked as the demo's yet. Or the nightly reset took the new customer away in the same moment.",
     },
     {
       status: 429,
@@ -283,6 +288,8 @@ export const startDemoAuthenticatorSetupContract = defineContract({
   idempotent: false,
   resource: null,
   rateLimit: { limit: 10, windowSeconds: 600 },
+  // Better Auth starts the setup on a connection of its own
+  transaction: 'own',
   request: {},
   responses: {
     200: {
@@ -326,7 +333,7 @@ export const startDemoAuthenticatorSetupContract = defineContract({
       status: 503,
       code: API_ERROR_CODES.service_unavailable,
       description:
-        "The demo is being set up: its database is not marked as the demo's yet.",
+        "The demo is being set up: its database is not marked as the demo's yet. Or the nightly reset took the new customer away in the same moment.",
     },
   ],
 })

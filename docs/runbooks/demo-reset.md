@@ -121,13 +121,13 @@ requests that waited behind the reset go on.
 
 For a 500, the error in the log is one of these:
 
-- **`lock timeout` (code `55P03`).** The reset waits 15 seconds for a
-  table a request is using, and gives up after that. Something held a
-  table that long: look for a stuck request or a session left open in
-  a database tool. Try again.
-- **`deadlock detected` (code `40P01`).** A request and the reset took
-  the same tables in the opposite order, and the database stopped the
-  reset. It is rare and harmless. Try again.
+- **`lock timeout` (code `55P03`).** The reset needs every table to
+  itself, and waits for them for 15 seconds in all. First it waits for the
+  writes that are under way. For another table that is in use it waits half a
+  second, lets go of all it has, so that requests can end, and begins again.
+  Something held a table all that time: look for a stuck request or a
+  session left open in a database tool. A crowd that writes without a pause
+  can do it too. Try again, when the crowd is gone.
 - **`The demo world did not come out as planned.`** The world was built
   and did not pass its own check (`src/server/demo/world/check.ts`),
   so nothing was kept. The message lists every difference. It follows
