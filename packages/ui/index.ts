@@ -4,12 +4,12 @@ export {
   compareDecimals,
   finishAmount,
   formatAmount,
+  formatAmountInFull,
   formatAmountInput,
   formatCompactAmount,
   groupDigits,
   readPastedAmount,
   truncateDecimals,
-  typeAmount,
   type PastedAmount,
   type ReadPastedAmountOptions,
 } from './lib/amount'

@@ -38,10 +38,9 @@ handler to the database row.
   once by Intl from the exact amount. A loss shows a true minus sign
   (U+2212), and a value that shows as zero has no sign.
 - Amount entry keeps the value a plain decimal string with "." from the
-  first keystroke. A typed "," or "." is always the decimal point,
-  whatever the locale, and the field adds grouping itself. A pasted
-  amount that could be read two ways, such as "1,234", is refused rather
-  than guessed.
+  first keystroke. What is typed is read as a person reads it
+  ([below](#reading-what-is-typed)). A pasted amount that could be read
+  two ways, such as "1,234", is refused rather than guessed.
 
 ### Rounding rule
 
@@ -63,18 +62,43 @@ by accident. An order that fills in parts rounds once, on the running
 total of its fills, so the parts never add up to more than one rounding
 (`src/domain/orders/fills.ts`).
 
+### Reading what is typed
+
+A person types "1,500.00" with the comma, and a phone keypad may have a
+comma and no point. So a "," or a "." does not say by itself what it is.
+The digits after it do (`typeAmount` in `packages/ui/lib/amount.ts`):
+
+| Typed                                   | Is read as    | Why                                                    |
+| --------------------------------------- | ------------- | ------------------------------------------------------ |
+| "12,5", "12.5"                          | 12.5          | One digit or two after a mark are decimals             |
+| "1,500", "1.500", two decimals or fewer | 1500          | Three digits after it make a group, and nothing else   |
+| "1,500", "1.500", more decimals         | 1500 or 1.5   | It can be both. The marks of the field's locale decide |
+| "1.500,00", "1.234.567"                 | 1500, 1234567 | A second mark shows what the first one was             |
+| "1,2345", more decimals                 | 1.2345        | Four digits are no group                               |
+
+- Whenever a typed mark was taken for grouping, or could have been, the
+  field says under itself what it read, in full: "Read as 1,500.00 USD".
+  One and a bit is written "1.234000", which nobody takes for a thousand.
+- Backspace takes back a key and never makes the amount larger. Once the
+  person has left the field, or edits the middle of the amount, the marks
+  on screen are the field's own and stay what they are.
+
+The rule before this one took every typed mark for the decimal point. Then
+"1,500.00" in dollars became "1.50", since the third digit had no place,
+and a deposit of 1.50 went out. A field that quietly drops a key is worse
+than one that has to work out what a mark means.
+
 ## Consequences
 
 - No float can reach a balance. A test reads the money sources and fails
   on `Number(`, `parseFloat`, `Math.` and decimal literals.
-- The typing rule has a price. Someone who types a thousands separator
-  by hand gets a decimal point: with six decimals, "1,000" typed in
-  en-US is the value 1, shown as "1.000", while the same text pasted is
-  refused as ambiguous. That is what makes a comma keypad work. The
-  amount can only come out smaller, never larger, and the field shows
-  the point at once. The field's `locale` should be the reader's, so the
-  point reads as one, and an amount must be shown again in full before
-  money moves.
+- The typing rule has a price. Where three digits can be read two ways,
+  somebody is read wrong: with six decimals, "1,500" typed in en-US by a
+  person who means one and a half is 1500. The field says so at once, and
+  the button and the dialog that asks for a code name the amount again
+  before money moves. The field's `locale` should be the reader's.
+- A test types every text of up to eight keys, in en-US and de-DE, and
+  compares what the field holds with a strict reader of its own.
 - Intl reads a decimal string exactly only from Intl.NumberFormat v3
   (ES2023). An older engine would turn it into a float, so the formatters
   check once at load and keep a `bigint` path for such an engine. That
@@ -89,4 +113,4 @@ total of its fills, so the parts never add up to more than one rounding
   pairs an amount with its asset, and its helpers refuse to combine two
   assets.
 - Property tests cover the round trip between strings and minor units,
-  the rounding modes and the allocation sum.
+  the rounding modes, the allocation sum and what is typed.

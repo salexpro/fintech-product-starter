@@ -93,8 +93,32 @@ export const Medium: Story = {
   render: (args) => <Demo {...args} size="md" initial="250" />,
 }
 
+/**
+ * A typed mark that was taken for grouping, or could have been: the
+ * field says under itself what it read, in full. With six decimals
+ * "1,500" is fifteen hundred in en-US, and "1.500" one and a half.
+ */
+export const ReadsBack: Story = {
+  name: 'A typed mark, read back',
+  render: (args) => (
+    <Field label="Amount" hint="Type 1,500 or 1.500 to see how it is read.">
+      <Demo
+        {...args}
+        aria-label={undefined}
+        currency="ACUSD"
+        currencySymbol={undefined}
+        currencyKind="stablecoin"
+        maxDecimals={6}
+      />
+    </Field>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.type(canvas.getByRole('textbox'), '1,500')
+  },
+}
+
 // The value stays "1234567.89". Only what the field shows follows the
-// locale, and a typed "," or "." both give the decimal point.
+// locale, and so does what a typed "1,500" is with more than two decimals.
 export const CommaDecimal: Story = {
   name: 'Comma decimal (pt-PT)',
   render: (args) => (

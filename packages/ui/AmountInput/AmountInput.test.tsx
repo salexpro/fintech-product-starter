@@ -1,9 +1,12 @@
 import { useState } from 'react'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import fc from 'fast-check'
 import { describe, expect, it, vi } from 'vitest'
 
 import { Field } from '../Field'
+import { formatAmountInput } from '../lib/amount'
+import { LiveRegion } from '../LiveRegion'
 import { AmountInput, type AmountInputProps } from './AmountInput'
 
 type HarnessProps = Partial<AmountInputProps> & {
@@ -105,9 +108,20 @@ describe('AmountInput', () => {
     expect(field()).toHaveFocus()
   })
 
-  it('disables Max when there is nothing available', () => {
-    render(<Harness available="0.00" />)
+  it('fills in less than the balance where not all of it may move now', async () => {
+    render(<Harness available="2500.00" maxAmount="942.745" />)
+    expect(screen.getByText('2,500.00 USD')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Max' }))
+    expect(field()).toHaveValue('942.74')
+  })
+
+  it('disables Max when there is nothing available, or nothing may move now', () => {
+    const { rerender } = render(<Harness available="0.00" />)
     expect(screen.getByRole('button', { name: 'Max' })).toBeDisabled()
+    rerender(<Harness available="2500.00" maxAmount="0.00" />)
+    expect(screen.getByRole('button', { name: 'Max' })).toBeDisabled()
+    rerender(<Harness available="2500.00" maxAmount="0.01" />)
+    expect(screen.getByRole('button', { name: 'Max' })).toBeEnabled()
   })
 
   it('takes its label, error and disabled state from a Field', () => {
@@ -131,42 +145,63 @@ describe('AmountInput', () => {
 
 describe('AmountInput, typing a comma or a point', () => {
   it.each([
-    ['10,50', 2, '10.50'],
-    ['10.50', 2, '10.50'],
-    // A typed mark is the point, so the keys after it are refused
-    ['1,234.56', 2, '1.23'],
-    ['1,234.56', 6, '1.23456'],
-    ['1.234,56', 2, '1.23'],
-    ['1.234,56', 6, '1.23456'],
+    ['10,50', 2, '10.50', '10.50'],
+    ['10.50', 2, '10.50', '10.50'],
+    // A mark before three digits stands between groups
+    ['1,500.00', 2, '1,500.00', '1500.00'],
+    ['1.500,00', 2, '1,500.00', '1500.00'],
+    ['1,234.56', 6, '1,234.56', '1234.56'],
+    ['1.234,56', 6, '1,234.56', '1234.56'],
+    // Where it can be two amounts, the marks of en-US decide
+    ['1,500', 6, '1,500', '1500'],
+    ['1.500', 6, '1.500', '1.500'],
   ])(
-    'typing %j with %i decimals shows and reports %j',
-    async (keys, decimals, value) => {
+    'typing %j with %i decimals shows %j and reports %j',
+    async (keys, decimals, shown, value) => {
       const onValue = vi.fn()
       render(<Harness maxDecimals={decimals} onValue={onValue} />)
       await userEvent.type(field(), keys)
-      expect(field()).toHaveValue(value)
+      expect(field()).toHaveValue(shown)
       expect(onValue).toHaveBeenLastCalledWith(value)
     }
   )
 
-  // The price of the rule, as the JSDoc and ADR 0003 say
-  it('takes 1,000 typed with six decimals as the value 1', async () => {
-    const onValue = vi.fn()
+  it('stays as strict with a paste: 1,500 typed is an amount, and pasted is refused', async () => {
     const onPasteRefused = vi.fn()
-    render(
-      <Harness
-        currency="ACUSD"
-        maxDecimals={6}
-        onValue={onValue}
-        onPasteRefused={onPasteRefused}
-      />
-    )
-    await userEvent.type(field(), '1,000')
-    expect(field()).toHaveValue('1.000')
-    expect(onValue).toHaveBeenLastCalledWith('1.000')
+    render(<Harness onPasteRefused={onPasteRefused} />)
+    await userEvent.type(field(), '1,500')
+    expect(field()).toHaveValue('1,500')
     field().setSelectionRange(0, 5)
-    await userEvent.paste('1,000')
-    expect(onPasteRefused).toHaveBeenCalledWith('ambiguous', '1,000')
+    await userEvent.paste('1,700')
+    expect(field()).toHaveValue('1,500')
+    expect(onPasteRefused).toHaveBeenCalledWith('ambiguous', '1,700')
+  })
+
+  it('takes back a key with Backspace, and reads what is left again', async () => {
+    render(<Harness />)
+    await userEvent.type(field(), '1,500{Backspace}')
+    expect(field()).toHaveValue('1.50')
+    await userEvent.keyboard('5')
+    expect(field()).toHaveValue('1,505')
+  })
+
+  it('leaves the marks alone once the person has left the field', async () => {
+    const onValue = vi.fn()
+    render(<Harness onValue={onValue} />)
+    await userEvent.type(field(), '10.50')
+    await userEvent.tab()
+    onValue.mockClear()
+    // One zero too many, later, is not ten thousand dollars
+    await userEvent.type(field(), '0')
+    expect(field()).toHaveValue('10.50')
+    expect(onValue).not.toHaveBeenCalled()
+  })
+
+  it('takes the point of Max, and of a value from the form, for what it is', async () => {
+    render(<Harness available="913.46" />)
+    await userEvent.click(screen.getByRole('button', { name: 'Max' }))
+    await userEvent.keyboard('9')
+    expect(field()).toHaveValue('913.46')
   })
 
   it('stops at a typed mark when the asset has no decimals', async () => {
@@ -230,6 +265,126 @@ describe('AmountInput, typing a comma or a point', () => {
     expect(field()).toHaveValue('12')
     expect(onBlur).toHaveBeenCalledOnce()
   })
+})
+
+describe('AmountInput, saying how it read a mark', () => {
+  const announced = () => screen.getByRole('status').textContent
+
+  it.each([
+    ['1,500', 2, undefined, '1,500.00 USD'],
+    ['1.500', 2, undefined, '1,500.00 USD'],
+    ['1,500', 6, undefined, '1,500.00 USD'],
+    // Written so that nobody can read a thousand and some in it
+    ['1.234', 6, undefined, '1.234000 USD'],
+    ['1.500,00', 2, 'de-DE', '1.500,00 USD'],
+    ['1,234', 6, 'de-DE', '1,234000 USD'],
+  ])(
+    'after %j with %i decimals in %s, says %j under the field and out loud',
+    async (keys, maxDecimals, locale, reading) => {
+      render(
+        <LiveRegion>
+          <Harness maxDecimals={maxDecimals} locale={locale} />
+        </LiveRegion>
+      )
+      await userEvent.type(field(), keys)
+      expect(screen.getByText(reading).parentElement).toHaveTextContent(
+        `Read as ${reading}`
+      )
+      expect(field()).toHaveAccessibleDescription(`Read as ${reading}`)
+      expect(announced()).toBe(`Read as ${reading}.`)
+    }
+  )
+
+  it.each(['1500.00', '12,5', '12.50', '0.99'])(
+    'says nothing after %j, which reads one way',
+    async (keys) => {
+      render(<Harness maxDecimals={6} />)
+      await userEvent.type(field(), keys)
+      expect(screen.queryByText(/Read as/)).toBeNull()
+      expect(field()).not.toHaveAttribute('aria-describedby')
+    }
+  )
+
+  it('keeps saying it as the amount changes, and stops when there is another', async () => {
+    render(<Harness available="25.00" />)
+    await userEvent.type(field(), '1,500')
+    await userEvent.tab()
+    expect(screen.getByText('1,500.00 USD')).toBeInTheDocument()
+    // Into the middle: 1|2,500
+    await userEvent.type(field(), '2', {
+      initialSelectionStart: 1,
+      initialSelectionEnd: 1,
+    })
+    expect(screen.getByText('12,500.00 USD')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Max' }))
+    expect(field()).toHaveValue('25.00')
+    expect(screen.queryByText(/Read as/)).toBeNull()
+  })
+
+  it('adds to the description of the Field around it', async () => {
+    render(
+      <Field label="Amount" hint="At most $5,000.00.">
+        <Harness aria-label={undefined} />
+      </Field>
+    )
+    await userEvent.type(field(), '1,500')
+    expect(field()).toHaveAccessibleDescription(
+      'At most $5,000.00. Read as 1,500.00 USD'
+    )
+  })
+})
+
+describe('AmountInput, edited anywhere', () => {
+  /** The amount a person reads on screen, by the marks of the locale. */
+  const readOnScreen = (locale: string) => {
+    const text = field().value
+    return locale === 'de-DE'
+      ? text.replaceAll('.', '').replace(',', '.')
+      : text.replaceAll(',', '')
+  }
+
+  it('always shows the amount it reports, whatever is typed and deleted, wherever the caret is', async () => {
+    const step = fc.record({
+      key: fc.constantFrom(
+        ...['0', '1', '5', '9', ',', '.', '{Backspace}', '{Delete}']
+      ),
+      // Mostly at the end, as people type
+      at: fc.option(fc.nat(12)),
+    })
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(step, { minLength: 4, maxLength: 14 }),
+        fc.constantFrom('en-US', 'de-DE'),
+        fc.constantFrom(2, 6),
+        async (steps, locale, maxDecimals) => {
+          const reported = { value: '' }
+          render(
+            <Harness
+              locale={locale}
+              maxDecimals={maxDecimals}
+              onValue={(value) => {
+                reported.value = value
+              }}
+            />
+          )
+          const user = userEvent.setup()
+          await user.click(field())
+          for (const { key, at } of steps) {
+            const { length } = field().value
+            const caret = at === null || at > length ? length : at
+            field().setSelectionRange(caret, caret)
+            await user.keyboard(key)
+            expect(readOnScreen(locale)).toBe(reported.value)
+            expect(field()).toHaveValue(
+              formatAmountInput(reported.value, locale)
+            )
+          }
+          cleanup()
+        }
+      ),
+      { numRuns: 60 }
+    )
+  }, 60_000)
 })
 
 describe('AmountInput, pasting', () => {
@@ -433,7 +588,7 @@ describe('AmountInput, replacing a selection', () => {
     expect(onValue).toHaveBeenLastCalledWith('12.56')
   })
 
-  it('reads a comma typed over a group mark as the decimal point', async () => {
+  it('reads a comma typed over a digit as the decimal point', async () => {
     // ",2" selected in "1,234"
     const { input, onValue } = select('1234', 1, 3)
     await userEvent.keyboard(',')
@@ -624,7 +779,7 @@ describe('AmountInput in another locale', () => {
     expect(screen.getByText('2.500,759 USD')).toBeInTheDocument()
   })
 
-  it('reads a typed point as the decimal mark and reports a plain value', async () => {
+  it('reads a typed point before one digit as the decimal mark, and reports a plain value', async () => {
     const onValue = vi.fn()
     render(<Harness locale="de-DE" onValue={onValue} />)
     await userEvent.type(field(), '1234.5')

@@ -40,14 +40,19 @@ build it with `pnpm build-storybook`.
   and round the digits as text (`lib/amount.ts`) and never turn a value
   into a number, so large and precise amounts stay exact. Compare two
   amounts with `compareDecimals`.
-- **Amount entry works with either decimal mark.** In `AmountInput` a
-  typed "," or "." is always the decimal point, so a phone keypad with
-  either key works. The field adds the grouping itself, in its `locale`
-  (en-US by default), and the value it reports always uses ".". A paste
-  can be in any common style, such as "1.234,56" or "1 234,56". One that
-  could be read two ways, such as "1,234", or that has a word other than
-  a currency, such as "$22.3K" or "50 cents", is refused and reported
-  through `onPasteRefused`.
+- **Amount entry reads what a person types as a person would.** In
+  `AmountInput` "12,5" and "12.5" are the same amount, so a phone keypad
+  with either key works. A mark before three digits stands between groups:
+  "1,500.00" and "1.500,00" are both 1500. With more than two decimals
+  "1,500" could also be 1.5, and the marks of the field's `locale` (en-US
+  by default) decide. Whenever a typed mark was taken for grouping, or
+  could have been, the field says in full what it read, under itself. It
+  groups the digits it shows, and the value it reports always uses ".".
+- **A paste is refused when it reads two ways.** It can be in any common
+  style, such as "1.234,56" or "1 234,56". One that could be two amounts,
+  such as "1,234", or that has a word other than a currency, such as
+  "$22.3K" or "50 cents", is refused and reported through
+  `onPasteRefused`.
 - **No app or domain imports.** The kit knows nothing about Next.js, the
   API or the ledger. The app passes in the asset's code, symbol and
   decimals.

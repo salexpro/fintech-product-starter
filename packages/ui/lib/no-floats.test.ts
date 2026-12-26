@@ -19,7 +19,7 @@ const allowed = [
   "Math.max(body.lastIndexOf('.'), body.lastIndexOf(','))",
   'Math.max(left.fraction.length, right.fraction.length)',
   'Math.min(after.length, before.length)',
-  'Math.max(0, outcome.value.length - (value.length - edit.end))',
+  'Math.max(0, next.value.length - (value.length - edit.end))',
 ]
 
 const withoutComments = (code: string) =>
