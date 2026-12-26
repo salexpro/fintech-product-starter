@@ -1,21 +1,6 @@
 'use client'
 
-import { useSyncExternalStore } from 'react'
-
-const noChanges = () => () => {}
-
-/**
- * False while the server renders and while the browser hydrates that
- * render, true from then on. A list drawn in the browser alone is true
- * from the start.
- */
-function useHydrated(): boolean {
-  return useSyncExternalStore(
-    noChanges,
-    () => true,
-    () => false
-  )
-}
+import { useHydrated } from '../lib/use-hydrated'
 
 const FIELDS: Intl.DateTimeFormatOptions = {
   year: 'numeric',

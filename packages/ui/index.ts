@@ -14,6 +14,7 @@ export {
   type ReadPastedAmountOptions,
 } from './lib/amount'
 export { firstInvalidField, useFocusAfter, type FocusTarget } from './lib/focus'
+export { useHydrated } from './lib/use-hydrated'
 
 // Actions and text
 export * from './Button'
@@ -31,20 +32,25 @@ export * from './Label'
 export * from './OTPInput'
 export * from './PasswordInput'
 export * from './RadioCard'
+export * from './SegmentedControl'
 export * from './Select'
 export * from './Switch'
 
 // Layout and data display
 export * from './AmountDisplay'
+export * from './AssetMark'
 export * from './Avatar'
 export * from './Badge'
+export * from './BarChart'
 export * from './Card'
 export * from './CurrencyBadge'
 export * from './DataTable'
 export * from './Divider'
 export * from './InfoCard'
 export * from './InfoRow'
+export * from './LineChart'
 export * from './ProgressBar'
+export * from './Sparkline'
 export * from './StatusPill'
 export * from './Timeline'
 
