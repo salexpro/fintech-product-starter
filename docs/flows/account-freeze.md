@@ -179,9 +179,12 @@ How the two look is in [the console](../ops.md#customers).
 ## What it does not do
 
 - It does not call back what a provider has. A person asks the bank.
-- It does not change a password, a passkey or an authenticator app. The person
+- It does not change a password, a passkey or an authenticator app. Staff can
+  take the second factor away with a request of its own
+  ([the runbook](../runbooks/lost-second-factor.md)). The person
   who asks to let an account go on says how it is sure that only the customer
   can sign in now, and the one who approves is reminded to ask.
 - It does not freeze by a rule. `freezeAccount` takes a system actor, and
   nothing in the app calls it that way.
-- It sends the customer no message. There is no email or push in this starter.
+- It sends the customer no message. The only mail in this starter is about
+  getting back into an account ([recovery](../auth/recovery.md)).

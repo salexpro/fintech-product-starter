@@ -28,11 +28,13 @@ import { POST as signInAsPersona } from './sign-in/route'
 import { POST as startDemoVisitor } from './visitors/route'
 import { POST as freezeCustomer } from '../ops/v1/customers/[customerId]/freeze/route'
 import { GET as getOpsCustomer } from '../ops/v1/customers/[customerId]/route'
+import { POST as removeSecondFactor } from '../ops/v1/customers/[customerId]/second-factor/remove/route'
 import { GET as getCapabilities } from '../v1/me/capabilities/route'
 
-// Freezing an account in the demo, where every visitor who picks Riley is
-// the same Riley: nobody can take a person away from the other visitors, and
-// everybody can try it on Casey Wells, or on a customer of their own.
+// What staff do to an account in the demo, where every visitor who picks
+// Riley is the same Riley: nobody can take a person away from the other
+// visitors. Everybody can try a freeze on Casey Wells, or on a customer of
+// their own.
 
 vi.mock('~server/demo/mode', () => ({ demoMode: () => true }))
 // Nothing here is written through the framework's cookie store
@@ -52,6 +54,7 @@ const handlers: Record<string, Handler> = {
   signInAsPersona,
   startDemoVisitor,
   freezeCustomer,
+  removeSecondFactor,
   getOpsCustomer,
   getCapabilities,
 }
@@ -129,6 +132,11 @@ function browser() {
     cookie = cookiesOf(response, cookie)
     return response
   }
+  const act = async (operationId: string, customerId: string, body: object) => {
+    const response = await send(operationId, { params: { customerId }, body })
+    const { code } = (await response.json()) as Schemas['Problem']
+    return { status: response.status, code }
+  }
   return {
     startAsCustomer: async () => {
       const response = await send('startDemoVisitor', {})
@@ -156,14 +164,16 @@ function browser() {
       }
       return capabilities
     },
-    freeze: async (customerId: string, expectedVersion: number) => {
-      const response = await send('freezeCustomer', {
-        params: { customerId },
-        body: { expectedVersion, reason: 'TAKEOVER_REPORTED' },
-      })
-      const { code } = (await response.json()) as Schemas['Problem']
-      return { status: response.status, code }
-    },
+    freeze: (customerId: string, expectedVersion: number) =>
+      act('freezeCustomer', customerId, {
+        expectedVersion,
+        reason: 'TAKEOVER_REPORTED',
+      }),
+    removeSecondFactor: (customerId: string, expectedVersion: number) =>
+      act('removeSecondFactor', customerId, {
+        expectedVersion,
+        checked: 'IN_PERSON',
+      }),
   }
 }
 
@@ -244,5 +254,24 @@ describe('freezing an account in the demo', () => {
     expect((await visitor.page(id)).actions.freeze).toEqual({ allowed: true })
     expect((await visitor.freeze(id, version)).status).toBe(200)
     expect(await statusOf(id)).toBe('restricted')
+  })
+})
+
+describe('taking a second factor away in the demo', () => {
+  it('leaves everybody alone whom every visitor shares, also who may be frozen', async () => {
+    const visitor = browser()
+    await visitor.continueAs('morgan')
+    for (const userId of ['persona_jordan_lee', FREEZABLE_PERSONA_ID]) {
+      const { id, version } = (await customerOfUser(t.db, userId))!
+      const { secondFactor } = await visitor.page(id)
+      expect(secondFactor.actions.remove, userId).toMatchObject({
+        allowed: false,
+        reason: 'DEMO_PERSON_FIXED',
+      })
+      expect(await visitor.removeSecondFactor(id, version), userId).toEqual({
+        status: 403,
+        code: 'DEMO_PERSON_FIXED',
+      })
+    }
   })
 })

@@ -107,6 +107,7 @@ describe('reading roles', () => {
         'ops:customers:read',
         'ops:customers:freeze',
         'ops:customers:unfreeze',
+        'ops:second-factor:remove',
         'ops:kyc:read',
         'ops:kyc:decide',
         'ops:kyb:read',

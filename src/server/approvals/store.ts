@@ -20,10 +20,12 @@ import { formatDecimal } from '~domain/money/decimal'
 import type { Json } from '~domain/shared/json'
 import { writeAudit } from '~server/audit/write'
 import type { AuthAdapter } from '~server/auth/adapter'
+import { hasSignedInSince } from '~server/auth/better-auth/user-lock'
 import type { Executor, Tx } from '~server/db/client'
 import {
   approvalRequests,
   customerLevels,
+  accountRecoveries,
   customers,
   screeningHolds,
   transfers,
@@ -153,14 +155,17 @@ export async function closeApproval(
  * The condition "the record is still what the request was made for": its
  * version is the one the person looked at, or the person still has the
  * roles the change started from. For a query on approval_requests.
- * roles the change started from. For a query on approval_requests.
  *
  * Somebody who has got back in by themselves since needs nothing taken away:
- * it would be their new app. And a freeze changes the customer and not the
- * transfer. A payout may go on only by two people who both decided after it,
- * so a request from before it is out of date.
+ * it would be the app that they came in with, or their new one. And a freeze
+ * changes the customer and not the transfer. A payout may go on only by two
+ * people who both decided after it, so a request from before it is out of
+ * date.
+ *
+ * `sessionsBefore` leaves out the sessions of the last moment
+ * (hasSignedInSince).
  */
-export const subjectUnchanged = (): SQL<boolean> => {
+export const subjectUnchanged = (sessionsBefore?: Date): SQL<boolean> => {
   const t = approvalRequests
   const versionIn = (table: PgTable, id: AnyPgColumn, version: AnyPgColumn) =>
     sql`${t.subjectVersion} = (select ${version} from ${table} where ${id} = ${t.subjectId}::uuid)`
@@ -173,6 +178,10 @@ export const subjectUnchanged = (): SQL<boolean> => {
     when 'level.raise' then ${t.subjectVersion} = coalesce(
       (select ${customerLevels.version} from ${customerLevels} where ${customerLevels.customerId} = ${t.subjectId}::uuid), 0)
     when 'customer.unfreeze' then ${versionIn(customers, customers.id, customers.version)}
+    when 'second_factor.remove' then ${versionIn(customers, customers.id, customers.version)}
+      and not exists (select from ${accountRecoveries}
+        where ${accountRecoveries.userId} = ${t.aboutUserId} and ${accountRecoveries.at} >= ${t.requestedAt})
+      and not ${hasSignedInSince(t.aboutUserId, t.requestedAt, sessionsBefore)}
     when 'role.grant' then
       array(select ${userRoles.role} from ${userRoles} where ${userRoles.userId} = ${t.subjectId} order by 1)
       = array(select jsonb_array_elements_text(${t.payload} -> 'before') order by 1)

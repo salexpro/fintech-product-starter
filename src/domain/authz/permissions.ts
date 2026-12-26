@@ -22,6 +22,11 @@ export const PERMISSIONS = [
   'ops:customers:freeze',
   /** Ask to let a frozen account go on. Somebody else approves it. */
   'ops:customers:unfreeze',
+  /**
+   * Ask to take the second factor of a customer away, who has lost all of
+   * it. Somebody else approves it.
+   */
+  'ops:second-factor:remove',
   /** See identity applications and the queue that waits for a reviewer. */
   'ops:kyc:read',
   /** Approve or reject an identity application that is in review. */
@@ -82,6 +87,7 @@ export const WRITE_PERMISSIONS: readonly Permission[] = [
   'ops:roles:assign',
   'ops:customers:freeze',
   'ops:customers:unfreeze',
+  'ops:second-factor:remove',
   'ops:kyc:decide',
   'ops:kyb:decide',
   'ops:holds:decide',
@@ -110,7 +116,8 @@ export const WRITE_PERMISSIONS: readonly Permission[] = [
  *   are the integrations.
  * - An admin can do everything, including the actions that move or
  *   return money outside a flow, a customer's limits, the switches of
- *   background work, and asking to let a frozen account go on.
+ *   background work, asking to let a frozen account go on, and asking to
+ *   take a lost second factor away.
  * - An auditor reads everything and changes nothing.
  */
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
@@ -146,6 +153,7 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     'ops:customers:read',
     'ops:customers:freeze',
     'ops:customers:unfreeze',
+    'ops:second-factor:remove',
     'ops:kyc:read',
     'ops:kyc:decide',
     'ops:kyb:read',

@@ -600,3 +600,50 @@ describe('letting a frozen account go on', () => {
     ])
   })
 })
+
+describe('a customer who has neither the phone nor a backup code', () => {
+  const NAME = 'Take the second factor away'
+
+  it('an admin asks for it, says how they know them, and nothing is done yet', async () => {
+    const customer = customerFor(admin)
+    const sent = serve(customer, () =>
+      json({ customer, approvalId: transfer(81).id }, 202)
+    )
+    show(customer)
+    await userEvent.click(
+      within(card('Customer')).getByRole('button', { name: NAME })
+    )
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('This only asks.')
+    await userEvent.click(within(dialog).getByRole('combobox'))
+    await userEvent.click(
+      await screen.findByRole('option', {
+        name: 'We saw them and their document on a video call',
+      })
+    )
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Ask' }))
+    expect(
+      await within(card('Customer')).findByText(
+        /^Asked\. Nothing has changed yet/
+      )
+    ).toBeVisible()
+    expect(sent).toEqual([
+      {
+        path: `/api/ops/v1/customers/${CUSTOMER_ID}/second-factor/remove`,
+        body: { expectedVersion: 7, checked: 'DOCUMENT_ON_VIDEO' },
+        key: expect.any(String),
+      },
+    ])
+  })
+
+  it('is not there for one without a second factor, nor for a role that may not ask', () => {
+    const { user } = customerFor(admin)
+    const { unmount } = show(
+      customerFor(admin, { user: { ...user, secondFactor: false } })
+    )
+    expect(screen.queryByRole('button', { name: NAME })).toBeNull()
+    unmount()
+    show(customerFor(reviewer), reviewer)
+    expect(screen.queryByRole('button', { name: NAME })).toBeNull()
+  })
+})

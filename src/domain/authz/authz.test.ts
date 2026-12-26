@@ -92,6 +92,12 @@ describe('the permission matrix', () => {
       ops_admin: true,
       auditor: false,
     },
+    'ops:second-factor:remove': {
+      customer: false,
+      ops_reviewer: false,
+      ops_admin: true,
+      auditor: false,
+    },
     'ops:kyc:read': {
       customer: false,
       ops_reviewer: true,

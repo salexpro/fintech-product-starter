@@ -27,6 +27,7 @@ export const STEP_UP_SCOPES = [
   'ops:customer:freeze',
   'ops:customer:unfreeze',
   'backup_codes:renew',
+  'ops:second-factor:remove',
 ] as const
 export type StepUpScope = (typeof STEP_UP_SCOPES)[number]
 
@@ -88,6 +89,7 @@ export const STEP_UP_POLICY: Record<StepUpScope, StepUpRule> = {
   'ops:customer:freeze': { windowSeconds: 300, covers: 'request' },
   'ops:customer:unfreeze': { windowSeconds: 300, covers: 'request' },
   'backup_codes:renew': { windowSeconds: 300, covers: 'write' },
+  'ops:second-factor:remove': { windowSeconds: 300, covers: 'request' },
 }
 
 /** Whether a code for the scope has to say which request it is for. */
@@ -129,6 +131,7 @@ export const STEP_UP_SCOPE_LABELS: Record<StepUpScope, string> = {
   'ops:customer:freeze': 'freeze an account',
   'ops:customer:unfreeze': 'ask to let an account go on',
   'backup_codes:renew': 'make new backup codes',
+  'ops:second-factor:remove': 'ask to take a second factor away',
 }
 
 /** How a second factor can be proven. Also a CHECK on `step_up_grants`. */

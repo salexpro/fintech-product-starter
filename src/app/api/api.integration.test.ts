@@ -85,6 +85,7 @@ import { POST as pollConversionAgain } from './ops/v1/conversions/[conversionId]
 import { GET as getOpsConversion } from './ops/v1/conversions/[conversionId]/route'
 import { POST as freezeCustomer } from './ops/v1/customers/[customerId]/freeze/route'
 import { GET as getOpsCustomer } from './ops/v1/customers/[customerId]/route'
+import { POST as removeSecondFactor } from './ops/v1/customers/[customerId]/second-factor/remove/route'
 import { POST as unfreezeCustomer } from './ops/v1/customers/[customerId]/unfreeze/route'
 import { GET as listOpsCustomers } from './ops/v1/customers/route'
 import { POST as searchOpsCustomers } from './ops/v1/customers/search/route'
@@ -292,6 +293,7 @@ const handlers: Record<string, Handler> = {
   getOpsCustomer,
   freezeCustomer,
   unfreezeCustomer,
+  removeSecondFactor,
   pollConversionAgain,
   listReconStatements,
   getReconStatement,
@@ -389,6 +391,8 @@ beforeAll(async () => {
 const newCustomers: string[] = []
 const openAccounts: Pick<Customer, 'id' | 'version'>[] = []
 const frozenAccounts: Pick<Customer, 'id' | 'version'>[] = []
+// Accounts with an authenticator app that staff can ask to take away
+const accountsWithApp: Pick<Customer, 'id' | 'version'>[] = []
 let readCustomerId = ''
 beforeAll(async () => {
   readCustomerId = (await createTestCustomer(t)).id
@@ -396,6 +400,10 @@ beforeAll(async () => {
     newCustomers.push((await createTestCustomer(t)).id)
     openAccounts.push(await createTestCustomer(t))
     frozenAccounts.push(await createTestCustomer(t, { status: 'restricted' }))
+    const { id: userId } = await createTestUser(testAuth, t, {
+      totpSecret: 'an-app-that-got-lost',
+    })
+    accountsWithApp.push(await createTestCustomer(t, { userId }))
   }
 })
 // Sends whose Travel Rule record waits for a person, one per call too
@@ -871,6 +879,13 @@ const samples: Record<string, (target: Person) => Sample> = {
     return {
       params: { customerId: id },
       body: { expectedVersion: version, reason: 'CUSTOMER_IDENTIFIED' },
+    }
+  },
+  removeSecondFactor: () => {
+    const { id, version } = nextOf(accountsWithApp, 'accounts with an app')
+    return {
+      params: { customerId: id },
+      body: { expectedVersion: version, checked: 'IN_PERSON' },
     }
   },
   getOpsConversion: () => ({
@@ -1464,6 +1479,7 @@ describe('GET /api/v1/me', () => {
         'ops:customers:read',
         'ops:customers:freeze',
         'ops:customers:unfreeze',
+        'ops:second-factor:remove',
         'ops:kyc:read',
         'ops:kyc:decide',
         'ops:kyb:read',

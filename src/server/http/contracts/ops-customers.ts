@@ -16,6 +16,13 @@ import {
 import { CUSTOMER_STATUS_ERROR_CODES } from '~domain/customers/status-change'
 import { FREEZE_EFFECTS } from '~domain/customers/under-way'
 import { ACTIONS, type Action } from '~domain/eligibility/capabilities'
+import { RECOVERY_ERROR_CODES } from '~domain/recovery/recovery'
+import { IDENTITY_RECHECKS } from '~domain/recovery/second-factor'
+import {
+  SECOND_FACTOR_ACTIONS,
+  SECOND_FACTOR_GATE_REASONS,
+} from '~domain/recovery/second-factor-gate'
+import { STEP_UP_ERROR_CODES } from '~domain/step-up/policy'
 import { WALLET_HOLDERS } from '~domain/travel-rule/details'
 import { API_ERROR_CODES } from '~lib/api/problem'
 
@@ -68,6 +75,13 @@ const { actions: customerActionsSchema } = actionGateSchemas({
   record: 'the account',
   actions: CUSTOMER_OPS_ACTIONS,
   reasons: CUSTOMER_GATE_REASONS,
+})
+
+const { actions: secondFactorActionsSchema } = actionGateSchemas({
+  name: 'SecondFactor',
+  record: "the customer's second factor",
+  actions: SECOND_FACTOR_ACTIONS,
+  reasons: SECOND_FACTOR_GATE_REASONS,
 })
 
 const summaryShape = {
@@ -270,6 +284,15 @@ export const opsCustomerSchema = z
         'Letting a frozen account go on always needs a second person. `pending` is the request that waits.',
     }),
     actions: customerActionsSchema,
+    secondFactor: z
+      .object({
+        approval: recordApprovalSchema,
+        actions: secondFactorActionsSchema,
+      })
+      .meta({
+        description:
+          'Taking their second factor away, for somebody who has neither the phone nor a backup code. Always needs a second person.',
+      }),
     auditTrail: auditTrailSchema.nullable().meta({
       description: `The audit rows about the customer, oldest first. ${partOf('ops:audit:read')}`,
     }),
@@ -479,5 +502,55 @@ export const unfreezeCustomerContract = defineContract({
       description: 'The account is not frozen.',
     },
     approvalPendingProblem,
+  ],
+})
+
+export const removeSecondFactorContract = defineContract({
+  ...writeOf,
+  operationId: 'removeSecondFactor',
+  path: '/api/ops/v1/customers/{customerId}/second-factor/remove',
+  summary: "Ask to take a customer's second factor away",
+  description:
+    'For somebody who lost the phone and has no backup code, after their identity was checked again. Files a request for a second person, always, and changes nothing. Once somebody else approves it, the authenticator app, the backup codes and the passkeys stop working, every session ends, nothing leaves the account for a day, and the customer is told by mail. The password stays, so staff cannot get in either. The request lapses if the customer gets back in by themselves first.',
+  permission: 'ops:second-factor:remove',
+  stepUp: 'ops:second-factor:remove',
+  request: {
+    params,
+    body: z.object({
+      expectedVersion: expectedVersionSchema,
+      checked: z.enum(IDENTITY_RECHECKS).meta({
+        id: 'IdentityRecheck',
+        description:
+          'How the person who asks knows that it is the customer, from a fixed list.',
+      }),
+    }),
+  },
+  responses: {
+    202: {
+      description: 'Filed for a second person. Nothing has changed yet.',
+      body: z.object({
+        customer: opsCustomerSummarySchema,
+        approvalId: z.uuid().meta({
+          description: 'The request that waits.',
+        }),
+      }),
+    },
+  },
+  problems: [
+    notFound,
+    staleRecordProblem,
+    closed,
+    {
+      status: 409,
+      code: RECOVERY_ERROR_CODES.no_second_factor,
+      description: 'The customer has no second factor.',
+    },
+    approvalPendingProblem,
+    {
+      status: 400,
+      code: STEP_UP_ERROR_CODES.not_supported,
+      description:
+        'The identity provider keeps second factors on its own side.',
+    },
   ],
 })

@@ -5,12 +5,13 @@ behind it is in
 [ADR 0027](../adr/0027-recovery-opens-the-door-not-the-safe.md): recovery opens
 the account and not the money.
 
-| What is lost                   | The way back                       | What it takes                     |
-| ------------------------------ | ---------------------------------- | --------------------------------- |
-| The phone                      | A backup code at sign-in           | The password and one of ten codes |
-| The password                   | A link by mail, `/forgot-password` | The mailbox and the second factor |
-| Both                           | The link, with a backup code       | The mailbox and one of ten codes  |
-| The password, no second factor | A link by mail                     | The mailbox                       |
+| What is lost                   | The way back                       | What it takes                           |
+| ------------------------------ | ---------------------------------- | --------------------------------------- |
+| The phone                      | A backup code at sign-in           | The password and one of ten codes       |
+| The password                   | A link by mail, `/forgot-password` | The mailbox and the second factor       |
+| Both                           | The link, with a backup code       | The mailbox and one of ten codes        |
+| The phone and the backup codes | Staff take the second factor away  | An identity check, two people, password |
+| The password, no second factor | A link by mail                     | The mailbox                             |
 
 A passkey that still works is a way in too. It needs none of these.
 
@@ -28,11 +29,14 @@ stateDiagram-v2
     state "signed out" as out
     state "back in, the old app still works" as withoutApp
     state "back in" as back
+    state "password only" as passwordOnly
     [*] --> out
     out --> withoutApp: password and a backup code
     out --> withoutApp: link and a backup code
     out --> back: link and a code of the app
     withoutApp --> back: first code of a new app
+    out --> passwordOnly: staff take the second factor away
+    passwordOnly --> back: sign in, set up a new app
     back --> [*]: a day later money leaves again
 ```
 
@@ -42,11 +46,12 @@ that never had one is no step. The next app after staff took one away is, as
 `new_authenticator`: since then the password alone was enough, so it may be
 somebody else who sets it up.
 
-| Step (`kind`)       | Ends                                                              |
-| ------------------- | ----------------------------------------------------------------- |
-| `backup_code`       | Every other session, the code itself                              |
-| `new_password`      | Every other session, every link, the code if it was a backup code |
-| `new_authenticator` | Every other session, the old app, the old codes, every passkey    |
+| Step (`kind`)           | Ends                                                                 |
+| ----------------------- | -------------------------------------------------------------------- |
+| `backup_code`           | Every other session, the code itself                                 |
+| `new_password`          | Every other session, every link, the code if it was a backup code    |
+| `new_authenticator`     | Every other session, the old app, the old codes, every passkey       |
+| `second_factor_removed` | Every session, the app, the codes, every passkey. The password stays |
 
 Every one of them starts the hold. What a step-up code let through ends with
 its session. A request that was under way in a session that ended leaves no app,
@@ -146,6 +151,17 @@ address.
 
 In development the mail stays with the mock: `pnpm mail:last` prints it
 ([email](../providers/email.md)).
+
+## When everything is lost
+
+Staff take the second factor away: `POST
+/api/ops/v1/customers/{customerId}/second-factor/remove`. An admin asks and says
+how they know that it is the customer, somebody else approves, and nothing
+happens before that ([second approval](../flows/second-approval.md)). The
+request lapses when the customer gets back in by themselves first, in any of the
+ways above, or signs in with the app or a passkey. Somebody who signed in with
+one of those two and has signed out again is not seen. What to do and what to
+ask is in [the runbook](../runbooks/lost-second-factor.md).
 
 ## In the demo
 

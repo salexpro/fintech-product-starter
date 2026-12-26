@@ -28,12 +28,14 @@ import {
 } from './customers-query'
 import { LevelCard } from './LevelCard'
 import { PastActivity, UnderWay } from './movements'
+import { SecondFactorAction } from './SecondFactorAction'
 
 /** Who they are, and how they sign in. */
 function Who({ customer }: { customer: OpsCustomer }) {
+  const headingId = useId()
   const { user, application } = customer
   return (
-    <Section title="Customer">
+    <Section title="Customer" headingId={headingId}>
       <Facts>
         <Fact label="Email">{customer.email && breakable(customer.email)}</Fact>
         <Fact label="Kind">{CUSTOMER_KIND_LABELS[customer.kind]}</Fact>
@@ -55,6 +57,7 @@ function Who({ customer }: { customer: OpsCustomer }) {
           <ShortId value={customer.id} label="customer id" />
         </Fact>
       </Facts>
+      <SecondFactorAction customer={customer} headingId={headingId} />
       {application && (
         <MoreLink href={`/ops/${application.type}/${application.id}`}>
           {application.type === 'kyc'

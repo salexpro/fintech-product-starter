@@ -691,6 +691,14 @@ export const operations = {
     stepUp: 'ops:customer:unfreeze',
     idempotent: true,
   },
+  removeSecondFactor: {
+    method: 'POST',
+    path: '/api/ops/v1/customers/{customerId}/second-factor/remove',
+    auth: 'session',
+    permission: 'ops:second-factor:remove',
+    stepUp: 'ops:second-factor:remove',
+    idempotent: true,
+  },
   listReconStatements: {
     method: 'GET',
     path: '/api/ops/v1/reconciliation/statements',

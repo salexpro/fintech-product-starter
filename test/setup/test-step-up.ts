@@ -53,6 +53,10 @@ const REQUESTS: Partial<Record<StepUpScope, ApprovedRequest>> = {
     params: { customerId: NOBODY },
     body: { reason: 'CUSTOMER_IDENTIFIED', expectedVersion: 1 },
   },
+  'ops:second-factor:remove': {
+    params: { customerId: NOBODY },
+    body: { checked: 'IN_PERSON', expectedVersion: 1 },
+  },
 }
 
 /**

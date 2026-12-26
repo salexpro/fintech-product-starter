@@ -42,8 +42,12 @@ the orders at the broker, and writes nothing down.
 ## 4. Let it go on
 
 1. Make sure that only the customer can sign in: a new password, their own
-   authenticator app, and no passkey they do not know. The app does not do this
-   by itself.
+   authenticator app, and no passkey they do not know. Take the second factor
+   away, which ends the app, the codes and the passkeys of whoever was in there
+   ([the runbook](lost-second-factor.md)). It works while the account is
+   frozen. Then the customer asks for a new password at `/forgot-password` and
+   sets up an app. If the thief has their mailbox, that has to be theirs again
+   first.
 2. Decide about each parked payout. Fail the ones that were not theirs, which
    gives the money back.
 3. An admin asks to let the account go on, with a reason.

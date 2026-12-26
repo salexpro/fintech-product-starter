@@ -119,6 +119,11 @@ known and not closed. To report a problem, see
   through a link is not stopped by that lock and ends it. The link has a count
   of its own: 15 guesses an hour for whoever reads the mail as well.
   [The link](auth/recovery.md#the-link)
+- **Somebody talks staff into it.** Taking the second factor of a customer
+  away takes an admin, who says how the identity was checked again, and a
+  second person. The password stays, the owner is told, and nothing leaves
+  for a day. Nobody on staff can end that hold.
+  [The runbook](runbooks/lost-second-factor.md)
 - **A member of staff is taken over by a recovery.** For the same 24 hours
   they can look and freeze an account, and the console takes no other change
   from them. The route builder asks, so no route can leave it out.
@@ -775,7 +780,8 @@ Stated plainly, as they are today:
 - **A freeze leaves the ways to sign in as they are.** It ends sessions and
   not a password, a passkey or an authenticator app. Somebody who has them
   signs in again and sees everything, and moves nothing. The person who
-  approves that the account goes on is told to ask about it.
+  approves that the account goes on is told to ask about it. Staff can take
+  the second factor away while an account is frozen.
 - **A call that ran out of time may still be carried out.** The provider
   took it before the freeze and answers nobody. The console says that it may
   have, and whom to ask.

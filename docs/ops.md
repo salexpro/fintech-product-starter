@@ -13,40 +13,41 @@ data in `src/domain/authz/permissions.ts`, and
 `src/domain/authz/authz.test.ts` spells it out, so a change to one has
 to change the other.
 
-| Permission                | Customer | Reviewer | Admin | Auditor | Why                                                                |
-| ------------------------- | -------- | -------- | ----- | ------- | ------------------------------------------------------------------ |
-| `ops:console:access`      | No       | Yes      | Yes   | Yes     | The console is for staff only                                      |
-| `ops:users:read`          | No       | Yes      | Yes   | Yes     | Staff need to know who holds which role                            |
-| `ops:roles:assign`        | No       | No       | Yes   | No      | A role change can grant every other permission                     |
-| `ops:customers:read`      | No       | Yes      | Yes   | Yes     | Somebody who calls has to be found, with everything about them     |
-| `ops:customers:freeze`    | No       | Yes      | Yes   | No      | It only stops money, and cannot wait for an admin                  |
-| `ops:customers:unfreeze`  | No       | No       | Yes   | No      | An admin asks, and somebody else approves: money can leave again   |
-| `ops:kyc:read`            | No       | Yes      | Yes   | Yes     | Identity reviews are a queue that reviewers work                   |
-| `ops:kyc:decide`          | No       | Yes      | Yes   | No      | Deciding an identity check is a reviewer's daily work              |
-| `ops:kyb:read`            | No       | Yes      | Yes   | Yes     | Business reviews are a queue that reviewers work                   |
-| `ops:kyb:decide`          | No       | Yes      | Yes   | No      | Deciding on a business is a reviewer's daily work                  |
-| `ops:holds:read`          | No       | Yes      | Yes   | Yes     | Screening holds are a queue that reviewers work                    |
-| `ops:holds:decide`        | No       | Yes      | Yes   | No      | Releasing or rejecting a hold is a reviewer's daily work           |
-| `ops:travel-rule:read`    | No       | Yes      | Yes   | Yes     | Travel Rule reviews are a queue that reviewers work. No names      |
-| `ops:travel-rule:decide`  | No       | Yes      | Yes   | No      | Deciding a record is a reviewer's work, and takes the names in it  |
-| `ops:transfers:read`      | No       | Yes      | Yes   | Yes     | A reviewer needs a transfer's story to decide a hold on it         |
-| `ops:transfers:resolve`   | No       | No       | Yes   | No      | Resolving a parked transfer moves or returns money outside a flow  |
-| `ops:orders:read`         | No       | Yes      | Yes   | Yes     | Orders, fills and conversions explain a customer's balances        |
-| `ops:orders:resolve`      | No       | No       | Yes   | No      | Ending an order at the broker releases money it locked             |
-| `ops:recon:read`          | No       | Yes      | Yes   | Yes     | A difference with the bank explains a parked or missing movement   |
-| `ops:recon:resolve`       | No       | No       | Yes   | No      | Ending a break ends the work on a difference with the bank         |
-| `ops:approvals:read`      | No       | Yes      | Yes   | Yes     | Requests for a second person are a queue for all who approve       |
-| `ops:approvals:decide`    | No       | Yes      | Yes   | No      | One admin and one reviewer are enough for two people               |
-| `ops:limits:read`         | No       | Yes      | Yes   | Yes     | How much a customer may move explains why a payment was refused    |
-| `ops:limits:change`       | No       | No       | Yes   | No      | A higher level lets more money leave from then on                  |
-| `ops:outbox:read`         | No       | Yes      | Yes   | Yes     | A stuck record is often explained by a failed event                |
-| `ops:outbox:manage`       | No       | No       | Yes   | No      | A requeue or a switch changes what background work does for all    |
-| `ops:ledger:read`         | No       | Yes      | Yes   | Yes     | The journals are the final word on what money moved                |
-| `ops:audit:read`          | No       | No       | Yes   | Yes     | The log shows what every member of staff did, reviewers among them |
-| `ops:alerts:read`         | No       | Yes      | Yes   | Yes     | Everyone on staff can see what is wrong and who has it             |
-| `ops:alerts:take`         | No       | Yes      | Yes   | No      | Taking an alert says who is on it. It ends nothing                 |
-| `ops:integrations:read`   | No       | No       | Yes   | Yes     | Keys and webhooks are about other systems, not a reviewer's queues |
-| `ops:integrations:manage` | No       | No       | Yes   | No      | A key reads every transfer, and an endpoint decides where facts go |
+| Permission                 | Customer | Reviewer | Admin | Auditor | Why                                                                                |
+| -------------------------- | -------- | -------- | ----- | ------- | ---------------------------------------------------------------------------------- |
+| `ops:console:access`       | No       | Yes      | Yes   | Yes     | The console is for staff only                                                      |
+| `ops:users:read`           | No       | Yes      | Yes   | Yes     | Staff need to know who holds which role                                            |
+| `ops:roles:assign`         | No       | No       | Yes   | No      | A role change can grant every other permission                                     |
+| `ops:customers:read`       | No       | Yes      | Yes   | Yes     | Somebody who calls has to be found, with everything about them                     |
+| `ops:customers:freeze`     | No       | Yes      | Yes   | No      | It only stops money, and cannot wait for an admin                                  |
+| `ops:customers:unfreeze`   | No       | No       | Yes   | No      | An admin asks, and somebody else approves: money can leave again                   |
+| `ops:second-factor:remove` | No       | No       | Yes   | No      | An admin asks, and somebody else approves: a password is enough to get in after it |
+| `ops:kyc:read`             | No       | Yes      | Yes   | Yes     | Identity reviews are a queue that reviewers work                                   |
+| `ops:kyc:decide`           | No       | Yes      | Yes   | No      | Deciding an identity check is a reviewer's daily work                              |
+| `ops:kyb:read`             | No       | Yes      | Yes   | Yes     | Business reviews are a queue that reviewers work                                   |
+| `ops:kyb:decide`           | No       | Yes      | Yes   | No      | Deciding on a business is a reviewer's daily work                                  |
+| `ops:holds:read`           | No       | Yes      | Yes   | Yes     | Screening holds are a queue that reviewers work                                    |
+| `ops:holds:decide`         | No       | Yes      | Yes   | No      | Releasing or rejecting a hold is a reviewer's daily work                           |
+| `ops:travel-rule:read`     | No       | Yes      | Yes   | Yes     | Travel Rule reviews are a queue that reviewers work. No names                      |
+| `ops:travel-rule:decide`   | No       | Yes      | Yes   | No      | Deciding a record is a reviewer's work, and takes the names in it                  |
+| `ops:transfers:read`       | No       | Yes      | Yes   | Yes     | A reviewer needs a transfer's story to decide a hold on it                         |
+| `ops:transfers:resolve`    | No       | No       | Yes   | No      | Resolving a parked transfer moves or returns money outside a flow                  |
+| `ops:orders:read`          | No       | Yes      | Yes   | Yes     | Orders, fills and conversions explain a customer's balances                        |
+| `ops:orders:resolve`       | No       | No       | Yes   | No      | Ending an order at the broker releases money it locked                             |
+| `ops:recon:read`           | No       | Yes      | Yes   | Yes     | A difference with the bank explains a parked or missing movement                   |
+| `ops:recon:resolve`        | No       | No       | Yes   | No      | Ending a break ends the work on a difference with the bank                         |
+| `ops:approvals:read`       | No       | Yes      | Yes   | Yes     | Requests for a second person are a queue for all who approve                       |
+| `ops:approvals:decide`     | No       | Yes      | Yes   | No      | One admin and one reviewer are enough for two people                               |
+| `ops:limits:read`          | No       | Yes      | Yes   | Yes     | How much a customer may move explains why a payment was refused                    |
+| `ops:limits:change`        | No       | No       | Yes   | No      | A higher level lets more money leave from then on                                  |
+| `ops:outbox:read`          | No       | Yes      | Yes   | Yes     | A stuck record is often explained by a failed event                                |
+| `ops:outbox:manage`        | No       | No       | Yes   | No      | A requeue or a switch changes what background work does for all                    |
+| `ops:ledger:read`          | No       | Yes      | Yes   | Yes     | The journals are the final word on what money moved                                |
+| `ops:audit:read`           | No       | No       | Yes   | Yes     | The log shows what every member of staff did, reviewers among them                 |
+| `ops:alerts:read`          | No       | Yes      | Yes   | Yes     | Everyone on staff can see what is wrong and who has it                             |
+| `ops:alerts:take`          | No       | Yes      | Yes   | No      | Taking an alert says who is on it. It ends nothing                                 |
+| `ops:integrations:read`    | No       | No       | Yes   | Yes     | Keys and webhooks are about other systems, not a reviewer's queues                 |
+| `ops:integrations:manage`  | No       | No       | Yes   | No      | A key reads every transfer, and an endpoint decides where facts go                 |
 
 Three rules hold the matrix together, and tests check each one:
 
@@ -67,27 +68,33 @@ Conversions are read with `ops:orders:read`: one area, two lists.
 The console's actions that ask for a fresh code (see
 [step-up.md](step-up.md)):
 
-| Scope                     | Lasts | Covers      | For                                                |
-| ------------------------- | ----- | ----------- | -------------------------------------------------- |
-| `ops:hold:release`        | 300 s | One request | Releasing a screening hold                         |
-| `ops:travel-rule:approve` | 300 s | One request | Approving a Travel Rule record                     |
-| `ops:approval:decide`     | 300 s | One request | Approving what another person asked for            |
-| `ops:role:assign`         | 300 s | One request | Changing a user's roles                            |
-| `ops:transfer:resolve`    | 300 s | One request | Resolving a parked transfer                        |
-| `ops:order:resolve`       | 300 s | One request | Ending an order at the broker                      |
-| `ops:limits:change`       | 300 s | One request | Changing how much a customer may move              |
-| `ops:customer:freeze`     | 300 s | One request | Freezing an account                                |
-| `ops:customer:unfreeze`   | 300 s | One request | Asking to let a frozen account go on               |
-| `ops:outbox:requeue`      | 300 s | One request | Requeueing a dead event                            |
-| `ops:recon:resolve`       | 600 s | Many        | Ending a reconciliation break                      |
-| `ops:outbox:switch`       | 600 s | Many        | Turning an outbox switch on or off                 |
-| `api_key:create`          | 300 s | Many        | Making an API key                                  |
-| `api_key:rotate`          | 300 s | Many        | Rotating the secret of an API key                  |
-| `webhook:manage`          | 300 s | Many        | Adding a webhook endpoint, or a new secret for one |
+| Scope                      | Lasts | Covers      | For                                                |
+| -------------------------- | ----- | ----------- | -------------------------------------------------- |
+| `ops:hold:release`         | 300 s | One request | Releasing a screening hold                         |
+| `ops:travel-rule:approve`  | 300 s | One request | Approving a Travel Rule record                     |
+| `ops:approval:decide`      | 300 s | One request | Approving what another person asked for            |
+| `ops:role:assign`          | 300 s | One request | Changing a user's roles                            |
+| `ops:transfer:resolve`     | 300 s | One request | Resolving a parked transfer                        |
+| `ops:order:resolve`        | 300 s | One request | Ending an order at the broker                      |
+| `ops:limits:change`        | 300 s | One request | Changing how much a customer may move              |
+| `ops:customer:freeze`      | 300 s | One request | Freezing an account                                |
+| `ops:customer:unfreeze`    | 300 s | One request | Asking to let a frozen account go on               |
+| `ops:second-factor:remove` | 300 s | One request | Asking to take a customer's second factor away     |
+| `ops:outbox:requeue`       | 300 s | One request | Requeueing a dead event                            |
+| `ops:recon:resolve`        | 600 s | Many        | Ending a reconciliation break                      |
+| `ops:outbox:switch`        | 600 s | Many        | Turning an outbox switch on or off                 |
+| `api_key:create`           | 300 s | Many        | Making an API key                                  |
+| `api_key:rotate`           | 300 s | Many        | Rotating the secret of an API key                  |
+| `webhook:manage`           | 300 s | Many        | Adding a webhook endpoint, or a new secret for one |
 
 A code for one request is for this record, at the version on the screen,
 and for nothing else. The dialog that asks for it says what it is for: how
 much, whose and why (`approving` in `src/lib/auth/with-step-up.ts`).
+
+A member of staff who got back into their own account a short while ago can look
+at everything and freeze an account. Whatever else the console changes is closed
+to them for `RECOVERY_HOLD_HOURS`, with a code or without one. The answer is 403
+`RECOVERY_HOLD` ([recovery](auth/recovery.md)).
 
 A permission says who may try. A gate says whether this person may
 do it to this record now.
@@ -99,79 +106,80 @@ takes an `Idempotency-Key` and the `expectedVersion` of the record, and
 one with a step-up scope asks for a fresh code first
 ([step-up.md](step-up.md)).
 
-| Route                                                         | Operation                  | Permission                | Step-up                   |
-| ------------------------------------------------------------- | -------------------------- | ------------------------- | ------------------------- |
-| `GET /api/ops/v1/overview`                                    | `getOpsOverview`           | `ops:console:access`      | None                      |
-| `GET /api/ops/v1/overview/money`                              | `getOpsMoney`              | `ops:console:access`      | None                      |
-| `GET /api/ops/v1/kyc/applications`                            | `listKycReviewQueue`       | `ops:kyc:read`            | None                      |
-| `GET /api/ops/v1/kyc/applications/{applicationId}`            | `getKycApplication`        | `ops:kyc:read`            | None                      |
-| `POST /api/ops/v1/kyc/applications/{applicationId}/decision`  | `decideKycApplication`     | `ops:kyc:decide`          | None                      |
-| `GET /api/ops/v1/kyb/applications`                            | `listKybApplications`      | `ops:kyb:read`            | None                      |
-| `GET /api/ops/v1/kyb/applications/{applicationId}`            | `getKybApplication`        | `ops:kyb:read`            | None                      |
-| `POST /api/ops/v1/kyb/applications/{applicationId}/decision`  | `decideKybApplication`     | `ops:kyb:decide`          | None                      |
-| `GET /api/ops/v1/holds`                                       | `listHolds`                | `ops:holds:read`          | None                      |
-| `GET /api/ops/v1/holds/{holdId}`                              | `getHold`                  | `ops:holds:read`          | None                      |
-| `POST /api/ops/v1/holds/{holdId}/release`                     | `releaseHold`              | `ops:holds:decide`        | `ops:hold:release`        |
-| `POST /api/ops/v1/holds/{holdId}/reject`                      | `rejectHold`               | `ops:holds:decide`        | None                      |
-| `GET /api/ops/v1/travel-rule`                                 | `listTravelRule`           | `ops:travel-rule:read`    | None                      |
-| `GET /api/ops/v1/travel-rule/{transferId}`                    | `getTravelRule`            | `ops:travel-rule:read`    | None                      |
-| `POST /api/ops/v1/travel-rule/{transferId}/approve`           | `approveTravelRule`        | `ops:travel-rule:decide`  | `ops:travel-rule:approve` |
-| `POST /api/ops/v1/travel-rule/{transferId}/reject`            | `rejectTravelRule`         | `ops:travel-rule:decide`  | None                      |
-| `POST /api/ops/v1/travel-rule/{transferId}/ask-again`         | `askTravelRuleAgain`       | `ops:travel-rule:decide`  | None                      |
-| `GET /api/ops/v1/approvals`                                   | `listApprovals`            | `ops:approvals:read`      | None                      |
-| `GET /api/ops/v1/approvals/{approvalId}`                      | `getApproval`              | `ops:approvals:read`      | None                      |
-| `POST /api/ops/v1/approvals/{approvalId}/approve`             | `approveApproval`          | `ops:approvals:decide`    | `ops:approval:decide`     |
-| `POST /api/ops/v1/approvals/{approvalId}/decline`             | `declineApproval`          | `ops:approvals:decide`    | None                      |
-| `GET /api/ops/v1/transfers`                                   | `listOpsTransfers`         | `ops:transfers:read`      | None                      |
-| `GET /api/ops/v1/transfers/{transferId}`                      | `getOpsTransfer`           | `ops:transfers:read`      | None                      |
-| `POST /api/ops/v1/transfers/{transferId}/resolve`             | `resolveTransfer`          | `ops:transfers:resolve`   | `ops:transfer:resolve`    |
-| `GET /api/ops/v1/customers/{customerId}/limits`               | `getCustomerLimits`        | `ops:limits:read`         | None                      |
-| `POST /api/ops/v1/customers/{customerId}/level`               | `changeCustomerLevel`      | `ops:limits:change`       | `ops:limits:change`       |
-| `GET /api/ops/v1/reconciliation/statements`                   | `listReconStatements`      | `ops:recon:read`          | None                      |
-| `GET /api/ops/v1/reconciliation/statements/{statementId}`     | `getReconStatement`        | `ops:recon:read`          | None                      |
-| `GET /api/ops/v1/reconciliation/breaks`                       | `listReconBreaks`          | `ops:recon:read`          | None                      |
-| `GET /api/ops/v1/reconciliation/breaks/{breakId}`             | `getReconBreak`            | `ops:recon:read`          | None                      |
-| `POST /api/ops/v1/reconciliation/breaks/{breakId}/resolve`    | `resolveReconBreak`        | `ops:recon:resolve`       | `ops:recon:resolve`       |
-| `GET /api/ops/v1/orders`                                      | `listOpsOrders`            | `ops:orders:read`         | None                      |
-| `GET /api/ops/v1/orders/{orderId}`                            | `getOpsOrder`              | `ops:orders:read`         | None                      |
-| `POST /api/ops/v1/orders/{orderId}/cancel-at-broker`          | `cancelOrderAtBroker`      | `ops:orders:resolve`      | `ops:order:resolve`       |
-| `GET /api/ops/v1/conversions`                                 | `listOpsConversions`       | `ops:orders:read`         | None                      |
-| `GET /api/ops/v1/conversions/{conversionId}`                  | `getOpsConversion`         | `ops:orders:read`         | None                      |
-| `POST /api/ops/v1/conversions/{conversionId}/poll-again`      | `pollConversionAgain`      | `ops:orders:resolve`      | None                      |
-| `GET /api/ops/v1/customers`                                   | `listOpsCustomers`         | `ops:customers:read`      | None                      |
-| `POST /api/ops/v1/customers/search`                           | `searchOpsCustomers`       | `ops:customers:read`      | None                      |
-| `GET /api/ops/v1/customers/{customerId}`                      | `getOpsCustomer`           | `ops:customers:read`      | None                      |
-| `POST /api/ops/v1/customers/{customerId}/freeze`              | `freezeCustomer`           | `ops:customers:freeze`    | `ops:customer:freeze`     |
-| `POST /api/ops/v1/customers/{customerId}/unfreeze`            | `unfreezeCustomer`         | `ops:customers:unfreeze`  | `ops:customer:unfreeze`   |
-| `GET /api/ops/v1/alerts`                                      | `listAlerts`               | `ops:alerts:read`         | None                      |
-| `GET /api/ops/v1/alerts/watch`                                | `getAlertWatch`            | `ops:alerts:read`         | None                      |
-| `POST /api/ops/v1/alerts/{alertId}/take`                      | `takeAlert`                | `ops:alerts:take`         | None                      |
-| `GET /api/ops/v1/outbox/summary`                              | `getOutboxSummary`         | `ops:outbox:read`         | None                      |
-| `GET /api/ops/v1/outbox/events`                               | `listOutboxEvents`         | `ops:outbox:read`         | None                      |
-| `GET /api/ops/v1/outbox/events/{eventId}`                     | `getOutboxEvent`           | `ops:outbox:read`         | None                      |
-| `POST /api/ops/v1/outbox/events/{eventId}/requeue`            | `requeueOutboxEvent`       | `ops:outbox:manage`       | `ops:outbox:requeue`      |
-| `GET /api/ops/v1/switches`                                    | `listOutboxSwitches`       | `ops:outbox:read`         | None                      |
-| `PUT /api/ops/v1/switches/{key}`                              | `setOutboxSwitch`          | `ops:outbox:manage`       | `ops:outbox:switch`       |
-| `GET /api/ops/v1/ledger/health`                               | `getLedgerHealth`          | `ops:ledger:read`         | None                      |
-| `GET /api/ops/v1/ledger/journals`                             | `listJournals`             | `ops:ledger:read`         | None                      |
-| `GET /api/ops/v1/ledger/journals/{journalId}`                 | `getJournal`               | `ops:ledger:read`         | None                      |
-| `GET /api/ops/v1/audit`                                       | `listAuditEntries`         | `ops:audit:read`          | None                      |
-| `GET /api/ops/v1/audit/{auditId}`                             | `getAuditEntry`            | `ops:audit:read`          | None                      |
-| `GET /api/ops/v1/users`                                       | `listUsers`                | `ops:users:read`          | None                      |
-| `POST /api/ops/v1/users/{userId}/roles`                       | `assignRoles`              | `ops:roles:assign`        | `ops:role:assign`         |
-| `GET /api/ops/v1/api-keys`                                    | `listApiKeys`              | `ops:integrations:read`   | None                      |
-| `GET /api/ops/v1/api-keys/{keyId}`                            | `getApiKey`                | `ops:integrations:read`   | None                      |
-| `POST /api/ops/v1/api-keys`                                   | `createApiKey`             | `ops:integrations:manage` | `api_key:create`          |
-| `POST /api/ops/v1/api-keys/{keyId}/rotate`                    | `rotateApiKey`             | `ops:integrations:manage` | `api_key:rotate`          |
-| `POST /api/ops/v1/api-keys/{keyId}/revoke`                    | `revokeApiKey`             | `ops:integrations:manage` | None                      |
-| `GET /api/ops/v1/webhooks`                                    | `listWebhookEndpoints`     | `ops:integrations:read`   | None                      |
-| `GET /api/ops/v1/webhooks/{endpointId}`                       | `getWebhookEndpoint`       | `ops:integrations:read`   | None                      |
-| `POST /api/ops/v1/webhooks`                                   | `createWebhookEndpoint`    | `ops:integrations:manage` | `webhook:manage`          |
-| `POST /api/ops/v1/webhooks/{endpointId}/rotate-secret`        | `rotateWebhookSecret`      | `ops:integrations:manage` | `webhook:manage`          |
-| `POST /api/ops/v1/webhooks/{endpointId}/status`               | `setWebhookEndpointStatus` | `ops:integrations:manage` | None                      |
-| `GET /api/ops/v1/webhooks/{endpointId}/deliveries`            | `listWebhookDeliveries`    | `ops:integrations:read`   | None                      |
-| `GET /api/ops/v1/webhook-deliveries/{deliveryId}`             | `getWebhookDelivery`       | `ops:integrations:read`   | None                      |
-| `POST /api/ops/v1/webhook-deliveries/{deliveryId}/send-again` | `sendWebhookAgain`         | `ops:integrations:manage` | None                      |
+| Route                                                          | Operation                  | Permission                 | Step-up                    |
+| -------------------------------------------------------------- | -------------------------- | -------------------------- | -------------------------- |
+| `GET /api/ops/v1/overview`                                     | `getOpsOverview`           | `ops:console:access`       | None                       |
+| `GET /api/ops/v1/overview/money`                               | `getOpsMoney`              | `ops:console:access`       | None                       |
+| `GET /api/ops/v1/kyc/applications`                             | `listKycReviewQueue`       | `ops:kyc:read`             | None                       |
+| `GET /api/ops/v1/kyc/applications/{applicationId}`             | `getKycApplication`        | `ops:kyc:read`             | None                       |
+| `POST /api/ops/v1/kyc/applications/{applicationId}/decision`   | `decideKycApplication`     | `ops:kyc:decide`           | None                       |
+| `GET /api/ops/v1/kyb/applications`                             | `listKybApplications`      | `ops:kyb:read`             | None                       |
+| `GET /api/ops/v1/kyb/applications/{applicationId}`             | `getKybApplication`        | `ops:kyb:read`             | None                       |
+| `POST /api/ops/v1/kyb/applications/{applicationId}/decision`   | `decideKybApplication`     | `ops:kyb:decide`           | None                       |
+| `GET /api/ops/v1/holds`                                        | `listHolds`                | `ops:holds:read`           | None                       |
+| `GET /api/ops/v1/holds/{holdId}`                               | `getHold`                  | `ops:holds:read`           | None                       |
+| `POST /api/ops/v1/holds/{holdId}/release`                      | `releaseHold`              | `ops:holds:decide`         | `ops:hold:release`         |
+| `POST /api/ops/v1/holds/{holdId}/reject`                       | `rejectHold`               | `ops:holds:decide`         | None                       |
+| `GET /api/ops/v1/travel-rule`                                  | `listTravelRule`           | `ops:travel-rule:read`     | None                       |
+| `GET /api/ops/v1/travel-rule/{transferId}`                     | `getTravelRule`            | `ops:travel-rule:read`     | None                       |
+| `POST /api/ops/v1/travel-rule/{transferId}/approve`            | `approveTravelRule`        | `ops:travel-rule:decide`   | `ops:travel-rule:approve`  |
+| `POST /api/ops/v1/travel-rule/{transferId}/reject`             | `rejectTravelRule`         | `ops:travel-rule:decide`   | None                       |
+| `POST /api/ops/v1/travel-rule/{transferId}/ask-again`          | `askTravelRuleAgain`       | `ops:travel-rule:decide`   | None                       |
+| `GET /api/ops/v1/approvals`                                    | `listApprovals`            | `ops:approvals:read`       | None                       |
+| `GET /api/ops/v1/approvals/{approvalId}`                       | `getApproval`              | `ops:approvals:read`       | None                       |
+| `POST /api/ops/v1/approvals/{approvalId}/approve`              | `approveApproval`          | `ops:approvals:decide`     | `ops:approval:decide`      |
+| `POST /api/ops/v1/approvals/{approvalId}/decline`              | `declineApproval`          | `ops:approvals:decide`     | None                       |
+| `GET /api/ops/v1/transfers`                                    | `listOpsTransfers`         | `ops:transfers:read`       | None                       |
+| `GET /api/ops/v1/transfers/{transferId}`                       | `getOpsTransfer`           | `ops:transfers:read`       | None                       |
+| `POST /api/ops/v1/transfers/{transferId}/resolve`              | `resolveTransfer`          | `ops:transfers:resolve`    | `ops:transfer:resolve`     |
+| `GET /api/ops/v1/customers/{customerId}/limits`                | `getCustomerLimits`        | `ops:limits:read`          | None                       |
+| `POST /api/ops/v1/customers/{customerId}/level`                | `changeCustomerLevel`      | `ops:limits:change`        | `ops:limits:change`        |
+| `GET /api/ops/v1/reconciliation/statements`                    | `listReconStatements`      | `ops:recon:read`           | None                       |
+| `GET /api/ops/v1/reconciliation/statements/{statementId}`      | `getReconStatement`        | `ops:recon:read`           | None                       |
+| `GET /api/ops/v1/reconciliation/breaks`                        | `listReconBreaks`          | `ops:recon:read`           | None                       |
+| `GET /api/ops/v1/reconciliation/breaks/{breakId}`              | `getReconBreak`            | `ops:recon:read`           | None                       |
+| `POST /api/ops/v1/reconciliation/breaks/{breakId}/resolve`     | `resolveReconBreak`        | `ops:recon:resolve`        | `ops:recon:resolve`        |
+| `GET /api/ops/v1/orders`                                       | `listOpsOrders`            | `ops:orders:read`          | None                       |
+| `GET /api/ops/v1/orders/{orderId}`                             | `getOpsOrder`              | `ops:orders:read`          | None                       |
+| `POST /api/ops/v1/orders/{orderId}/cancel-at-broker`           | `cancelOrderAtBroker`      | `ops:orders:resolve`       | `ops:order:resolve`        |
+| `GET /api/ops/v1/conversions`                                  | `listOpsConversions`       | `ops:orders:read`          | None                       |
+| `GET /api/ops/v1/conversions/{conversionId}`                   | `getOpsConversion`         | `ops:orders:read`          | None                       |
+| `POST /api/ops/v1/conversions/{conversionId}/poll-again`       | `pollConversionAgain`      | `ops:orders:resolve`       | None                       |
+| `GET /api/ops/v1/customers`                                    | `listOpsCustomers`         | `ops:customers:read`       | None                       |
+| `POST /api/ops/v1/customers/search`                            | `searchOpsCustomers`       | `ops:customers:read`       | None                       |
+| `GET /api/ops/v1/customers/{customerId}`                       | `getOpsCustomer`           | `ops:customers:read`       | None                       |
+| `POST /api/ops/v1/customers/{customerId}/freeze`               | `freezeCustomer`           | `ops:customers:freeze`     | `ops:customer:freeze`      |
+| `POST /api/ops/v1/customers/{customerId}/unfreeze`             | `unfreezeCustomer`         | `ops:customers:unfreeze`   | `ops:customer:unfreeze`    |
+| `POST /api/ops/v1/customers/{customerId}/second-factor/remove` | `removeSecondFactor`       | `ops:second-factor:remove` | `ops:second-factor:remove` |
+| `GET /api/ops/v1/alerts`                                       | `listAlerts`               | `ops:alerts:read`          | None                       |
+| `GET /api/ops/v1/alerts/watch`                                 | `getAlertWatch`            | `ops:alerts:read`          | None                       |
+| `POST /api/ops/v1/alerts/{alertId}/take`                       | `takeAlert`                | `ops:alerts:take`          | None                       |
+| `GET /api/ops/v1/outbox/summary`                               | `getOutboxSummary`         | `ops:outbox:read`          | None                       |
+| `GET /api/ops/v1/outbox/events`                                | `listOutboxEvents`         | `ops:outbox:read`          | None                       |
+| `GET /api/ops/v1/outbox/events/{eventId}`                      | `getOutboxEvent`           | `ops:outbox:read`          | None                       |
+| `POST /api/ops/v1/outbox/events/{eventId}/requeue`             | `requeueOutboxEvent`       | `ops:outbox:manage`        | `ops:outbox:requeue`       |
+| `GET /api/ops/v1/switches`                                     | `listOutboxSwitches`       | `ops:outbox:read`          | None                       |
+| `PUT /api/ops/v1/switches/{key}`                               | `setOutboxSwitch`          | `ops:outbox:manage`        | `ops:outbox:switch`        |
+| `GET /api/ops/v1/ledger/health`                                | `getLedgerHealth`          | `ops:ledger:read`          | None                       |
+| `GET /api/ops/v1/ledger/journals`                              | `listJournals`             | `ops:ledger:read`          | None                       |
+| `GET /api/ops/v1/ledger/journals/{journalId}`                  | `getJournal`               | `ops:ledger:read`          | None                       |
+| `GET /api/ops/v1/audit`                                        | `listAuditEntries`         | `ops:audit:read`           | None                       |
+| `GET /api/ops/v1/audit/{auditId}`                              | `getAuditEntry`            | `ops:audit:read`           | None                       |
+| `GET /api/ops/v1/users`                                        | `listUsers`                | `ops:users:read`           | None                       |
+| `POST /api/ops/v1/users/{userId}/roles`                        | `assignRoles`              | `ops:roles:assign`         | `ops:role:assign`          |
+| `GET /api/ops/v1/api-keys`                                     | `listApiKeys`              | `ops:integrations:read`    | None                       |
+| `GET /api/ops/v1/api-keys/{keyId}`                             | `getApiKey`                | `ops:integrations:read`    | None                       |
+| `POST /api/ops/v1/api-keys`                                    | `createApiKey`             | `ops:integrations:manage`  | `api_key:create`           |
+| `POST /api/ops/v1/api-keys/{keyId}/rotate`                     | `rotateApiKey`             | `ops:integrations:manage`  | `api_key:rotate`           |
+| `POST /api/ops/v1/api-keys/{keyId}/revoke`                     | `revokeApiKey`             | `ops:integrations:manage`  | None                       |
+| `GET /api/ops/v1/webhooks`                                     | `listWebhookEndpoints`     | `ops:integrations:read`    | None                       |
+| `GET /api/ops/v1/webhooks/{endpointId}`                        | `getWebhookEndpoint`       | `ops:integrations:read`    | None                       |
+| `POST /api/ops/v1/webhooks`                                    | `createWebhookEndpoint`    | `ops:integrations:manage`  | `webhook:manage`           |
+| `POST /api/ops/v1/webhooks/{endpointId}/rotate-secret`         | `rotateWebhookSecret`      | `ops:integrations:manage`  | `webhook:manage`           |
+| `POST /api/ops/v1/webhooks/{endpointId}/status`                | `setWebhookEndpointStatus` | `ops:integrations:manage`  | None                       |
+| `GET /api/ops/v1/webhooks/{endpointId}/deliveries`             | `listWebhookDeliveries`    | `ops:integrations:read`    | None                       |
+| `GET /api/ops/v1/webhook-deliveries/{deliveryId}`              | `getWebhookDelivery`       | `ops:integrations:read`    | None                       |
+| `POST /api/ops/v1/webhook-deliveries/{deliveryId}/send-again`  | `sendWebhookAgain`         | `ops:integrations:manage`  | None                       |
 
 ## Gates and actions
 

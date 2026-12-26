@@ -49,6 +49,7 @@ import { OrderRefusedError } from '~server/orders/errors'
 import { listOpsOrders } from '~server/orders/ops-read'
 import { quotesAt } from '~server/orders/quotes'
 import { holdingsView, type Holding } from '~server/portfolio'
+import { secondFactorActions } from '~server/recovery/ops-second-factor'
 import {
   destinationView,
   listDestinations,
@@ -540,6 +541,19 @@ async function pageOf(
       auth,
     }),
     actions: await customerActions(tx, customer, viewer),
+    secondFactor: {
+      approval: await recordApproval(tx, {
+        action: 'second_factor.remove',
+        subjectId: customer.id,
+        second: { needed: true, because: null },
+        auth,
+      }),
+      actions: await secondFactorActions(tx, {
+        customer,
+        hasSecondFactor: user?.twoFactorEnabled ?? false,
+        viewer,
+      }),
+    },
     auditTrail: await auditTrail(tx, {
       targetType: 'customer',
       targetId: customer.id,

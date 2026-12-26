@@ -36,6 +36,9 @@ export const stepUpRoutes = {
   '/api/ops/v1/customers/{customerId}/unfreeze': {
     post: 'ops:customer:unfreeze',
   },
+  '/api/ops/v1/customers/{customerId}/second-factor/remove': {
+    post: 'ops:second-factor:remove',
+  },
   '/api/ops/v1/reconciliation/breaks/{breakId}/resolve': {
     post: 'ops:recon:resolve',
   },

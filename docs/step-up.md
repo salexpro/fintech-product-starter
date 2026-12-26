@@ -24,28 +24,29 @@ for one payment in
 
 From `src/domain/step-up/policy.ts`:
 
-| Scope                     | A grant lasts | Covers                           |
-| ------------------------- | ------------- | -------------------------------- |
-| `withdrawal:create`       | 300 seconds   | The one request it was asked for |
-| `destination:add`         | 300 seconds   | The one request it was asked for |
-| `api_key:create`          | 300 seconds   | Every write in the window        |
-| `api_key:rotate`          | 300 seconds   | Every write in the window        |
-| `security:change`         | 600 seconds   | Every write in the window        |
-| `ops:hold:release`        | 300 seconds   | The one request it was asked for |
-| `ops:role:assign`         | 300 seconds   | The one request it was asked for |
-| `ops:outbox:switch`       | 600 seconds   | Every write in the window        |
-| `ops:transfer:resolve`    | 300 seconds   | The one request it was asked for |
-| `ops:order:resolve`       | 300 seconds   | The one request it was asked for |
-| `ops:recon:resolve`       | 600 seconds   | Every write in the window        |
-| `ops:outbox:requeue`      | 300 seconds   | The one request it was asked for |
-| `webhook:manage`          | 300 seconds   | Every write in the window        |
-| `passkey:add`             | 300 seconds   | The next write, whichever it is  |
-| `backup_codes:renew`      | 300 seconds   | The next write, whichever it is  |
-| `ops:travel-rule:approve` | 300 seconds   | The one request it was asked for |
-| `ops:approval:decide`     | 300 seconds   | The one request it was asked for |
-| `ops:limits:change`       | 300 seconds   | The one request it was asked for |
-| `ops:customer:freeze`     | 300 seconds   | The one request it was asked for |
-| `ops:customer:unfreeze`   | 300 seconds   | The one request it was asked for |
+| Scope                      | A grant lasts | Covers                           |
+| -------------------------- | ------------- | -------------------------------- |
+| `withdrawal:create`        | 300 seconds   | The one request it was asked for |
+| `destination:add`          | 300 seconds   | The one request it was asked for |
+| `api_key:create`           | 300 seconds   | Every write in the window        |
+| `api_key:rotate`           | 300 seconds   | Every write in the window        |
+| `security:change`          | 600 seconds   | Every write in the window        |
+| `ops:hold:release`         | 300 seconds   | The one request it was asked for |
+| `ops:role:assign`          | 300 seconds   | The one request it was asked for |
+| `ops:outbox:switch`        | 600 seconds   | Every write in the window        |
+| `ops:transfer:resolve`     | 300 seconds   | The one request it was asked for |
+| `ops:order:resolve`        | 300 seconds   | The one request it was asked for |
+| `ops:recon:resolve`        | 600 seconds   | Every write in the window        |
+| `ops:outbox:requeue`       | 300 seconds   | The one request it was asked for |
+| `webhook:manage`           | 300 seconds   | Every write in the window        |
+| `passkey:add`              | 300 seconds   | The next write, whichever it is  |
+| `backup_codes:renew`       | 300 seconds   | The next write, whichever it is  |
+| `ops:travel-rule:approve`  | 300 seconds   | The one request it was asked for |
+| `ops:approval:decide`      | 300 seconds   | The one request it was asked for |
+| `ops:limits:change`        | 300 seconds   | The one request it was asked for |
+| `ops:customer:freeze`      | 300 seconds   | The one request it was asked for |
+| `ops:customer:unfreeze`    | 300 seconds   | The one request it was asked for |
+| `ops:second-factor:remove` | 300 seconds   | The one request it was asked for |
 
 A grant for one request, or for the next write, is spent by it.
 
@@ -119,30 +120,31 @@ test keeps both true
 
 These routes use step-up in this version:
 
-| Route                                                      | Scope                     | What it does                                                   |
-| ---------------------------------------------------------- | ------------------------- | -------------------------------------------------------------- |
-| `POST /api/v1/me/sessions/revoke-others`                   | `security:change`         | Signs out the person's other places                            |
-| `POST /api/v1/me/passkeys/options`                         | `passkey:add`             | Starts adding a passkey, one code per passkey                  |
-| `POST /api/v1/me/passkeys/{passkeyId}/remove`              | `security:change`         | Removes a passkey                                              |
-| `POST /api/v1/me/backup-codes`                             | `backup_codes:renew`      | Makes new backup codes, one code per set                       |
-| `POST /api/v1/withdrawals`                                 | `withdrawal:create`       | Sends money out, one code per send                             |
-| `POST /api/v1/destinations`                                | `destination:add`         | Adds an address to send ACUSD to                               |
-| `POST /api/ops/v1/users/{userId}/roles`                    | `ops:role:assign`         | Changes a member of staff's roles                              |
-| `POST /api/ops/v1/holds/{holdId}/release`                  | `ops:hold:release`        | Releases a screening hold                                      |
-| `POST /api/ops/v1/travel-rule/{transferId}/approve`        | `ops:travel-rule:approve` | Approves a Travel Rule record, which sends a withdrawal on     |
-| `POST /api/ops/v1/approvals/{approvalId}/approve`          | `ops:approval:decide`     | Approves what another person asked for, and does it            |
-| `POST /api/ops/v1/transfers/{transferId}/resolve`          | `ops:transfer:resolve`    | Resolves a parked transfer, one code per write                 |
-| `POST /api/ops/v1/customers/{customerId}/level`            | `ops:limits:change`       | Changes how much a customer may move, one code per change      |
-| `POST /api/ops/v1/orders/{orderId}/cancel-at-broker`       | `ops:order:resolve`       | Ends a stuck order at the broker, one code per write           |
-| `POST /api/ops/v1/customers/{customerId}/freeze`           | `ops:customer:freeze`     | Freezes an account, one code per account                       |
-| `POST /api/ops/v1/customers/{customerId}/unfreeze`         | `ops:customer:unfreeze`   | Asks a second person to let a frozen account go on             |
-| `POST /api/ops/v1/reconciliation/breaks/{breakId}/resolve` | `ops:recon:resolve`       | Ends a difference with the bank. It moves no money             |
-| `POST /api/ops/v1/outbox/events/{eventId}/requeue`         | `ops:outbox:requeue`      | Puts a dead outbox event back in the queue                     |
-| `PUT /api/ops/v1/switches/{key}`                           | `ops:outbox:switch`       | Turns the emergency stop or the pause of one handler on or off |
-| `POST /api/ops/v1/api-keys`                                | `api_key:create`          | Makes an API key for the partner API                           |
-| `POST /api/ops/v1/api-keys/{keyId}/rotate`                 | `api_key:rotate`          | Gives an API key a new secret                                  |
-| `POST /api/ops/v1/webhooks`                                | `webhook:manage`          | Adds a webhook endpoint                                        |
-| `POST /api/ops/v1/webhooks/{endpointId}/rotate-secret`     | `webhook:manage`          | Gives a webhook endpoint a new signing secret                  |
+| Route                                                          | Scope                      | What it does                                                   |
+| -------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------- |
+| `POST /api/v1/me/sessions/revoke-others`                       | `security:change`          | Signs out the person's other places                            |
+| `POST /api/v1/me/passkeys/options`                             | `passkey:add`              | Starts adding a passkey, one code per passkey                  |
+| `POST /api/v1/me/passkeys/{passkeyId}/remove`                  | `security:change`          | Removes a passkey                                              |
+| `POST /api/v1/me/backup-codes`                                 | `backup_codes:renew`       | Makes new backup codes, one code per set                       |
+| `POST /api/v1/withdrawals`                                     | `withdrawal:create`        | Sends money out, one code per send                             |
+| `POST /api/v1/destinations`                                    | `destination:add`          | Adds an address to send ACUSD to                               |
+| `POST /api/ops/v1/users/{userId}/roles`                        | `ops:role:assign`          | Changes a member of staff's roles                              |
+| `POST /api/ops/v1/holds/{holdId}/release`                      | `ops:hold:release`         | Releases a screening hold                                      |
+| `POST /api/ops/v1/travel-rule/{transferId}/approve`            | `ops:travel-rule:approve`  | Approves a Travel Rule record, which sends a withdrawal on     |
+| `POST /api/ops/v1/approvals/{approvalId}/approve`              | `ops:approval:decide`      | Approves what another person asked for, and does it            |
+| `POST /api/ops/v1/transfers/{transferId}/resolve`              | `ops:transfer:resolve`     | Resolves a parked transfer, one code per write                 |
+| `POST /api/ops/v1/customers/{customerId}/level`                | `ops:limits:change`        | Changes how much a customer may move, one code per change      |
+| `POST /api/ops/v1/orders/{orderId}/cancel-at-broker`           | `ops:order:resolve`        | Ends a stuck order at the broker, one code per write           |
+| `POST /api/ops/v1/customers/{customerId}/freeze`               | `ops:customer:freeze`      | Freezes an account, one code per account                       |
+| `POST /api/ops/v1/customers/{customerId}/unfreeze`             | `ops:customer:unfreeze`    | Asks a second person to let a frozen account go on             |
+| `POST /api/ops/v1/customers/{customerId}/second-factor/remove` | `ops:second-factor:remove` | Asks a second person to take a second factor away              |
+| `POST /api/ops/v1/reconciliation/breaks/{breakId}/resolve`     | `ops:recon:resolve`        | Ends a difference with the bank. It moves no money             |
+| `POST /api/ops/v1/outbox/events/{eventId}/requeue`             | `ops:outbox:requeue`       | Puts a dead outbox event back in the queue                     |
+| `PUT /api/ops/v1/switches/{key}`                               | `ops:outbox:switch`        | Turns the emergency stop or the pause of one handler on or off |
+| `POST /api/ops/v1/api-keys`                                    | `api_key:create`           | Makes an API key for the partner API                           |
+| `POST /api/ops/v1/api-keys/{keyId}/rotate`                     | `api_key:rotate`           | Gives an API key a new secret                                  |
+| `POST /api/ops/v1/webhooks`                                    | `webhook:manage`           | Adds a webhook endpoint                                        |
+| `POST /api/ops/v1/webhooks/{endpointId}/rotate-secret`         | `webhook:manage`           | Gives a webhook endpoint a new signing secret                  |
 
 Removing an address, rejecting a hold and rejecting a Travel Rule record
 need no code, and neither does declining a request: none lets money out. Asking again about a record needs

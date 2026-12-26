@@ -4,6 +4,7 @@ import type { ScreeningDirection } from '../compliance/screening'
 import type { LevelNote } from '../limits/level-gate'
 import type { LimitLevel } from '../limits/levels'
 import type { FreezeReason, UnfreezeReason } from '../customers/freeze'
+import type { IdentityRecheck } from '../recovery/second-factor'
 import { defineStateMachine } from '../shared/state-machine'
 import type { TransferExit, TransferResolveNote } from '../transfers/ops-gate'
 import type { TransferState } from '../transfers/states'
@@ -12,8 +13,8 @@ import type { TravelRuleApproveNote } from '../travel-rule/ops-gate'
 
 /**
  * A request for a second person's approval: one member of staff asks
- * for an action that moves money, gives staff access or lets a frozen
- * account go on, and another one confirms it. Nothing happens to the
+ * for an action that moves money, gives staff access, lets a frozen account
+ * go on or takes a second factor away, and another one confirms it. Nothing happens to the
  * record until then.
  *
  * What needs one is in policy.ts, and who may confirm it in gate.ts.
@@ -28,6 +29,7 @@ export const APPROVAL_ACTIONS = [
   'role.grant',
   'level.raise',
   'customer.unfreeze',
+  'second_factor.remove',
 ] as const
 export type ApprovalAction = (typeof APPROVAL_ACTIONS)[number]
 
@@ -39,6 +41,7 @@ export const APPROVAL_SUBJECTS = {
   'role.grant': 'user',
   'level.raise': 'customer',
   'customer.unfreeze': 'customer',
+  'second_factor.remove': 'customer',
 } as const satisfies Record<ApprovalAction, string>
 export type ApprovalSubjectType =
   (typeof APPROVAL_SUBJECTS)[keyof typeof APPROVAL_SUBJECTS]
@@ -158,5 +161,12 @@ export type ApprovalAsk =
         reason: UnfreezeReason
         /** Why it was frozen, when a person froze it. */
         frozenFor: FreezeReason | null
+      }
+    }
+  | {
+      action: 'second_factor.remove'
+      payload: {
+        /** How the person who asked knows that it is the customer. */
+        checked: IdentityRecheck
       }
     }

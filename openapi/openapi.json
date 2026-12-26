@@ -12308,6 +12308,208 @@
         }
       }
     },
+    "/api/ops/v1/customers/{customerId}/second-factor/remove": {
+      "post": {
+        "operationId": "removeSecondFactor",
+        "summary": "Ask to take a customer's second factor away",
+        "description": "For somebody who lost the phone and has no backup code, after their identity was checked again. Files a request for a second person, always, and changes nothing. Once somebody else approves it, the authenticator app, the backup codes and the passkeys stop working, every session ends, nothing leaves the account for a day, and the customer is told by mail. The password stays, so staff cannot get in either. The request lapses if the customer gets back in by themselves first.",
+        "tags": ["Ops"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-permission": "ops:second-factor:remove",
+        "x-step-up": "ops:second-factor:remove",
+        "x-idempotent": true,
+        "x-rate-limit": {
+          "limit": 30,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customerId",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "The id of the customer."
+            },
+            "required": true,
+            "description": "The id of the customer."
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+            },
+            "required": true,
+            "description": "A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expectedVersion": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "description": "The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed."
+                  },
+                  "checked": {
+                    "$ref": "#/components/schemas/IdentityRecheck"
+                  }
+                },
+                "required": ["expectedVersion", "checked"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Filed for a second person. Nothing has changed yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "customer": {
+                      "$ref": "#/components/schemas/OpsCustomerSummary"
+                    },
+                    "approvalId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "description": "The request that waits."
+                    }
+                  },
+                  "required": ["customer", "approvalId"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JSON`: The body is not valid JSON.\n\n`IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.\n\n`IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.\n\n`STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`CROSS_SITE_REQUEST`: A browser sent this write from another site.\n\n`OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.\n\n`FORBIDDEN`: The caller's role does not hold the permission.\n\n`RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.\n\n`STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.\n\n`DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.\n\n`DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND`: There is no customer with this id, or it is your own account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.\n\n`CUSTOMER_CLOSED`: The account is closed, and a closed account stays closed.\n\n`NO_SECOND_FACTOR`: The customer has no second factor.\n\n`APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`UNSUPPORTED_MEDIA_TYPE`: The body is not application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.\n\n`DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.\n\n`DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ops/v1/reconciliation/statements": {
       "get": {
         "operationId": "listReconStatements",
@@ -19804,7 +20006,8 @@
           "ops:limits:change",
           "ops:customer:freeze",
           "ops:customer:unfreeze",
-          "backup_codes:renew"
+          "backup_codes:renew",
+          "ops:second-factor:remove"
         ],
         "description": "What a step-up verification is for."
       },
@@ -19830,7 +20033,7 @@
             "additionalProperties": {}
           }
         },
-        "description": "The one request the person approves. Needed for a scope whose grant covers one request: `withdrawal:create`, `destination:add`, `ops:hold:release`, `ops:role:assign`, `ops:transfer:resolve`, `ops:order:resolve`, `ops:outbox:requeue`, `ops:travel-rule:approve`, `ops:approval:decide`, `ops:limits:change`, `ops:customer:freeze`, `ops:customer:unfreeze`. The grant is good for exactly this: another amount, payee or record is answered STEP_UP_REQUIRED. Not read for the other scopes."
+        "description": "The one request the person approves. Needed for a scope whose grant covers one request: `withdrawal:create`, `destination:add`, `ops:hold:release`, `ops:role:assign`, `ops:transfer:resolve`, `ops:order:resolve`, `ops:outbox:requeue`, `ops:travel-rule:approve`, `ops:approval:decide`, `ops:limits:change`, `ops:customer:freeze`, `ops:customer:unfreeze`, `ops:second-factor:remove`. The grant is good for exactly this: another amount, payee or record is answered STEP_UP_REQUIRED. Not read for the other scopes."
       },
       "PasskeyAssertion": {
         "type": "object",
@@ -20560,6 +20763,11 @@
         ],
         "description": "Why a frozen account may go on, from a fixed list."
       },
+      "IdentityRecheck": {
+        "type": "string",
+        "enum": ["DOCUMENT_ON_VIDEO", "IDENTITY_PROVIDER", "IN_PERSON"],
+        "description": "How the person who asks knows that it is the customer, from a fixed list."
+      },
       "ReconBreakState": {
         "type": "string",
         "enum": ["open", "cleared", "resolved"],
@@ -20900,6 +21108,7 @@
           "ops:customers:read",
           "ops:customers:freeze",
           "ops:customers:unfreeze",
+          "ops:second-factor:remove",
           "ops:kyc:read",
           "ops:kyc:decide",
           "ops:kyb:read",
@@ -28092,6 +28301,20 @@
           "actions": {
             "$ref": "#/components/schemas/CustomerActions"
           },
+          "secondFactor": {
+            "type": "object",
+            "properties": {
+              "approval": {
+                "$ref": "#/components/schemas/RecordApproval"
+              },
+              "actions": {
+                "$ref": "#/components/schemas/SecondFactorActions"
+              }
+            },
+            "required": ["approval", "actions"],
+            "additionalProperties": false,
+            "description": "Taking their second factor away, for somebody who has neither the phone nor a backup code. Always needs a second person."
+          },
           "auditTrail": {
             "anyOf": [
               {
@@ -28125,6 +28348,7 @@
           "timeline",
           "approval",
           "actions",
+          "secondFactor",
           "auditTrail"
         ],
         "additionalProperties": false,
@@ -28395,6 +28619,60 @@
           }
         ],
         "description": "Whether the caller may take one action on the account now, and if not, why. The server asks the same rules when the action is sent.",
+        "type": "object"
+      },
+      "SecondFactorActions": {
+        "type": "object",
+        "properties": {
+          "remove": {
+            "$ref": "#/components/schemas/SecondFactorActionAnswer"
+          }
+        },
+        "required": ["remove"],
+        "additionalProperties": false
+      },
+      "SecondFactorActionAnswer": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": ["allowed"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean",
+                "const": false
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "CUSTOMER_CLOSED",
+                  "NO_SECOND_FACTOR",
+                  "SECOND_FACTOR_REMOVE_NOT_PERMITTED",
+                  "CUSTOMER_OWN_RECORD",
+                  "DEMO_PERSON_FIXED",
+                  "DEMO_OTHER_TOUR"
+                ],
+                "description": "Why not, as a stable code: CUSTOMER_CLOSED, NO_SECOND_FACTOR, SECOND_FACTOR_REMOVE_NOT_PERMITTED, CUSTOMER_OWN_RECORD, DEMO_PERSON_FIXED or DEMO_OTHER_TOUR."
+              },
+              "message": {
+                "type": "string",
+                "description": "The same, in a sentence."
+              }
+            },
+            "required": ["allowed", "reason", "message"],
+            "additionalProperties": false
+          }
+        ],
+        "description": "Whether the caller may take one action on the customer's second factor now, and if not, why. The server asks the same rules when the action is sent.",
         "type": "object"
       },
       "ReconImport": {
@@ -29450,7 +29728,8 @@
               "travel_rule.approve",
               "role.grant",
               "level.raise",
-              "customer.unfreeze"
+              "customer.unfreeze",
+              "second_factor.remove"
             ],
             "description": "What approving does, as a code."
           },
@@ -29573,7 +29852,8 @@
               "travel_rule.approve",
               "role.grant",
               "level.raise",
-              "customer.unfreeze"
+              "customer.unfreeze",
+              "second_factor.remove"
             ],
             "description": "What approving does, as a code."
           },

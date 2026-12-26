@@ -2,6 +2,7 @@ import { permissionsFor } from '~domain/authz/permissions'
 import type { Role } from '~domain/authz/roles'
 import { customerActionGate } from '~domain/customers/ops-gate'
 import { freezeOutcomeOf } from '~domain/customers/under-way'
+import { secondFactorGate } from '~domain/recovery/second-factor-gate'
 import type { OpsConversionSummary } from '~components/ops/conversions/conversions-query'
 import type { OpsOrderSummary } from '~components/ops/orders/orders-query'
 import type { OpsTransferSummary } from '~components/ops/transfers/transfers-query'
@@ -244,6 +245,16 @@ export function customerFor(
       actorId: 'user_morgan',
       customerUserId: 'user_jordan',
     }),
+    secondFactor: {
+      approval: { needed: true, because: null, pending: null },
+      actions: secondFactorGate({
+        customer: { status },
+        hasSecondFactor: patch.user?.secondFactor ?? true,
+        permissions: permissionsFor(roles),
+        actorId: 'user_morgan',
+        customerUserId: 'user_jordan',
+      }),
+    },
     auditTrail: { entries: [], truncated: false },
     ...patch,
   }

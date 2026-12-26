@@ -109,6 +109,13 @@ export function LevelCard({
                 {words}
               </p>
             ))}
+            {data.recoveryHoldUntil && (
+              <p className="text-body-sm text-fg-muted">
+                Nothing leaves until {formatTime(data.recoveryHoldUntil)}. The
+                customer got back into their account a short while ago, and
+                nobody can end this early.
+              </p>
+            )}
             <LevelActions
               limits={data}
               customerName={customerName}

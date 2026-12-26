@@ -38,6 +38,7 @@ table, with why it matters, its code and its page.
 - [Demo mode](demo.md) and [deploying the demo](deploy.md).
 - Runbooks: [an alert came](runbooks/alerts.md),
   [an account was taken over](runbooks/account-takeover.md),
+  [a customer lost phone and codes](runbooks/lost-second-factor.md),
   [background work is stuck](runbooks/stuck-background-work.md),
   [reconciliation](runbooks/reconciliation.md),
   [TigerBeetle](runbooks/tigerbeetle.md),

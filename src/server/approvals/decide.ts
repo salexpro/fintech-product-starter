@@ -10,11 +10,13 @@ import {
 } from '~domain/approvals/gate'
 import {
   APPROVAL_ERROR_CODES,
+  APPROVAL_SUBJECTS,
   type ApprovedRequest,
 } from '~domain/approvals/request'
 import { HOLD_DECIDE_PERMISSION } from '~domain/compliance/gate'
 import { LEVEL_CHANGE_PERMISSION } from '~domain/limits/level-gate'
 import { CUSTOMER_UNFREEZE_PERMISSION } from '~domain/customers/ops-gate'
+import { SECOND_FACTOR_REMOVE_PERMISSION } from '~domain/recovery/second-factor-gate'
 import { TRANSFER_RESOLVE_PERMISSION } from '~domain/transfers/ops-gate'
 import { TRAVEL_RULE_DECIDE_PERMISSION } from '~domain/travel-rule/ops-gate'
 import { API_ERROR_CODES } from '~lib/api/problem'
@@ -47,6 +49,10 @@ import {
   executeLevelChange,
   lockLevel,
 } from '~server/limits/level'
+import {
+  checkSecondFactorRemoval,
+  executeSecondFactorRemoval,
+} from '~server/recovery/ops-second-factor'
 import { lockTransfer } from '~server/transfers/moves'
 import {
   checkTransferResolve,
@@ -120,7 +126,8 @@ async function journeyOf(
   }
   if (row.action !== 'hold.release') {
     // The record of a send goes by its transfer
-    const type = row.action === 'customer.unfreeze' ? 'customer' : 'transfer'
+    const type =
+      APPROVAL_SUBJECTS[row.action] === 'customer' ? 'customer' : 'transfer'
     return journeyCheckOf(db, caller, { type, id: row.subjectId })
   }
   const [hold] = await db
@@ -302,6 +309,29 @@ async function lockAction(
           }),
         execute: (by) =>
           executeUnfreeze(tx, { customer, reason, auth, requestId, ...by }),
+      }
+    }
+    case 'second_factor.remove': {
+      const customer = await lockOpsCustomer(tx, row.subjectId)
+      const { checked } = ask.payload
+      return {
+        permission: SECOND_FACTOR_REMOVE_PERMISSION,
+        check: () =>
+          checkSecondFactorRemoval(tx, {
+            customer,
+            expectedVersion,
+            viewer,
+            auth,
+          }),
+        execute: (by) =>
+          executeSecondFactorRemoval(tx, {
+            customer,
+            checked,
+            auth,
+            now,
+            requestId,
+            ...by,
+          }),
       }
     }
   }

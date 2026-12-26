@@ -5,9 +5,10 @@ amount you set, one person asks for such an action and another person
 approves it. Until then nothing about the record changes.
 
 It is off unless you set `SECOND_APPROVAL_FROM`. The decision is in
-[ADR 0020](../adr/0020-a-second-persons-approval.md). One action is outside the
-setting and always takes two: letting a frozen account go on
-([freezing an account](account-freeze.md)).
+[ADR 0020](../adr/0020-a-second-persons-approval.md). Two actions are outside
+the setting and always take two: letting a frozen account go on
+([freezing an account](account-freeze.md)), and taking a customer's second
+factor away ([recovery](../auth/recovery.md#when-everything-is-lost)).
 
 ## What needs two people
 
@@ -23,6 +24,7 @@ setting and always takes two: letting a frozen account go on
 | Give a role that can act (reviewer, admin)            | Always, while the setting is on | Otherwise one admin makes their own second person        |
 | Put a customer on the level Raised                    | Always, while the setting is on | More can leave from then on, and no amount says how much |
 | Let a frozen account go on                            | Always, also with it off        | Money can leave the account again                        |
+| Take a second factor away                             | Always, also with it off        | A password alone gets in after it                        |
 | Freeze an account                                     | No                              | It only stops money, and cannot wait                     |
 | Reject a hold or a record, ask again about a record   | No                              | Nothing leaves the platform                              |
 | Take a role away, or give Auditor                     | No                              | Taking away must work at once, and an auditor only reads |

@@ -32,6 +32,7 @@ const REQUEST_LABELS: Record<ApprovalAction, string> = {
   'role.grant': 'Give a staff role',
   'level.raise': 'Raise the limits of a customer',
   'customer.unfreeze': 'Let a frozen account go on',
+  'second_factor.remove': 'Take a second factor away',
 }
 
 const METHOD_LABELS: Record<StepUpMethod, string> = {

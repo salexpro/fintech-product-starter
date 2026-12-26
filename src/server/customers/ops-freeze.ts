@@ -14,7 +14,10 @@ import {
   type CustomerActionGate,
   type CustomerOpsAction,
 } from '~domain/customers/ops-gate'
-import { DEMO_PERSON_FIXED_COPY } from '~domain/demo/person-fixed'
+import {
+  DEMO_PERSON_FIXED_COPY,
+  FREEZABLE_PERSONA_ID,
+} from '~domain/demo/person-fixed'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { fileApproval, type ApprovalRow } from '~server/approvals/store'
 import type { AuthAdapter } from '~server/auth/adapter'
@@ -83,9 +86,12 @@ export async function customerActions(
     permissions: viewer.permissions,
     actorId: viewer.id,
     customerUserId: customer.userId,
-    // Both only in demo mode, where a caller has a journey
+    // Both only in demo mode, where a caller has a journey. One of the
+    // shared people is there to be frozen and let go on
     sharedPerson:
-      viewer.journey && isSharedByVisitors(customer.userId)
+      viewer.journey &&
+      customer.userId !== FREEZABLE_PERSONA_ID &&
+      isSharedByVisitors(customer.userId)
         ? DEMO_PERSON_FIXED_COPY.freeze
         : undefined,
     journey: await journeyCheckOf(db, viewer.journey, {

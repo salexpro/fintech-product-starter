@@ -1624,6 +1624,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/ops/v1/customers/{customerId}/second-factor/remove': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ask to take a customer's second factor away
+     * @description For somebody who lost the phone and has no backup code, after their identity was checked again. Files a request for a second person, always, and changes nothing. Once somebody else approves it, the authenticator app, the backup codes and the passkeys stop working, every session ends, nothing leaves the account for a day, and the customer is told by mail. The password stays, so staff cannot get in either. The request lapses if the customer gets back in by themselves first.
+     */
+    post: operations['removeSecondFactor']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/ops/v1/reconciliation/statements': {
     parameters: {
       query?: never
@@ -2530,7 +2550,8 @@ export interface components {
       | 'ops:customer:freeze'
       | 'ops:customer:unfreeze'
       | 'backup_codes:renew'
-    /** @description The one request the person approves. Needed for a scope whose grant covers one request: `withdrawal:create`, `destination:add`, `ops:hold:release`, `ops:role:assign`, `ops:transfer:resolve`, `ops:order:resolve`, `ops:outbox:requeue`, `ops:travel-rule:approve`, `ops:approval:decide`, `ops:limits:change`, `ops:customer:freeze`, `ops:customer:unfreeze`. The grant is good for exactly this: another amount, payee or record is answered STEP_UP_REQUIRED. Not read for the other scopes. */
+      | 'ops:second-factor:remove'
+    /** @description The one request the person approves. Needed for a scope whose grant covers one request: `withdrawal:create`, `destination:add`, `ops:hold:release`, `ops:role:assign`, `ops:transfer:resolve`, `ops:order:resolve`, `ops:outbox:requeue`, `ops:travel-rule:approve`, `ops:approval:decide`, `ops:limits:change`, `ops:customer:freeze`, `ops:customer:unfreeze`, `ops:second-factor:remove`. The grant is good for exactly this: another amount, payee or record is answered STEP_UP_REQUIRED. Not read for the other scopes. */
     ApprovedRequest: {
       /** @description What the path of the request names, such as `holdId`. Left out for a path that names nothing. */
       params?: {
@@ -2857,6 +2878,11 @@ export interface components {
       | 'FROZEN_BY_MISTAKE'
       | 'ORDER_LIFTED'
     /**
+     * @description How the person who asks knows that it is the customer, from a fixed list.
+     * @enum {string}
+     */
+    IdentityRecheck: 'DOCUMENT_ON_VIDEO' | 'IDENTITY_PROVIDER' | 'IN_PERSON'
+    /**
      * @description `open` waits for a person or for the missing side. `cleared`: the missing side came and matched. `resolved`: a person ended it with a reason.
      * @enum {string}
      */
@@ -3117,6 +3143,7 @@ export interface components {
       | 'ops:customers:read'
       | 'ops:customers:freeze'
       | 'ops:customers:unfreeze'
+      | 'ops:second-factor:remove'
       | 'ops:kyc:read'
       | 'ops:kyc:decide'
       | 'ops:kyb:read'
@@ -5442,6 +5469,11 @@ export interface components {
       /** @description Letting a frozen account go on always needs a second person. `pending` is the request that waits. */
       approval: components['schemas']['RecordApproval']
       actions: components['schemas']['CustomerActions']
+      /** @description Taking their second factor away, for somebody who has neither the phone nor a backup code. Always needs a second person. */
+      secondFactor: {
+        approval: components['schemas']['RecordApproval']
+        actions: components['schemas']['SecondFactorActions']
+      }
       /** @description The audit rows about the customer, oldest first. Null without `ops:audit:read`. */
       auditTrail: components['schemas']['AuditTrail'] | null
     }
@@ -5535,6 +5567,32 @@ export interface components {
             | 'CUSTOMER_NOT_FROZEN'
             | 'CUSTOMER_FREEZE_NOT_PERMITTED'
             | 'CUSTOMER_UNFREEZE_NOT_PERMITTED'
+            | 'CUSTOMER_OWN_RECORD'
+            | 'DEMO_PERSON_FIXED'
+            | 'DEMO_OTHER_TOUR'
+          /** @description The same, in a sentence. */
+          message: string
+        }
+    SecondFactorActions: {
+      remove: components['schemas']['SecondFactorActionAnswer']
+    }
+    /** @description Whether the caller may take one action on the customer's second factor now, and if not, why. The server asks the same rules when the action is sent. */
+    SecondFactorActionAnswer:
+      | {
+          /** @constant */
+          allowed: true
+        }
+      | {
+          /** @constant */
+          allowed: false
+          /**
+           * @description Why not, as a stable code: CUSTOMER_CLOSED, NO_SECOND_FACTOR, SECOND_FACTOR_REMOVE_NOT_PERMITTED, CUSTOMER_OWN_RECORD, DEMO_PERSON_FIXED or DEMO_OTHER_TOUR.
+           * @enum {string}
+           */
+          reason:
+            | 'CUSTOMER_CLOSED'
+            | 'NO_SECOND_FACTOR'
+            | 'SECOND_FACTOR_REMOVE_NOT_PERMITTED'
             | 'CUSTOMER_OWN_RECORD'
             | 'DEMO_PERSON_FIXED'
             | 'DEMO_OTHER_TOUR'
@@ -5868,6 +5926,7 @@ export interface components {
         | 'role.grant'
         | 'level.raise'
         | 'customer.unfreeze'
+        | 'second_factor.remove'
       /** @description The action in a few words. */
       title: string
       asset: string | null
@@ -5910,6 +5969,7 @@ export interface components {
         | 'role.grant'
         | 'level.raise'
         | 'customer.unfreeze'
+        | 'second_factor.remove'
       /** @description The action in a few words. */
       title: string
       asset: string | null
@@ -17272,6 +17332,198 @@ export interface operations {
        *     `CUSTOMER_CLOSED`: The account is closed, and a closed account stays closed.
        *
        *     `CUSTOMER_NOT_FROZEN`: The account is not frozen.
+       *
+       *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
+       */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       *
+       *     `DEMO_SESSION_RATE_LIMITED`: Demo mode only: this session has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_USER_RATE_LIMITED`: Demo mode only: everyone signed in as this person together has used the write budget of its window. `Retry-After` says when to try again.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `STEP_UP_UNAVAILABLE`: The grant could not be checked. Nothing was changed.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  removeSecondFactor: {
+    parameters: {
+      query?: never
+      header: {
+        /** @description A version 4 or version 7 UUID made by the client for this request. Sending the same request again with the same key returns the first result instead of running the work twice. */
+        'Idempotency-Key': string
+      }
+      path: {
+        /** @description The id of the customer. */
+        customerId: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
+          expectedVersion: number
+          checked: components['schemas']['IdentityRecheck']
+        }
+      }
+    }
+    responses: {
+      /** @description Filed for a second person. Nothing has changed yet. */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            customer: components['schemas']['OpsCustomerSummary']
+            /**
+             * Format: uuid
+             * @description The request that waits.
+             */
+            approvalId: string
+          }
+        }
+      }
+      /**
+       * @description `INVALID_JSON`: The body is not valid JSON.
+       *
+       *     `IDEMPOTENCY_KEY_REQUIRED`: The Idempotency-Key header is missing.
+       *
+       *     `IDEMPOTENCY_KEY_INVALID`: The Idempotency-Key is not a version 4 or 7 UUID.
+       *
+       *     `STEP_UP_NOT_SUPPORTED`: The credential cannot show a prompt, so it can never verify.
+       */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `CROSS_SITE_REQUEST`: A browser sent this write from another site.
+       *
+       *     `OPS_SESSION_REQUIRED`: The credential is not a person's session, such as an API key. The ops console is for people.
+       *
+       *     `FORBIDDEN`: The caller's role does not hold the permission.
+       *
+       *     `RECOVERY_HOLD`: The caller got back into their own account a short while ago. Until the hold is over the console lets them look, and freeze an account.
+       *
+       *     `STEP_UP_REQUIRED`: There is no step-up grant that covers this request. Verify for `scope`, then send the request again with the same key.
+       *
+       *     `DEMO_PERSON_FIXED`: Demo mode only: the change would alter one of the demo people, whom every visitor shares.
+       *
+       *     `DEMO_OTHER_TOUR`: Demo mode only: the record was made in another visitor's tour. It can be worked only from the browser that made it.
+       */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: There is no customer with this id, or it is your own account. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
+       *
+       *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
+       *
+       *     `CUSTOMER_CLOSED`: The account is closed, and a closed account stays closed.
+       *
+       *     `NO_SECOND_FACTOR`: The customer has no second factor.
        *
        *     `APPROVAL_PENDING`: A second person is needed, and a request for this record waits already.
        */

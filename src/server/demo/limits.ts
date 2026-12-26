@@ -160,6 +160,8 @@ export const DEMO_PERSON_GUARDED = [
   // Asked by the gate of a customer (src/server/customers/ops-freeze.ts)
   'freezeCustomer',
   'unfreezeCustomer',
+  // The same (src/server/recovery/ops-second-factor.ts)
+  'removeSecondFactor',
 ] as const
 
 /**
@@ -182,6 +184,7 @@ export const DEMO_JOURNEY_GATED = [
   'decideKybApplication',
   'freezeCustomer',
   'unfreezeCustomer',
+  'removeSecondFactor',
   'resolveTransfer',
   'cancelOrderAtBroker',
   'pollConversionAgain',

@@ -5,7 +5,6 @@ import { and, eq } from 'drizzle-orm'
 import { DEMO_LIMIT_CODES } from '~domain/demo/limits'
 import {
   DEMO_PERSON_FIXED_COPY,
-  FREEZABLE_PERSONA_ID,
   isDemoPersonaId,
 } from '~domain/demo/person-fixed'
 import type { Executor } from '~server/db/client'
@@ -36,14 +35,13 @@ const refuse = (detail: string) =>
 /**
  * Whether a customer is one whom every visitor shares: a persona, or a
  * made-up customer of the world, who leaves something for staff to work on.
- * Freezing one would take that away from everybody else until the reset, so
- * the gate of a customer refuses it in the demo (src/server/customers). The
- * one who is there to be frozen and let go on is left out.
+ * Freezing one, or taking their second factor away, would take that away
+ * from everybody else until the reset, so the gates refuse it in the demo
+ * (src/server/customers, src/server/recovery).
  */
 export const isSharedByVisitors = (userId: string): boolean =>
-  userId !== FREEZABLE_PERSONA_ID &&
-  (isDemoPersonaId(userId) ||
-    WORLD_CUSTOMERS.some((customer) => customer.id === userId))
+  isDemoPersonaId(userId) ||
+  WORLD_CUSTOMERS.some((customer) => customer.id === userId)
 
 /** The addresses the seed gives a persona, and the one a stranger left. */
 const WORLD_ADDRESSES = [...PERSONA_ADDRESSES, STRANGER_WALLET]

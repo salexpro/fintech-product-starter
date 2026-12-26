@@ -52,6 +52,7 @@ describe('the step-up policy', () => {
     'ops:customer:freeze': [300, 'request'],
     'ops:customer:unfreeze': [300, 'request'],
     'backup_codes:renew': [300, 'write'],
+    'ops:second-factor:remove': [300, 'request'],
   }
 
   it.each(STEP_UP_SCOPES)(

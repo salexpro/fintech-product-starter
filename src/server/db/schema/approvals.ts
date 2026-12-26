@@ -81,7 +81,7 @@ export const approvalRequests = pgTable(
     // have the first two, and a role none
     check(
       'approval_requests_money_check',
-      sql`num_nonnulls(${table.customerId}, ${table.subjectVersion}) = case when ${table.action} = 'role.grant' then 0 else 2 end and num_nonnulls(${table.asset}, ${table.amount}) = case when ${table.action} in ('role.grant', 'level.raise', 'customer.unfreeze') then 0 else 2 end`
+      sql`num_nonnulls(${table.customerId}, ${table.subjectVersion}) = case when ${table.action} = 'role.grant' then 0 else 2 end and num_nonnulls(${table.asset}, ${table.amount}) = case when ${table.action} in ('role.grant', 'level.raise', 'customer.unfreeze', 'second_factor.remove') then 0 else 2 end`
     ),
     check(
       'approval_requests_two_people_check',

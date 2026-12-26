@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { eq, sql, type SQL } from 'drizzle-orm'
+import { and, eq, lt, sql, type SQL } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
 import type { Executor } from '~server/db/client'
@@ -43,12 +43,21 @@ export async function lockSession(
 /**
  * The condition "this person has signed in since then", for a query of the
  * app that has both in a row. Where there is a second factor, a session takes
- * a code of the app, a backup code or a passkey, and never the password
- * alone. One that has ended again is not seen.
+ * a code of the app, a backup code or a passkey. One that has ended again is
+ * not seen.
+ *
+ * The password alone makes one too: Better Auth writes it and takes it away
+ * some milliseconds later, before it asks for the code. Whoever would end
+ * something for good leaves out what began after `before`, a moment ago.
  */
 export const hasSignedInSince = (
   userId: AnyPgColumn,
-  since: AnyPgColumn
+  since: AnyPgColumn,
+  before?: Date
 ): SQL<boolean> =>
   sql<boolean>`exists (select from ${authSession}
-    where ${authSession.userId} = ${userId} and ${authSession.createdAt} >= ${since})`
+    where ${and(
+      sql`${authSession.userId} = ${userId}`,
+      sql`${authSession.createdAt} >= ${since}`,
+      before && lt(authSession.createdAt, before)
+    )})`
