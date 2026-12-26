@@ -278,8 +278,8 @@ describe('the demo page', () => {
     })
     expect(within(strip).getByText(author.about[0])).toBeVisible()
     expect(
-      within(strip).getByRole('link', { name: 'Book a call' })
-    ).toHaveAttribute('href', author.callUrl)
+      within(strip).getByRole('link', { name: 'Email me' })
+    ).toHaveAttribute('href', `mailto:${author.email}`)
     // The card on the landing page, from another page
     expect(
       within(strip).getByRole('link', { name: 'How I can help' })

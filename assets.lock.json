@@ -1,8 +1,16 @@
 {
-  "docs/images/held-withdrawal.jpg": "13247dd113bfe20cb6201592c766a31746117fb83382c7b427ca656fd8ca0704",
-  "public/film/held-withdrawal.jpg": "c1ae17521d70e20f8709c2661257b6732e7125f7862ae0be15b8e0d58436cd4b",
-  "public/film/held-withdrawal.mp4": "3dd554163d4fffb19b70e7d309cbd5e5f809ef274f95ec27fe70b5e0f9dcfb3e",
-  "src/app/(marketing)/opengraph-image.png": "f254bdbae2119aa2b7cf6a08a1e5e9acc804a891b79d4a3ecb62c504c050ebc4",
+  "docs/images/held-withdrawal.jpg": "b674861792a9e5174c5e15238e0e8ed85344f9cdd2255ff290a3fa4f3c8310be",
+  "public/film/held-withdrawal.jpg": "9295a05acbdafef94c98c0519fe35e45655e434655a9a21da15cb36eebacaac2",
+  "public/film/held-withdrawal.mp4": "f69bf5f02cc6633b1e715ca652f286d91792282205f8415e1ef07d4ffc2a5823",
+  "public/screens/customer-narrow-dark.webp": "21f1d5598d6394554b516ef1617d1aaf18a8d64ae04f8e588ca4c4778ad05ecd",
+  "public/screens/customer-narrow-light.webp": "4ee1183773ac6ba709f2fe3113a7430eb021b92fd18f279cfb5646bff7d93497",
+  "public/screens/customer-wide-dark.webp": "0ad1ae3f61fa8350059e400cfb3ee866734c776faef4f120495adead90812161",
+  "public/screens/customer-wide-light.webp": "c186fdf7bb524bb0e5f359a7d4f59419f07e68aa516248980b6ddc1eb35ff7d8",
+  "public/screens/staff-narrow-dark.webp": "e0f627a48128d8fd960761a1600a7b491b60ee546565239a80c62b8c20b02435",
+  "public/screens/staff-narrow-light.webp": "650604407e393503af345de59a65ca4802abd6dca5017f196115aecd2b1d6cb4",
+  "public/screens/staff-wide-dark.webp": "98480f13810374d7474321f5a102cc9c3e0fa07cd383ba238aae7a86bb7e751d",
+  "public/screens/staff-wide-light.webp": "4c6cdeb88dbb48211998ac4460428a562cda7ebc198a4fd20aa2b32f4679a8dd",
+  "src/app/(marketing)/opengraph-image.png": "feafd89beaef79a8e0e3531a8b099f4590e0acfb0660fbc524ef17d5d50e66ff",
   "src/app/apple-icon.png": "7fc1be10409a6f6ff1c4e2f7207d01140434bb6ebb90a399ce324ae9096ed1d5",
   "src/app/favicon.ico": "f8570d1ae5a2c3c68b0e21ea8435cca0ef0d35870267c96fdd5be0b1c653ff6d"
 }

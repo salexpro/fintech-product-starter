@@ -5,6 +5,7 @@ import { Button, Typography } from '@acme/ui'
 import { AUTHOR_ANCHOR, AuthorCard } from '~components/marketing/AuthorCard'
 import { HeroFilm } from '~components/marketing/HeroFilm'
 import { ForEngineers, WhatItHandles } from '~components/marketing/HowItIsBuilt'
+import { Screens } from '~components/marketing/Screens'
 import { DEMO_PATH } from '~lib/auth/paths'
 import { getMeta } from '~lib/metadata'
 import { siteConfig } from '~lib/site'
@@ -14,8 +15,8 @@ export const metadata = getMeta({ path: '/' })
 
 /**
  * The landing page, in the order a visitor needs it: what this is and
- * the product at work, what it handles in plain words, who built it
- * and what they offer, then the part for engineers.
+ * the product at work, its two sides, what it handles in plain words, who
+ * built it and what they offer, then the part for engineers.
  *
  * The public demo names its author: in a line under the first buttons,
  * in a card after the plain part, and in the footer. The first screen
@@ -58,7 +59,7 @@ export default function HomePage() {
                   <a href="#handles">See what it handles</a>
                 </Button>
               </div>
-              <Typography variant="body-sm" tone="muted" className="max-w-xl">
+              <Typography tone="muted" className="max-w-xl text-balance">
                 <a
                   href={`#${AUTHOR_ANCHOR}`}
                   className="rounded-sm font-semibold text-fg underline underline-offset-4 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-ring"
@@ -98,6 +99,8 @@ export default function HomePage() {
           <HeroFilm />
         </div>
       </section>
+
+      <Screens demo={demo} />
 
       <WhatItHandles />
 

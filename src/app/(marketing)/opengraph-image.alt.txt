@@ -1,1 +1,1 @@
-Fintech Product Starter, with a live demo. Its ops console and customer app, with a withdrawal of $90.66 held for review
+Fintech Product Starter, with a live demo. A customer's app on a phone, with the total and its chart, in front of the ops console

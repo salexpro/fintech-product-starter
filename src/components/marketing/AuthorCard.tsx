@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check } from 'lucide-react'
+import { ArrowUpRight, Check, Mail } from 'lucide-react'
 
 import { Button, Typography } from '@acme/ui'
 import { siteConfig } from '~lib/site'
@@ -43,22 +43,31 @@ export function AuthorCard() {
           </Typography>
           <div className="flex flex-wrap gap-3">
             <Button asChild size="lg">
-              <a href={author.callUrl} target="_blank" rel="noreferrer">
-                Book a call
-                <ArrowUpRight aria-hidden />
+              <a href={`mailto:${author.email}`}>
+                <Mail aria-hidden />
+                Email me
               </a>
             </Button>
             <Button asChild size="lg" variant="outline">
               <a href={author.linkedinUrl} target="_blank" rel="noreferrer">
-                My work on LinkedIn
+                LinkedIn
                 <ArrowUpRight aria-hidden />
               </a>
             </Button>
           </div>
           <Typography variant="body-sm" tone="muted">
-            Or write to{' '}
+            {/* The address in words too: not every computer has a mail app */}
             <a href={`mailto:${author.email}`} className={textLink}>
               {author.email}
+            </a>
+            , or{' '}
+            <a
+              href={author.callUrl}
+              target="_blank"
+              rel="noreferrer"
+              className={textLink}
+            >
+              pick a time for a call
             </a>
             . More about me at{' '}
             {/* In this tab and with the referrer, so the author's site sees who came from here */}
@@ -120,9 +129,9 @@ export function AuthorStrip({
         </div>
         <div className="flex shrink-0 flex-wrap gap-3">
           <Button asChild variant="outline">
-            <a href={author.callUrl} target="_blank" rel="noreferrer">
-              Book a call
-              <ArrowUpRight aria-hidden />
+            <a href={`mailto:${author.email}`}>
+              <Mail aria-hidden />
+              Email me
             </a>
           </Button>
           <Button asChild variant="outline">

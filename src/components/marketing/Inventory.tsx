@@ -1,3 +1,5 @@
+import { ChevronDown } from 'lucide-react'
+
 import { Typography } from '@acme/ui'
 import { siteConfig } from '~lib/site'
 
@@ -43,8 +45,8 @@ export const NOT_BUILT: readonly GapGroup[] = [
         readme: 'A business reporting a change after approval',
       },
       {
-        gap: 'Notes and written reasons on a case',
-        why: 'An auditor asks why a hold was released, not only by whom.',
+        gap: 'Notes and files on a case',
+        why: 'A decision has a reason from a list. An auditor wants the papers behind it too.',
         readme: 'Notes and attachments on a case',
       },
     ],
@@ -63,9 +65,14 @@ export const NOT_BUILT: readonly GapGroup[] = [
         readme: 'Booking the return of a transfer',
       },
       {
-        gap: 'Approval limits over time',
-        why: 'A payment split into small parts stays under the limit.',
-        readme: "Totals over time for a second person's approval",
+        gap: 'Linking a bank account',
+        why: 'Every customer has the same two made-up accounts, and nothing proves that one is theirs.',
+        readme: 'Linking a bank account',
+      },
+      {
+        gap: 'Dividends, stock splits and market hours',
+        why: 'The simulated market never closes, and a split changes every price before it.',
+        readme: 'Dividends, stock splits and market hours',
       },
       {
         gap: 'TigerBeetle on a cluster',
@@ -113,19 +120,19 @@ export const NOT_BUILT: readonly GapGroup[] = [
     title: 'Daily work',
     gaps: [
       {
+        gap: 'Messages to customers',
+        why: 'They see in the app that a payment is done or held. No email or push tells them.',
+        readme: 'Messages to customers',
+      },
+      {
         gap: 'Tracing and metrics',
         why: 'Somebody is told when money stops. To find out why a page is slow, they have to read logs.',
         readme: 'Tracing and metrics',
       },
       {
-        gap: 'Freezing an account, and assigning a case',
-        why: 'The first thing staff reach for when an account is taken over.',
+        gap: 'Assigning a case',
+        why: 'Two people can work on the same case and not know it.',
         readme: 'Assigning a case to a person',
-      },
-      {
-        gap: "A customer's page for staff",
-        why: 'They find a record by its id or reference, not by a name.',
-        readme: "A customer's page in the ops console",
       },
       {
         gap: 'Cleaning up finished background work',
@@ -136,8 +143,7 @@ export const NOT_BUILT: readonly GapGroup[] = [
   },
 ]
 
-/** The README's own sections, for the links to them. */
-export const README_PATTERNS = `${siteConfig.repoUrl}#the-patterns`
+/** The README's own section, for the link to it. */
 const README_GAPS = `${siteConfig.repoUrl}#not-built-yet`
 
 /** What is not built, by the part of the product, and why each one matters. */
@@ -167,15 +173,21 @@ export function NotBuiltYet({
           .
         </Typography>
       </div>
-      {/* Columns and not a grid, so a short group leaves no hole under it */}
-      <div className="gap-x-12 md:columns-2">
+      {/* Closed, a group names its gaps. Open, it says why each one matters */}
+      <div className="border-b border-border">
         {NOT_BUILT.map((group) => (
-          <div
-            key={group.title}
-            className="mb-8 break-inside-avoid border-t border-border pt-4"
-          >
-            <h4 className="text-label text-fg-subtle">{group.title}</h4>
-            <ul className="mt-3 flex flex-col gap-3">
+          <details key={group.title} className="group border-t border-border">
+            <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 rounded-control py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring md:grid-cols-[10rem_minmax(0,1fr)_auto] [&::-webkit-details-marker]:hidden">
+              <h4 className="text-body font-semibold text-fg">{group.title}</h4>
+              <span className="col-start-1 text-body-sm text-fg-muted group-open:hidden md:col-start-2 md:row-start-1 md:leading-6">
+                {group.gaps.map(({ gap }) => gap).join('. ')}.
+              </span>
+              <ChevronDown
+                aria-hidden
+                className="col-start-2 row-start-1 mt-0.5 size-5 text-fg-subtle transition-transform group-open:rotate-180 md:col-start-3"
+              />
+            </summary>
+            <ul className="flex flex-col gap-3 pb-6 md:pl-[11rem]">
               {group.gaps.map((item) => (
                 <li key={item.gap} className="text-body-sm text-fg-muted">
                   <span className="font-semibold text-fg">{item.gap}.</span>{' '}
@@ -183,7 +195,7 @@ export function NotBuiltYet({
                 </li>
               ))}
             </ul>
-          </div>
+          </details>
         ))}
       </div>
       {offer && (

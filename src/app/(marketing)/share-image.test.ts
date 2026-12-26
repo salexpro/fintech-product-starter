@@ -15,7 +15,7 @@ import { siteConfig } from '~lib/site'
 // It is a picture of the product with the starter's name drawn into
 // it, made by hand from screens of the demo: no script makes it. When
 // the screens it shows change, make it again. A clone replaces it with
-// a picture of its own, 1200 by 630 (README, "Using it as a starter").
+// a picture of its own, 1200 by 630 (docs/using-it.md, "Rename the product").
 const file = (name: string) =>
   readFileSync(new URL(`./${name}`, import.meta.url))
 

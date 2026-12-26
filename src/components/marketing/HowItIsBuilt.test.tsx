@@ -12,6 +12,7 @@ import {
   HARD_PROBLEMS,
   inRepo,
   LEDGER_DECISION,
+  READ_FIRST,
   WhatItHandles,
 } from './HowItIsBuilt'
 
@@ -186,6 +187,29 @@ describe('what it handles and the part for engineers, on the landing page', () =
     expect(
       readFileSync(inRoot('src/app/api/transfers.integration.test.ts'), 'utf8')
     ).toContain('makes one transfer of 20 requests with one key')
+  })
+
+  it('sends an engineer to the five files the README names, in its order', () => {
+    render(<ForEngineers />)
+    const readme = readFileSync(inRoot('README.md'), 'utf8')
+    const section = readme.slice(
+      readme.indexOf('## Got ten minutes? Check these five files'),
+      readme.indexOf('## What is in it')
+    )
+    const named = [...section.matchAll(/^\d\. \[[^\]]+\]\(([^)]+)\)/gm)]
+    expect(named.map(([, path]) => path)).toEqual(
+      READ_FIRST.map(({ path }) => path)
+    )
+    for (const { name, path, what } of READ_FIRST) {
+      expect(existsSync(inRoot(path)), path).toBe(true)
+      expect(path.endsWith(name), path).toBe(true)
+      expect(screen.getByRole('link', { name })).toHaveAttribute(
+        'href',
+        inRepo(path)
+      )
+      expect(screen.getByText(what)).toBeVisible()
+    }
+    expect(existsSync(inRoot('docs/patterns.md'))).toBe(true)
   })
 
   it('counts the days and the kinds of vendor right', () => {

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -42,6 +42,7 @@ function film() {
   Object.defineProperty(video, 'paused', { get: () => paused })
   const play = vi.spyOn(video, 'play').mockImplementation(() => {
     paused = false
+    video.dispatchEvent(new Event('play'))
     return Promise.resolve()
   })
   const pause = vi.spyOn(video, 'pause').mockImplementation(() => {
@@ -60,7 +61,9 @@ describe('the film on the landing page', () => {
     const { video } = film()
     expect(video.muted).toBe(true)
     expect(video.loop).toBe(true)
-    expect(video.controls).toBe(true)
+    // One button of its own: the browser's bar would cover the captions
+    expect(video.controls).toBe(false)
+    expect(screen.getByRole('button', { name: 'Play the film' })).toBeVisible()
     expect(video).toHaveAttribute('playsinline')
     // In words for a screen reader, and not shown: the film has captions
     expect(video).toHaveAccessibleDescription(HERO_FILM_CAPTION)
@@ -80,10 +83,10 @@ describe('the film on the landing page', () => {
     const { play, pause } = film()
     expect(play).not.toHaveBeenCalled()
 
-    watch[0]([onScreen])
+    act(() => watch[0]([onScreen]))
     expect(play).toHaveBeenCalledTimes(1)
 
-    watch[0]([offScreen])
+    act(() => watch[0]([offScreen]))
     expect(pause).toHaveBeenCalledTimes(1)
   })
 
@@ -91,10 +94,10 @@ describe('the film on the landing page', () => {
     lessMotion(false)
     const watch = watchers()
     const { play, pause } = film()
-    watch[0]([onScreen])
-    watch[0]([offScreen])
+    act(() => watch[0]([onScreen]))
+    act(() => watch[0]([offScreen]))
     expect(pause).toHaveBeenCalledTimes(1)
-    watch[0]([onScreen])
+    act(() => watch[0]([onScreen]))
     expect(play).toHaveBeenCalledTimes(2)
   })
 
@@ -102,26 +105,30 @@ describe('the film on the landing page', () => {
     lessMotion(false)
     const watch = watchers()
     const { play, pause } = film()
-    watch[0]([{ intersectionRatio: 0.1 }])
+    act(() => watch[0]([{ intersectionRatio: 0.1 }]))
     expect(play).not.toHaveBeenCalled()
     // Several readings can arrive at once, oldest first
-    watch[0]([offScreen, { intersectionRatio: 0.25 }])
+    act(() => watch[0]([offScreen, { intersectionRatio: 0.25 }]))
     expect(play).toHaveBeenCalledTimes(1)
-    watch[0]([onScreen, { intersectionRatio: 0.2 }])
+    act(() => watch[0]([onScreen, { intersectionRatio: 0.2 }]))
     expect(pause).toHaveBeenCalledTimes(1)
   })
 
-  it('stays stopped once a person stopped it', () => {
+  it('stays stopped once a person stopped it, and goes on when they say so', () => {
     lessMotion(false)
     const watch = watchers()
-    const { video, play } = film()
-    watch[0]([onScreen])
+    const { play, pause } = film()
+    act(() => watch[0]([onScreen]))
     expect(play).toHaveBeenCalledTimes(1)
 
-    // The person presses pause on the controls
-    video.dispatchEvent(new Event('pause'))
-    watch[0]([onScreen])
+    fireEvent.click(screen.getByRole('button', { name: 'Pause the film' }))
+    expect(pause).toHaveBeenCalledTimes(1)
+    act(() => watch[0]([onScreen]))
     expect(play).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play the film' }))
+    expect(play).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('button', { name: 'Pause the film' })).toBeVisible()
   })
 
   it('does not start by itself for someone who asked for less motion', () => {
@@ -130,5 +137,9 @@ describe('the film on the landing page', () => {
     const { play } = film()
     expect(watch).toHaveLength(0)
     expect(play).not.toHaveBeenCalled()
+
+    // They can still start it
+    fireEvent.click(screen.getByRole('button', { name: 'Play the film' }))
+    expect(play).toHaveBeenCalledTimes(1)
   })
 })

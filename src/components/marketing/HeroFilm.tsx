@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Pause, Play } from 'lucide-react'
 
 /** The film and the still it shows before it plays, in `public/film`. */
 export const HERO_FILM = {
@@ -24,12 +25,14 @@ const SHOWN = 0.25
  *
  * It plays by itself only while it is on screen, and never for someone
  * who asked their device for less motion: they get the still and the
- * controls. The controls are always there, so anyone can stop it, and
- * a film a person stopped stays stopped. A screen reader gets what it
- * shows in words.
+ * button. The button is always there, so anyone can stop it, and a film a
+ * person stopped stays stopped. It is one button and not the browser's own
+ * controls: the film has no sound, and their bar would cover its captions.
+ * A screen reader gets what it shows in words.
  */
 export function HeroFilm() {
   const video = useRef<HTMLVideoElement>(null)
+  const [isPlaying, setIsPlaying] = useState(false)
 
   useEffect(() => {
     const film = video.current
@@ -81,8 +84,15 @@ export function HeroFilm() {
     }
   }, [])
 
+  const toggle = () => {
+    const film = video.current
+    if (!film) return
+    if (film.paused) void film.play().catch(() => undefined)
+    else film.pause()
+  }
+
   return (
-    <figure className="w-full max-w-[30rem]">
+    <figure className="relative w-full max-w-[30rem]">
       <video
         ref={video}
         className="aspect-square w-full rounded-card border border-border bg-surface"
@@ -93,11 +103,24 @@ export function HeroFilm() {
         muted
         loop
         playsInline
-        controls
         preload="none"
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
         aria-label="The demo at work"
         aria-describedby="hero-film-caption"
       />
+      <button
+        type="button"
+        onClick={toggle}
+        aria-label={isPlaying ? 'Pause the film' : 'Play the film'}
+        className="absolute right-3 bottom-3 grid size-11 cursor-pointer place-items-center rounded-pill border border-white/25 bg-black/50 text-white transition-colors outline-none hover:bg-black/80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+      >
+        {isPlaying ? (
+          <Pause className="size-5" aria-hidden />
+        ) : (
+          <Play className="size-5" aria-hidden />
+        )}
+      </button>
       <figcaption id="hero-film-caption" className="sr-only">
         {HERO_FILM_CAPTION}
       </figcaption>

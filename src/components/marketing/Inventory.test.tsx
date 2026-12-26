@@ -1,11 +1,11 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { siteConfig } from '~lib/site'
 
-import { NOT_BUILT, NotBuiltYet, README_PATTERNS } from './Inventory'
+import { NOT_BUILT, NotBuiltYet } from './Inventory'
 
 // Tests run from the root of the repository
 const inRoot = (path: string) => join(process.cwd(), path)
@@ -45,11 +45,18 @@ describe('what is not built, on the landing page', () => {
   it('shows each one with why it matters, and leads to the README for the details', () => {
     render(<NotBuiltYet />)
     for (const { title, gaps: items } of NOT_BUILT) {
-      expect(
-        screen.getByRole('heading', { level: 4, name: title })
-      ).toBeVisible()
+      const group = screen
+        .getByRole('heading', { level: 4, name: title })
+        .closest('details')!
+      // Closed, it names every gap. A closed group hides nothing it lacks
+      const summary = group.querySelector('summary')!
+      for (const { gap } of items) expect(summary).toHaveTextContent(gap)
+
+      fireEvent.click(summary)
+      group.open = true
       for (const { gap, why } of items) {
-        const line = screen.getByText(`${gap}.`).closest('li')!
+        const line = within(group).getByText(`${gap}.`).closest('li')!
+        expect(line).toBeVisible()
         expect(line).toHaveTextContent(`${gap}. ${why}`)
         expect(why.length, gap).toBeLessThanOrEqual(120)
       }
@@ -70,10 +77,5 @@ describe('what is not built, on the landing page', () => {
         name: `${siteConfig.author.name} can build them with you`,
       })
     ).toHaveAttribute('href', '#author')
-  })
-
-  it('has the section of the README that lists what works', () => {
-    expect(README_PATTERNS).toBe(`${siteConfig.repoUrl}#the-patterns`)
-    expect(readme).toContain('\n## The patterns\n')
   })
 })

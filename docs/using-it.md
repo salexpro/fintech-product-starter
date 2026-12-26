@@ -56,7 +56,9 @@ mode. The made-up assets are in
 kit and the tokens are `@acme/ui` and `@acme/design-tokens`.
 
 The pictures show Acme, so make them again once your product looks like
-yours. No script makes them: the share image
+yours. `pnpm demo:screens` takes those of the landing page from a demo that
+is running, into [`public/screens`](../public/screens). No script makes the
+others: the share image
 [`opengraph-image.png`](<../src/app/(marketing)/opengraph-image.png>) with
 its alt text next to it, the film and its still in
 [`public/film`](../public/film), and the picture at the top of the README.

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const demo = vi.hoisted(() => ({ on: false }))
 vi.mock('~server/demo/mode', () => ({ demoMode: () => demo.on }))
 
+import { SIDES } from '~components/marketing/Screens'
 import { siteConfig } from '~lib/site'
 
 import HomePage from './page'
@@ -80,7 +81,12 @@ describe('the landing page', () => {
       screen
         .getAllByRole('heading', { level: 2 })
         .map((heading) => heading.textContent)
-    ).toEqual(['What it handles', `Built by ${author.name}`, 'For engineers'])
+    ).toEqual([
+      ...SIDES.map(({ title }) => title),
+      'What it handles',
+      `Built by ${author.name}`,
+      'For engineers',
+    ])
     // The decisions and the gaps are inside the part for engineers
     const engineers = screen
       .getByRole('heading', { level: 2, name: 'For engineers' })
@@ -89,7 +95,12 @@ describe('the landing page', () => {
       within(engineers)
         .getAllByRole('heading', { level: 3 })
         .map((heading) => heading.textContent)
-    ).toEqual(['Postgres or TigerBeetle for the ledger', 'Not built yet'])
+    ).toEqual([
+      'Postgres or TigerBeetle for the ledger',
+      'Got ten minutes? Check these five files',
+      'The rest',
+      'Not built yet',
+    ])
   })
 
   it('names on the public demo who built it, what they have done and how to reach them', () => {
@@ -107,17 +118,21 @@ describe('the landing page', () => {
       expect(card.getByText(line)).toBeVisible()
     }
     expect(card.getByText(author.stack)).toBeVisible()
-    expect(card.getByRole('link', { name: 'Book a call' })).toHaveAttribute(
+    expect(card.getByRole('link', { name: 'Email me' })).toHaveAttribute(
       'href',
-      author.callUrl
+      `mailto:${author.email}`
     )
-    expect(
-      card.getByRole('link', { name: 'My work on LinkedIn' })
-    ).toHaveAttribute('href', author.linkedinUrl)
+    expect(card.getByRole('link', { name: 'LinkedIn' })).toHaveAttribute(
+      'href',
+      author.linkedinUrl
+    )
     expect(card.getByRole('link', { name: author.email })).toHaveAttribute(
       'href',
       `mailto:${author.email}`
     )
+    expect(
+      card.getByRole('link', { name: 'pick a time for a call' })
+    ).toHaveAttribute('href', author.callUrl)
     const site = card.getByRole('link', { name: 'salex.pro' })
     expect(site).toHaveAttribute('href', author.url)
     // With the referrer, so the author's site sees a visit from here
@@ -131,7 +146,7 @@ describe('the landing page', () => {
     expect(container.querySelector('a[href="/demo"]')).toBeNull()
     // A clone has an author of its own
     expect(screen.queryByText(/Built by/)).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Book a call' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Email me' })).toBeNull()
     expect(container.querySelector('#author')).toBeNull()
     const links = within(hero()).getAllByRole('link')
     expect(links.map((link) => link.textContent)).toEqual([

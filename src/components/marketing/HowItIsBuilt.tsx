@@ -19,7 +19,7 @@ import {
 import { Badge, Button, Typography } from '@acme/ui'
 import { siteConfig } from '~lib/site'
 
-import { inRepo, linkClass, NotBuiltYet, README_PATTERNS } from './Inventory'
+import { inRepo, linkClass, NotBuiltYet } from './Inventory'
 import { IconTile } from './IconTile'
 import { NobodyNotices } from './NobodyNotices'
 
@@ -70,9 +70,9 @@ export const HARD_PROBLEMS: readonly HardProblem[] = [
   {
     icon: <Fingerprint />,
     problem: 'Someone gets into an account',
-    answer: 'Taking money out still needs a fresh code or a passkey.',
-    shows: { label: 'Verify it is you', tone: 'neutral' },
-    path: 'docs/step-up.md',
+    answer: 'Money needs a fresh code to leave. One press freezes the account.',
+    shows: { label: 'Frozen', tone: 'warning' },
+    path: 'docs/flows/account-freeze.md',
   },
   {
     icon: <Scale />,
@@ -100,7 +100,8 @@ export const LEDGER_DECISION = {
   title: 'Postgres or TigerBeetle for the ledger',
   why: [
     'Postgres is the default: a money move commits together with its record, its state change and any next step.',
-    'TigerBeetle is for volumes where row locks on a few busy accounts become the limit. You choose once, before you go live. Every money flow is tested on both, and one test kills a worker between the two databases.',
+    'TigerBeetle is for volumes where row locks on a few busy accounts become the limit. You choose one, before you go live. Every money flow is tested with either.',
+    'TigerBeetle only keeps the money. Customers and records stay in Postgres, so each payment is written to both. The tests crash the app between the two writes and check that no money is lost or paid twice.',
   ],
   choose: 'docs/adr/0013-ledger-store.md',
   guide: 'docs/ledger-tigerbeetle.md',
@@ -338,12 +339,121 @@ function LedgerCard() {
   )
 }
 
+export interface FileToRead {
+  /** The name as the page shows it. */
+  name: string
+  path: string
+  /** What to look at in it, in a line. */
+  what: string
+}
+
+/**
+ * The way into the code for someone with ten minutes, in the order to read
+ * it. The README has the same files in the same order, and a test keeps the
+ * two alike.
+ */
+export const READ_FIRST: readonly FileToRead[] = [
+  {
+    name: '0002_ledger_guards.sql',
+    path: 'src/server/db/migrations/0002_ledger_guards.sql',
+    what: 'What Postgres itself refuses, whatever the code above it does.',
+  },
+  {
+    name: 'transfers/create.ts',
+    path: 'src/server/transfers/create.ts',
+    what: 'A transfer, its money, its audit row and its next step, all in one transaction.',
+  },
+  {
+    name: 'outbox/drain.ts',
+    path: 'src/server/outbox/drain.ts',
+    what: 'How workers share the work without doing any of it twice, and what happens when one dies.',
+  },
+  {
+    name: 'alerts/quiet.ts',
+    path: 'src/domain/alerts/quiet.ts',
+    what: 'How the app notices that payments have stopped, when nothing has failed.',
+  },
+  {
+    name: 'ledger-store.ts',
+    path: 'test/contracts/ledger-store.ts',
+    what: 'One list of tests that both ledgers have to pass: replays, races and a random run.',
+  },
+]
+
+/** The files to read first, and what else the repository has. */
+function ReadFirst() {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div className="flex flex-col gap-4">
+        <Typography variant="h3" as="h3">
+          Got ten minutes? Check these five files
+        </Typography>
+        <ol className="flex flex-col">
+          {READ_FIRST.map((file, index) => (
+            <li
+              key={file.path}
+              className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 gap-y-1 border-t border-border py-3 sm:grid-cols-[1.75rem_13rem_minmax(0,1fr)]"
+            >
+              <span
+                aria-hidden
+                className="text-body-sm text-fg-subtle tabular-nums"
+              >
+                {index + 1}
+              </span>
+              <a
+                href={inRepo(file.path)}
+                target="_blank"
+                rel="noreferrer"
+                className={`${textLink} justify-self-start font-mono text-caption leading-6 [overflow-wrap:anywhere]`}
+              >
+                {file.name}
+              </a>
+              <span className="col-start-2 text-body-sm text-fg-muted sm:col-start-3">
+                {file.what}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div className="flex flex-col items-start gap-4">
+        <Typography variant="h3" as="h3">
+          The rest
+        </Typography>
+        <Typography tone="muted">
+          <a
+            href={inRepo('docs/patterns.md')}
+            target="_blank"
+            rel="noreferrer"
+            className={textLink}
+          >
+            Every pattern is in one table
+          </a>
+          , with its code and its docs. The bank, identity checks and nine more
+          vendors sit behind interfaces, so you can bring your own. Unit tests,
+          tests against a real Postgres and browser tests run on every pull
+          request.
+        </Typography>
+        <Typography tone="muted">
+          MIT licensed: clone it, rename {siteConfig.brand} and build your
+          product on it.
+        </Typography>
+        <Button asChild variant="outline">
+          <a href={siteConfig.repoUrl} target="_blank" rel="noreferrer">
+            View on GitHub
+            <ArrowUpRight aria-hidden />
+          </a>
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 /**
  * Where the page turns to the reader who does read code: the decisions
  * behind the product, each with the easy answer and how that fails,
- * then what is not built yet (Inventory.tsx). The ledger comes first, as the
- * choice that shapes the rest. What works is in the README, with its
- * code and its docs.
+ * then the files to read first and what is not built yet (Inventory.tsx).
+ * The ledger comes first, as the choice that shapes the rest. What works is
+ * in docs/patterns.md, with its code and its docs.
  */
 export function ForEngineers({
   offer = false,
@@ -408,29 +518,7 @@ export function ForEngineers({
         </dl>
       </div>
 
-      <div className="flex max-w-2xl flex-col items-start gap-4">
-        <Typography tone="muted">
-          <a
-            href={README_PATTERNS}
-            target="_blank"
-            rel="noreferrer"
-            className={textLink}
-          >
-            The README has every pattern
-          </a>
-          , with its code and its docs. The bank, identity checks and nine more
-          vendors sit behind interfaces, so you can bring your own. Unit tests,
-          tests against a real Postgres and browser tests run on every pull
-          request. MIT licensed: clone it, rename {siteConfig.brand} and build
-          your product on it.
-        </Typography>
-        <Button asChild variant="outline">
-          <a href={siteConfig.repoUrl} target="_blank" rel="noreferrer">
-            View on GitHub
-            <ArrowUpRight aria-hidden />
-          </a>
-        </Button>
-      </div>
+      <ReadFirst />
 
       <NotBuiltYet offer={offer} />
     </section>
