@@ -21,7 +21,10 @@ export const portfolioQueryOptions = $api.queryOptions(
   readPolicy('getPortfolio')
 )
 
-/** The key both start with is the path, so one call refreshes them. */
+/**
+ * What a flow that moves money refreshes once it is done. The past of the
+ * total follows by itself (usePortfolioHistory).
+ */
 export const portfolioQueryKey = portfolioQueryOptions.queryKey
 
 /**

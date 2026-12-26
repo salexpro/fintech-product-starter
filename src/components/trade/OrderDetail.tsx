@@ -1,15 +1,18 @@
 'use client'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { SearchX } from 'lucide-react'
+import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 
 import {
   AmountDisplay,
+  AssetMark,
   Button,
   Card,
-  CardDescription,
-  CardHeader,
   CardTitle,
+  cardVariants,
+  cn,
   ContentState,
   InfoList,
   InfoRow,
@@ -20,11 +23,14 @@ import {
   useFocusAfter,
   type TimelineStep,
 } from '@acme/ui'
+import { Columns } from '~components/app/Columns'
+import { stepTime, When } from '~components/app/When'
 import { balancesQueryKey } from '~components/balances/balances-query'
-import { SHARE_SCALE } from '~domain/money/assets'
+import { portfolioQueryKey } from '~components/balances/portfolio-queries'
+import { INSTRUMENTS, SHARE_SCALE } from '~domain/money/assets'
 import { isOrderFinal } from '~domain/orders/order'
 import { api } from '~lib/api/client'
-import { errorMessage } from '~lib/api/errors'
+import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
 import { writePolicy } from '~lib/api/query-policy'
@@ -49,19 +55,6 @@ const shares = (value: string, symbol: string) => (
     maxDecimals={SHARE_SCALE}
   />
 )
-const when = (iso: string) =>
-  new Intl.DateTimeFormat('en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(iso))
-
-/** What the order is, in a few words: "Buy ACME", "Limit sell NOVA". */
-export function orderTitle(order: Pick<ApiOrder, 'side' | 'type' | 'symbol'>) {
-  const side = order.side === 'buy' ? 'Buy' : 'Sell'
-  return order.type === 'limit'
-    ? `Limit ${side.toLowerCase()} ${order.symbol}`
-    : `${side} ${order.symbol}`
-}
 
 /**
  * The steps of the order for the Timeline: what happened, and while it
@@ -109,7 +102,7 @@ function Fills({ fills, symbol }: { fills: ApiOrderFill[]; symbol: string }) {
                 {dollars(fill.amount)}
               </span>
               <span className="text-caption text-fg-muted">
-                {when(fill.executedAt)}
+                <When at={fill.executedAt} withTime />
               </span>
             </p>
           </li>
@@ -137,7 +130,9 @@ function Fills({ fills, symbol }: { fills: ApiOrderFill[]; symbol: string }) {
           <tbody>
             {fills.map((fill) => (
               <tr key={fill.id} className="border-t border-border">
-                <td className="py-2 pr-4">{when(fill.executedAt)}</td>
+                <td className="py-2 pr-4">
+                  <When at={fill.executedAt} withTime />
+                </td>
                 <td className="py-2 pr-4 text-right">
                   {shares(fill.quantity, symbol)}
                 </td>
@@ -228,23 +223,31 @@ export function OrderSummary({
     focusAfter(heading)
   }
   return (
-    <div className="flex flex-col gap-4">
-      <Card>
-        <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-3">
+    <Columns
+      aside={
+        <Card padding="none" className="gap-5 p-5 sm:p-6">
+          <CardTitle as="h2">Steps</CardTitle>
+          <Timeline steps={orderSteps(order, timeline)} formatTime={stepTime} />
+        </Card>
+      }
+    >
+      <Card padding="none" className="gap-5 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <AssetMark code={order.symbol} kind="equity" />
             <CardTitle
               as="h2"
               ref={heading}
               tabIndex={-1}
               className="outline-none"
             >
-              {orderTitle(order)}
+              {INSTRUMENTS[order.symbol].name}
             </CardTitle>
-            <StatusPill status={pill.status} label={pill.label} />
           </div>
-          <CardDescription>{orderStatusText(order)}</CardDescription>
-        </CardHeader>
-        <InfoList>
+          <StatusPill status={pill.status} label={pill.label} />
+        </div>
+        <p className="text-body-sm text-fg-muted">{orderStatusText(order)}</p>
+        <InfoList className="border-t border-border pt-5">
           <InfoRow
             label="Shares"
             numeric
@@ -276,6 +279,16 @@ export function OrderSummary({
             />
           )}
           <InfoRow
+            label="Placed"
+            value={<When at={order.createdAt} withTime />}
+          />
+          {order.expiresAt && open && (
+            <InfoRow
+              label="Ends"
+              value={<When at={order.expiresAt} withTime />}
+            />
+          )}
+          <InfoRow
             label={
               order.side === 'buy'
                 ? open
@@ -289,34 +302,19 @@ export function OrderSummary({
             emphasis
             value={dollars(order.filledAmount)}
           />
-          {order.expiresAt && open && (
-            <InfoRow label="Ends" value={when(order.expiresAt)} />
-          )}
-          <InfoRow label="Placed" value={when(order.createdAt)} />
         </InfoList>
         {open && !order.cancelRequested && (
-          <div className="mt-4">
-            <CancelButton order={order} onCancelled={cancelled} />
-          </div>
+          <CancelButton order={order} onCancelled={cancelled} />
         )}
       </Card>
 
       {fills.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle as="h2">Fills</CardTitle>
-          </CardHeader>
+        <Card padding="none" className="gap-3 p-5 sm:p-6">
+          <CardTitle as="h2">Fills</CardTitle>
           <Fills fills={fills} symbol={order.symbol} />
         </Card>
       )}
-
-      <Card>
-        <CardHeader>
-          <CardTitle as="h2">Timeline</CardTitle>
-        </CardHeader>
-        <Timeline steps={orderSteps(order, timeline)} />
-      </Card>
-    </div>
+    </Columns>
   )
 }
 
@@ -329,6 +327,19 @@ export function OrderDetail({ orderId }: { orderId: string }) {
   const order = useQuery(orderQueryOptions(orderId))
   const state = order.data?.order.state
   const final = state !== undefined && isOrderFinal(state)
+  // An id that names no order of this customer: asking again does not
+  // change that, so there is no button for it
+  const notFound =
+    order.data === undefined &&
+    isApiError(order.error) &&
+    order.error.status === 404
+  const status = order.isPending
+    ? 'loading'
+    : notFound
+      ? 'empty'
+      : showsLoadError(order)
+        ? 'error'
+        : 'ready'
 
   // Once per order that ends while it is on screen
   const refreshed = useRef(false)
@@ -336,17 +347,30 @@ export function OrderDetail({ orderId }: { orderId: string }) {
     if (!final || refreshed.current) return
     refreshed.current = true
     void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
+    void queryClient.invalidateQueries({ queryKey: portfolioQueryKey })
     void queryClient.invalidateQueries({ queryKey: ORDERS_LIST_KEY })
   }, [final, queryClient])
 
   return (
     <ContentState
-      status={
-        order.isPending ? 'loading' : showsLoadError(order) ? 'error' : 'ready'
-      }
-      minHeight="12rem"
+      status={status}
+      className={cn(
+        (status === 'empty' || status === 'error') &&
+          cardVariants({ padding: 'none' })
+      )}
+      minHeight="16rem"
       loadingLabel="Loading the order"
-      loading={<Skeleton className="h-48 w-full" />}
+      loading={<Skeleton className="h-64 w-full" />}
+      empty={{
+        icon: <SearchX />,
+        title: 'There is no order with this id',
+        description: 'The link may be wrong, or the order is not one of yours.',
+        action: (
+          <Button asChild variant="outline" size="sm">
+            <Link href="/app/orders">See your orders</Link>
+          </Button>
+        ),
+      }}
       error={{
         title: 'The order did not load',
         description: errorMessage(order.error, 'Try again in a moment.'),

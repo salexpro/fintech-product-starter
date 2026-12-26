@@ -35,6 +35,8 @@ vi.mock('~server/pages/access', () => ({
 vi.mock('~server/pages/customer', () => ({
   getPageCustomer: async () => access.customer,
 }))
+vi.mock('~server/pages/trade', () => ({ tradeState: read }))
+vi.mock('~server/pages/share', () => ({ shareState: read }))
 vi.mock('~server/pages/forms', () => ({ formState: read }))
 vi.mock('~server/orders', () => ({ orderDetail: async () => null }))
 vi.mock('~server/transfers', () => ({ transferDetail: async () => null }))
@@ -57,8 +59,17 @@ vi.mock('~components/trade/OrderDetail', () => ({
 vi.mock('~components/trade/InstrumentList', () => ({
   InstrumentList: () => <p>instrument list</p>,
 }))
-vi.mock('~components/trade/QuoteCard', () => ({
-  QuoteCard: () => null,
+vi.mock('~components/trade/LatestOrders', () => ({
+  LatestOrders: () => null,
+}))
+vi.mock('~components/trade/ShareCard', () => ({
+  ShareCard: () => null,
+}))
+vi.mock('~components/trade/ShareHolding', () => ({
+  ShareHolding: () => null,
+}))
+vi.mock('~components/trade/OpenOrders', () => ({
+  OpenOrders: () => null,
 }))
 vi.mock('~components/trade/OrderForm', () => ({
   OrderForm: () => <p>order form</p>,

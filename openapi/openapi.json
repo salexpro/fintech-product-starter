@@ -3513,7 +3513,7 @@
       "get": {
         "operationId": "listOrders",
         "summary": "The orders of the customer, newest first",
-        "description": "A page of orders and the cursor of the next page. Filter by group to see the open ones, the filled ones or the ones that ended without filling.",
+        "description": "A page of orders and the cursor of the next page. Filter by group to see the open ones, the filled ones or the ones that ended without filling, and by symbol to see those of one instrument.",
         "tags": ["Trading"],
         "security": [
           {
@@ -3530,6 +3530,13 @@
             "name": "group",
             "schema": {
               "$ref": "#/components/schemas/OrderGroup"
+            }
+          },
+          {
+            "in": "query",
+            "name": "symbol",
+            "schema": {
+              "$ref": "#/components/schemas/InstrumentSymbol"
             }
           },
           {

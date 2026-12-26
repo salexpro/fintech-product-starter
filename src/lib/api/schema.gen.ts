@@ -526,7 +526,7 @@ export interface paths {
     }
     /**
      * The orders of the customer, newest first
-     * @description A page of orders and the cursor of the next page. Filter by group to see the open ones, the filled ones or the ones that ended without filling.
+     * @description A page of orders and the cursor of the next page. Filter by group to see the open ones, the filled ones or the ones that ended without filling, and by symbol to see those of one instrument.
      */
     get: operations['listOrders']
     put?: never
@@ -8896,6 +8896,7 @@ export interface operations {
     parameters: {
       query?: {
         group?: components['schemas']['OrderGroup']
+        symbol?: components['schemas']['InstrumentSymbol']
         /** @description The `nextCursor` of the page before. */
         cursor?: string
         /** @description Orders per page, up to 100. 20 by default. */

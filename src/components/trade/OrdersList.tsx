@@ -1,29 +1,24 @@
 'use client'
 
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { ChevronRight, ReceiptText } from 'lucide-react'
-import Link from 'next/link'
+import { ReceiptText } from 'lucide-react'
 import { useRef, useState } from 'react'
 
 import {
-  AmountDisplay,
   Button,
   Card,
   ContentState,
   Skeleton,
-  StatusPill,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
   useFocusAfter,
 } from '@acme/ui'
-import { SHARE_SCALE } from '~domain/money/assets'
 import { errorMessage } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
-import { orderTitle } from './OrderDetail'
-import { orderPill } from './order-status'
+import { OrderRow } from './order-row'
 import { ordersListQueryOptions } from './queries'
 import type { ApiOrderGroup } from './types'
 
@@ -42,12 +37,6 @@ const EMPTY_COPY: Record<Filter, string> = {
   done: 'No order has filled yet.',
   closed: 'No order has ended without filling.',
 }
-
-const when = (iso: string) =>
-  new Intl.DateTimeFormat('en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(iso))
 
 /**
  * The orders of the customer, newest first, in three groups: still
@@ -97,12 +86,12 @@ export function OrdersList() {
                         ? 'empty'
                         : 'ready'
                 }
-                minHeight="9rem"
+                minHeight="13rem"
                 loadingLabel="Loading your orders"
                 loading={
-                  <div className="flex flex-col gap-3 p-6">
-                    {Array.from({ length: 3 }, (_, index) => (
-                      <Skeleton key={index} className="h-12 w-full" />
+                  <div className="flex flex-col gap-7 px-5 py-4 sm:px-6">
+                    {Array.from({ length: 4 }, (_, index) => (
+                      <Skeleton key={index} className="h-9 w-full" />
                     ))}
                   </div>
                 }
@@ -121,46 +110,17 @@ export function OrdersList() {
                 }}
               >
                 <ul ref={list}>
-                  {rows.map((order, index) => {
-                    const pill = orderPill(order.displayState)
-                    return (
-                      <li
-                        key={order.id}
-                        className={
-                          index > 0 ? 'border-t border-border' : undefined
-                        }
-                      >
-                        <Link
-                          href={`/app/orders/${order.id}`}
-                          className="flex items-center gap-4 px-6 py-3 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <span className="flex min-w-0 flex-1 flex-col">
-                            <span className="text-body-sm font-medium text-fg">
-                              {orderTitle(order)}
-                            </span>
-                            <span className="text-caption text-fg-subtle">
-                              {when(order.createdAt)}
-                            </span>
-                          </span>
-                          <AmountDisplay
-                            value={order.quantity}
-                            currency={order.symbol}
-                            minDecimals={0}
-                            maxDecimals={SHARE_SCALE}
-                            className="text-body-sm text-fg-muted"
-                          />
-                          <StatusPill status={pill.status} label={pill.label} />
-                          <ChevronRight
-                            aria-hidden
-                            className="size-4 shrink-0 text-fg-subtle"
-                          />
-                        </Link>
-                      </li>
-                    )
-                  })}
+                  {rows.map((order) => (
+                    <li
+                      key={order.id}
+                      className="border-t border-border first:border-t-0"
+                    >
+                      <OrderRow order={order} />
+                    </li>
+                  ))}
                 </ul>
                 {orders.hasNextPage && (
-                  <div className="border-t border-border p-4">
+                  <div className="border-t border-border p-3">
                     <Button
                       variant="ghost"
                       fullWidth

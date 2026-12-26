@@ -88,6 +88,9 @@ How a price is made:
 A history reads the same walk at other moments. So it needs no table
 either, and it agrees with every quote and every fill of the mock broker.
 
+The walk has no nights and no weekends. While the mock is selected, the page
+of a share says in small print that its market is simulated and never closes.
+
 It is whole numbers throughout. A price is a bigint at the price scale,
 the hash works on 32-bit integers with `Math.imul` and bit operations,
 and the only division is bigint division. A test reads the sources and

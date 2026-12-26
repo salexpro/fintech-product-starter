@@ -1,27 +1,107 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, LineChart } from 'lucide-react'
+import { LineChart as LineChartIcon } from 'lucide-react'
 import Link from 'next/link'
 
 import {
+  AmountDisplay,
+  AssetMark,
   Card,
-  CardDescription,
-  CardHeader,
-  CardTitle,
+  cn,
   ContentState,
-  CurrencyBadge,
   Skeleton,
+  Sparkline,
 } from '@acme/ui'
+import { isZero } from '~components/balances/display'
+import { usePortfolio } from '~components/balances/use-portfolio'
+import { SHARE_SCALE } from '~domain/money/assets'
 import { errorMessage } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
-import { Price } from './Price'
-import { instrumentsQueryOptions } from './queries'
+import { changeOf, PriceChange, TONE_OF } from './PriceChange'
+import { instrumentsQueryOptions, priceHistoryQueryOptions } from './queries'
+import { chartPoints, FIRST_RANGE } from './share-chart'
+import type { ApiInstrument } from './types'
 
 /**
- * The instruments the product trades, with the price of the moment.
- * Each one leads to its page, where it can be bought and sold.
+ * One share: its name, the shape of its day, its price and how far that
+ * is from a day ago. The row and the page behind it work the change out
+ * from the same history, so the two never differ.
+ */
+function InstrumentRow({ instrument }: { instrument: ApiInstrument }) {
+  const { symbol, name, quote } = instrument
+  const history = useQuery(priceHistoryQueryOptions(symbol, FIRST_RANGE))
+  const portfolio = usePortfolio()
+  const points = chartPoints(history.data, quote)
+  const change =
+    points.length > 0 ? changeOf(points[0].value, quote.price) : null
+  const held = portfolio.data?.positions.find(
+    ({ asset }) => asset.code === symbol
+  )?.quantity
+
+  return (
+    <li>
+      <Link
+        href={`/app/trade/${symbol}`}
+        className="grid min-h-18 grid-cols-[minmax(0,1fr)_3.5rem_4rem] items-center gap-3 border-t border-border px-5 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:grid-cols-[minmax(0,1fr)_10rem_9rem] sm:gap-8 sm:px-6"
+      >
+        <span className="flex min-w-0 items-center gap-3">
+          <AssetMark code={symbol} kind="equity" className="max-sm:hidden" />
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate text-label text-fg">{name}</span>
+            <span className="truncate text-caption text-fg-muted">
+              {held && !isZero(held) ? (
+                <>
+                  You hold{' '}
+                  <AmountDisplay
+                    value={held}
+                    currency={symbol}
+                    minDecimals={0}
+                    maxDecimals={SHARE_SCALE}
+                  />
+                </>
+              ) : (
+                symbol
+              )}
+            </span>
+          </span>
+        </span>
+        {points.length > 0 ? (
+          <Sparkline
+            points={points}
+            tone={change ? TONE_OF[change.direction] : 'brand'}
+            className="h-9 w-full"
+          />
+        ) : (
+          // The price stands without its line where that did not load
+          <Skeleton
+            className={cn('h-9 w-full', history.isError && 'invisible')}
+          />
+        )}
+        <span className="flex flex-col items-end">
+          <AmountDisplay
+            value={quote.price}
+            symbol="$"
+            maxDecimals={2}
+            className="text-label text-fg"
+          />
+          {change && (
+            <PriceChange
+              change={change}
+              only="percent"
+              className="text-caption"
+            />
+          )}
+        </span>
+      </Link>
+    </li>
+  )
+}
+
+/**
+ * The instruments the product trades, with the price of the moment and
+ * the line of the last day. Each one leads to its page.
  */
 export function InstrumentList() {
   const instruments = useQuery(instrumentsQueryOptions)
@@ -29,13 +109,6 @@ export function InstrumentList() {
 
   return (
     <Card padding="none" className="overflow-hidden">
-      <CardHeader className="p-6 pb-4">
-        <CardTitle as="h2">Shares</CardTitle>
-        <CardDescription>
-          Prices refresh every few seconds. They are simulated for the demo, and
-          so are the companies.
-        </CardDescription>
-      </CardHeader>
       <ContentState
         status={
           instruments.isPending
@@ -46,12 +119,12 @@ export function InstrumentList() {
                 ? 'empty'
                 : 'ready'
         }
-        minHeight="9rem"
+        minHeight="13.5rem"
         loadingLabel="Loading the prices"
         loading={
-          <div className="flex flex-col gap-3 px-6 pb-6">
+          <div className="flex flex-col gap-4 p-6">
             {Array.from({ length: 3 }, (_, index) => (
-              <Skeleton key={index} className="h-12 w-full" />
+              <Skeleton key={index} className="h-10 w-full" />
             ))}
           </div>
         }
@@ -64,33 +137,14 @@ export function InstrumentList() {
           onRetry: () => void instruments.refetch(),
         }}
         empty={{
-          icon: <LineChart />,
+          icon: <LineChartIcon />,
           title: 'Nothing to trade',
-          description: 'There are no instruments yet.',
+          description: 'There are no shares yet.',
         }}
       >
-        <ul className="flex flex-col pb-2">
+        <ul className="-mt-px">
           {rows.map((instrument) => (
-            <li key={instrument.symbol} className="border-t border-border">
-              <Link
-                href={`/app/trade/${instrument.symbol}`}
-                className="flex items-center gap-4 px-6 py-3 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <CurrencyBadge
-                  code={instrument.symbol}
-                  kind="equity"
-                  size="sm"
-                />
-                <span className="min-w-0 flex-1 truncate text-body-sm text-fg-muted">
-                  {instrument.name}
-                </span>
-                <Price
-                  value={instrument.quote.price}
-                  className="font-medium text-fg"
-                />
-                <ChevronRight aria-hidden className="size-4 text-fg-subtle" />
-              </Link>
-            </li>
+            <InstrumentRow key={instrument.symbol} instrument={instrument} />
           ))}
         </ul>
       </ContentState>

@@ -65,6 +65,7 @@ export const GET = defineRoute(listOrdersContract)(async ({
   const page = await listCustomerOrders(db, {
     customerId: customer.id,
     group: query.group,
+    symbol: query.symbol,
     after,
     limit: query.limit,
   })

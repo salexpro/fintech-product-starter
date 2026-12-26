@@ -5,14 +5,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LiveRegion } from '@acme/ui'
 import { balancesQueryKey } from '~components/balances/balances-query'
+import { problem, renderWith } from '~components/transfers/test-helpers'
 import {
   ORDER_DISPLAY_LABELS,
   ORDER_DISPLAY_STATES,
 } from '~domain/orders/order'
 
-import { OrderDetail, orderSteps, orderTitle } from './OrderDetail'
+import { OrderDetail, orderSteps } from './OrderDetail'
 import { orderPill, orderStatusText } from './order-status'
 import { orderQueryOptions } from './queries'
+import { order } from './test-orders'
 import type { ApiOrder, ApiOrderFill, ApiTimelineEntry } from './types'
 
 const never = () => new Promise<Response>(() => {})
@@ -24,32 +26,7 @@ beforeEach(() => {
   fetchMock.mockImplementation(never)
 })
 
-const ORDER_ID = '0193a5b0-7c1e-7d3a-9f4e-2b6c8d0e1f2a'
-
-const order = (overrides: Partial<ApiOrder> = {}): ApiOrder => ({
-  id: ORDER_ID,
-  symbol: 'ACME',
-  side: 'buy',
-  type: 'market',
-  quantity: '2.000000',
-  filledQuantity: '0.000000',
-  limitPrice: null,
-  quotePrice: '128.4000',
-  worstPrice: '130.9680',
-  lockedAmount: '261.94',
-  filledAmount: '0.00',
-  state: 'submitted',
-  displayState: 'open',
-  group: 'open',
-  reasonCode: null,
-  reason: null,
-  cancelRequested: false,
-  expiresAt: null,
-  createdAt: '2026-03-01T10:00:00.000Z',
-  updatedAt: '2026-03-01T10:00:01.000Z',
-  version: 2,
-  ...overrides,
-})
+const ORDER_ID = order().id
 
 const placedStep: ApiTimelineEntry = {
   id: '1',
@@ -111,13 +88,6 @@ describe('the status of an order', () => {
     expect(orderPill('rejected').status).toBe('failed')
   })
 
-  it('names the order in a few words', () => {
-    expect(orderTitle(order())).toBe('Buy ACME')
-    expect(orderTitle(order({ side: 'sell', type: 'limit' }))).toBe(
-      'Limit sell ACME'
-    )
-  })
-
   it('says what is true of the fills in every state', () => {
     expect(orderStatusText(order())).toBe('Open. Nothing has filled yet.')
     expect(
@@ -165,7 +135,7 @@ describe('the status of an order', () => {
 describe('OrderDetail', () => {
   it('shows an open order as open, with a way to cancel it and nothing filled', () => {
     renderDetail({ order: order() })
-    expect(screen.getByRole('heading', { name: 'Buy ACME' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Acme Robotics' })).toBeVisible()
     expect(screen.getByText('Open', { selector: '*' })).toBeVisible()
     expect(screen.getByText('Open. Nothing has filled yet.')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Cancel order' })).toBeEnabled()
@@ -293,8 +263,25 @@ describe('OrderDetail', () => {
     expect(
       await screen.findByText('This did not refresh. It shows the last answer.')
     ).toBeVisible()
-    expect(screen.getByRole('heading', { name: 'Buy ACME' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Acme Robotics' })).toBeVisible()
     expect(screen.queryByText('The order did not load')).toBeNull()
+  })
+
+  it('says plainly when there is no such order, and offers no retry', async () => {
+    fetchMock.mockImplementation(async () =>
+      problem(404, 'NOT_FOUND', { title: 'Not found' })
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    renderWith(<OrderDetail orderId={ORDER_ID} />, client)
+    expect(
+      await screen.findByText('There is no order with this id')
+    ).toBeVisible()
+    expect(
+      screen.getByRole('link', { name: 'See your orders' })
+    ).toHaveAttribute('href', '/app/orders')
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
   })
 
   it('moves focus to the order after a cancel, and says what happened', async () => {
@@ -330,7 +317,7 @@ describe('OrderDetail', () => {
     )
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        screen.getByRole('heading', { name: 'Buy ACME' })
+        screen.getByRole('heading', { name: 'Acme Robotics' })
       )
     )
     expect(screen.getByRole('status')).toHaveTextContent(

@@ -363,7 +363,11 @@ const timeline = toTimeline(transitions, (transition) => {
   `contracts/shared.ts`. In the interface, `Timeline` from the UI kit
   takes the entries as its `steps`.
 - Steps that have not happened are not in the log. A flow that shows
-  them adds them after the others, with the tone `upcoming`.
+  them adds them after the others, with the tone `upcoming`, as
+  `transferSteps` and `orderSteps` do in the interface. It adds one only
+  while it is sure to come. A record in review has none: its next step
+  is not decided yet, and a promise would tell the customer something
+  that nobody knows.
 
 ### A line over time
 

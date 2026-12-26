@@ -10,7 +10,8 @@ Nothing shows an order as filled before a fill is posted to the ledger.
 - Server: `src/server/orders`
 - Tables: `orders` and `order_fills` in `src/server/db/schema/orders.ts`
 - Routes: `src/app/api/v1/instruments` and `src/app/api/v1/orders`
-- Screens: `/app/trade`, `/app/trade/[symbol]`, `/app/orders` and
+- Screens: `/app/trade`, `/app/trade/[symbol]` with the chart, the form,
+  what the customer holds and their open orders, `/app/orders` and
   `/app/orders/[orderId]`, from `src/components/trade`
 - Providers: [market data](../providers/market-data.md) and
   [the broker](../providers/broker.md)
@@ -234,8 +235,8 @@ order.time_ended handler
   so an order someone watches keeps moving. The screen asks again every
   2 seconds for the first minute after the order's last step, then
   every 30 seconds, then every 60 (`pollInterval`), stops once it is
-  final or after a 4xx, and then loads the balances again. A refresh
-  that fails keeps the order on screen with a short notice.
+  final or after a 4xx, and then loads the balances and the total again.
+  A refresh that fails keeps the order on screen with a short notice.
 
 ## Idempotency
 

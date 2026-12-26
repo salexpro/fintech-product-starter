@@ -1,7 +1,8 @@
 import Link from 'next/link'
-import { ArrowRight } from 'lucide-react'
+import { ChartLine } from 'lucide-react'
 
-import { Button, Typography } from '@acme/ui'
+import { Button } from '@acme/ui'
+import { PageHeader } from '~components/app/PageHeader'
 import { NoCustomerAccount } from '~components/transfers/TransferPageParts'
 import { OrdersList } from '~components/trade/OrdersList'
 import { getMeta } from '~lib/metadata'
@@ -22,23 +23,18 @@ export default async function OrdersPage() {
   // without the customer role have no account to show
   const customer = await getPageCustomer(access.session.user.id)
   return (
-    <div className="flex max-w-2xl flex-col gap-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-2">
-          <Typography variant="h2" as="h1">
-            Orders
-          </Typography>
-          <Typography tone="muted">
-            Every order you placed, newest first.
-          </Typography>
-        </div>
-        <Button asChild variant="outline">
-          <Link href="/app/trade">
-            Trade
-            <ArrowRight aria-hidden />
-          </Link>
-        </Button>
-      </div>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Orders"
+        actions={
+          <Button asChild variant="outline">
+            <Link href="/app/trade">
+              <ChartLine aria-hidden />
+              Trade
+            </Link>
+          </Button>
+        }
+      />
       {customer ? (
         <OrdersList />
       ) : (

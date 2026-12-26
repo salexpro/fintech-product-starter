@@ -2,6 +2,7 @@ import 'server-only'
 
 import { and, asc, eq, inArray, lt, or } from 'drizzle-orm'
 
+import type { InstrumentSymbol } from '~domain/money/assets'
 import {
   orderGroupOf,
   orderStatesIn,
@@ -116,6 +117,8 @@ export interface ListOrdersInput {
   customerId: string
   /** Only the orders of one group. All of them when absent. */
   group?: OrderGroup
+  /** Only the orders of one instrument. */
+  symbol?: InstrumentSymbol
   /** Where the previous page ended. */
   after?: OrderCursor | null
   limit: number
@@ -144,6 +147,7 @@ export async function listCustomerOrders(
         input.group
           ? inArray(orders.state, orderStatesIn(input.group))
           : undefined,
+        input.symbol ? eq(orders.symbol, input.symbol) : undefined,
         after
           ? or(
               lt(orders.createdAt, after.createdAt),
