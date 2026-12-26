@@ -41,7 +41,7 @@ const DECLARED = 'openapi/breaking-changes.txt'
 
 // tufin/oasdiff is the image the oasdiff project publishes
 const IMAGE =
-  'tufin/oasdiff@sha256:7e3e566705f9076de86bd02928d24bedeafd09194aece0ff36a9e29385bbe456' // v1.44.0
+  'tufin/oasdiff@sha256:67581554d27e2ea46d16723da327be473d4d5480541f57dabb91fee8a7ae06cf' // v1.46.0
 
 /** The level oasdiff gives a change that breaks a client for certain. */
 const ERROR = 3
