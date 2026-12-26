@@ -30,6 +30,7 @@ const pending: Approval = {
   title: 'Mark failed: a parked withdrawal',
   effect: 'Mark it failed and give the money back. The lock is undone.',
   noteLabel: 'Confirmed with the provider',
+  because: null,
   warning: PROVIDER_MAY_HAVE_WARNING,
   asset: 'ACUSD',
   amount: '120.170000',

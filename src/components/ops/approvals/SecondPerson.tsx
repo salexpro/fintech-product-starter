@@ -43,7 +43,7 @@ export const sayingAsked = (answer: {
 }): string | undefined =>
   answer.approval.needed && answer.approval.pending ? ASKED : undefined
 
-/** One notice above the buttons: that two people decide, or who asked. */
+/** One notice above the buttons: that two people decide and why, or who asked. */
 export function SecondPersonNotice({
   approval,
   what,
@@ -52,7 +52,7 @@ export function SecondPersonNotice({
   /** What needs two people: "Releasing this hold". */
   what: string
 }) {
-  const { needed, pending } = approval
+  const { needed, because, pending } = approval
   if (!needed && !pending) return null
   return (
     <Notice>
@@ -66,7 +66,8 @@ export function SecondPersonNotice({
           </Link>
         </>
       ) : (
-        `${what} takes two people at this amount: one asks, and someone else approves.`
+        (because ??
+        `${what} takes two people at this amount: one asks, and someone else approves.`)
       )}
     </Notice>
   )

@@ -786,6 +786,9 @@ often:
   three months of the world begin. $10,000 may leave in 24 hours.
 - **A deposit that a visitor makes cannot leave for 5 days**, and the page
   says so once it has arrived. The world's own deposits are free to leave.
+- **What a visitor releases as Riley is added up** for their browser alone.
+  The fourth tour in a day makes it $100.00, so it takes Morgan as well. The
+  page of the hold says so.
 
 ### Write budget
 

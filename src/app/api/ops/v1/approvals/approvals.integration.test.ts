@@ -377,7 +377,11 @@ describe.each(ACTIONS)('$name', ({ ask }) => {
         timeline: { description?: string }[]
         approval: unknown
       }
-      expect(body.approval).toEqual({ needed: false, pending: null })
+      expect(body.approval).toEqual({
+        needed: false,
+        because: null,
+        pending: null,
+      })
       expect(
         body.timeline.some(({ description }) =>
           /Asked for by .+, approved by .+\./.test(description ?? '')

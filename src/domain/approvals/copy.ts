@@ -2,6 +2,7 @@ import { ROLE_LABELS, type Role } from '../authz/roles'
 import { HOLD_RELEASE_NOTE_LABELS } from '../compliance/holds'
 import { LEVEL_NOTE_LABELS } from '../limits/level-gate'
 import { LEVEL_LABELS, LEVEL_LIMITS } from '../limits/levels'
+import { parseDecimal } from '../money/decimal'
 import { outOfDollars } from '../money/dollars'
 import { formatMoney } from '../money/format'
 import {
@@ -12,7 +13,8 @@ import {
   TRANSFER_RESOLVE_NOTE_LABELS,
 } from '../transfers/ops-gate'
 import { TRAVEL_RULE_NOTE_LABELS } from '../travel-rule/ops-gate'
-import type { ApprovalAsk } from './request'
+import { ALONE_WINDOW_HOURS } from './policy'
+import type { AddedUp, ApprovalAsk } from './request'
 
 /** What was asked for, in words for the person who decides. */
 export interface ApprovalCopy {
@@ -24,12 +26,19 @@ export interface ApprovalCopy {
   note: string | null
   /** What can go wrong, when the record says so. */
   warning: string | null
+  /** Why it takes two people, when its own amount would take one. */
+  because: string | null
 }
 
 const listOf = (roles: readonly Role[]) =>
   roles.length > 0
     ? roles.map((role) => ROLE_LABELS[role]).join(', ')
     : 'no role'
+
+const becauseOf = ({ alone }: AddedUp): string | null =>
+  alone === undefined
+    ? null
+    : `On its own this takes one person. Whoever asked had released or resolved ${formatMoney(parseDecimal(alone, 2), 'USD')} for this customer in the ${ALONE_WINDOW_HOURS} hours before.`
 
 const usd = (sum: bigint) => formatMoney(outOfDollars('USD', sum), 'USD')
 
@@ -46,6 +55,7 @@ export function approvalCopy(ask: ApprovalAsk): ApprovalCopy {
           ? HOLD_RELEASE_NOTE_LABELS[ask.payload.note]
           : 'Asked for before a release needed a reason',
         warning: null,
+        because: becauseOf(ask.payload),
       }
     case 'transfer.resolve': {
       const { kind, parkedFrom, to, note, reason, providerMayHave } =
@@ -58,6 +68,7 @@ export function approvalCopy(ask: ApprovalAsk): ApprovalCopy {
           providerMayHave && exitEffectOf(parkedFrom, to) === 'fail'
             ? PROVIDER_MAY_HAVE_WARNING
             : null,
+        because: becauseOf(ask.payload),
       }
     }
     case 'travel_rule.approve':
@@ -67,6 +78,7 @@ export function approvalCopy(ask: ApprovalAsk): ApprovalCopy {
           'The record is approved and the send goes on to the custodian. The money can then leave the platform.',
         note: TRAVEL_RULE_NOTE_LABELS[ask.payload.note],
         warning: null,
+        because: becauseOf(ask.payload),
       }
     case 'role.grant':
       return {
@@ -74,6 +86,7 @@ export function approvalCopy(ask: ApprovalAsk): ApprovalCopy {
         effect: `The roles change from ${listOf(ask.payload.before)} to ${listOf(ask.payload.after)}.`,
         note: null,
         warning: null,
+        because: null,
       }
     case 'level.raise': {
       const { before, after, note } = ask.payload
@@ -83,6 +96,7 @@ export function approvalCopy(ask: ApprovalAsk): ApprovalCopy {
         effect: `The level changes from ${LEVEL_LABELS[before]} to ${LEVEL_LABELS[after]}. Up to ${usd(day)} may then leave in 24 hours, and ${usd(month)} in 30 days.`,
         note: LEVEL_NOTE_LABELS[note],
         warning: null,
+        because: null,
       }
     }
   }

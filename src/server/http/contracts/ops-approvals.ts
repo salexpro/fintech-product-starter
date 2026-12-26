@@ -95,6 +95,10 @@ export const approvalSchema = z
       description:
         'What to rule out first, such as that the provider may have the payout already.',
     }),
+    because: z.string().nullable().meta({
+      description:
+        'Why it takes two people although its amount alone takes one: what the person who asked had let through for this customer in the 24 hours before is added to it. Null otherwise.',
+    }),
     subject: z
       .object({
         type: z.enum(Object.values(APPROVAL_SUBJECTS)),

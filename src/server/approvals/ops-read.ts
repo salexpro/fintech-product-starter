@@ -242,6 +242,7 @@ export async function approvalView(
     effect: copy.effect,
     noteLabel: copy.note,
     warning: copy.warning,
+    because: copy.because,
     subject: { type: row.subjectType, id: row.subjectId },
     about: {
       userId: row.aboutUserId,

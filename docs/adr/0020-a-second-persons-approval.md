@@ -49,5 +49,6 @@ admin gives a friend the role and has a second person.
 - The audit row of the action has one actor, the person who approved,
   and names the other in its fields. A search by actor finds what a
   person asked for under the request, not under the record.
-- Splitting a payment under the amount is not caught. That needs totals
-  over time, and is left out.
+- Splitting a payment under the amount was not caught at first. Since
+  [ADR 0025](0025-what-may-leave.md) what
+  one person lets through in 24 hours is added up, each payment once.

@@ -157,7 +157,7 @@ describe('reading the limits of a customer', () => {
         standard: { allowed: true },
         raised: { allowed: true },
       },
-      approval: { needed: false, pending: null },
+      approval: { needed: false, because: null, pending: null },
       version: 0,
     })
     for (const reader of [riley, quinn]) {
@@ -347,6 +347,7 @@ describe('a raise, while a second person is asked for', () => {
       effect:
         'The level changes from Standard to Raised. Up to $50,000.00 may then leave in 24 hours, and $250,000.00 in 30 days.',
       noteLabel: 'Income or funds confirmed',
+      because: null,
       asset: null,
       amount: null,
     })

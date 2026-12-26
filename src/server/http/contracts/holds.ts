@@ -26,6 +26,7 @@ import {
   auditTrailSchema,
   decimalAmountSchema,
   expectedVersionSchema,
+  onlyAskSchema,
   staleRecordProblem,
   pageLimit,
   recordApprovalSchema,
@@ -274,6 +275,7 @@ export const releaseHoldContract = defineContract({
     body: z.object({
       expectedVersion: expectedVersionSchema,
       note: holdReleaseNoteSchema,
+      onlyAsk: onlyAskSchema,
     }),
   },
   responses: {

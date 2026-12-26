@@ -20,6 +20,7 @@ export const POST = defineRoute(approveTravelRuleContract)(async ({
   const { asked, body: answer } = await decideTravelRuleRequest(db as Tx, {
     transferId: params.transferId,
     decision: { action: 'approve', note: body.note },
+    onlyAsk: body.onlyAsk,
     expectedVersion: body.expectedVersion,
     viewer: {
       id: session.user.id,

@@ -27,6 +27,7 @@ import {
   auditTrailSchema,
   decimalAmountSchema,
   expectedVersionSchema,
+  onlyAskSchema,
   ledgerAheadProblem,
   pageLimit,
   recordApprovalSchema,
@@ -320,6 +321,7 @@ export const approveTravelRuleContract = defineContract({
     body: z.object({
       expectedVersion: expectedVersionSchema,
       note: approveNoteSchema,
+      onlyAsk: onlyAskSchema,
     }),
   },
   responses: {

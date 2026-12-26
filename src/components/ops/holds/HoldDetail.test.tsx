@@ -100,7 +100,7 @@ const openHold: Hold = {
     verified: true,
   },
   decision: null,
-  approval: { needed: false, pending: null },
+  approval: { needed: false, because: null, pending: null },
   timeline: [
     {
       id: '1',
@@ -802,12 +802,13 @@ describe('HoldDetail: the code for a release', () => {
 describe('HoldDetail: a release that needs a second person', () => {
   const needed: Hold = {
     ...openHold,
-    approval: { needed: true, pending: null },
+    approval: { needed: true, because: null, pending: null },
   }
   const asked: Hold = {
     ...openHold,
     approval: {
       needed: true,
+      because: null,
       pending: {
         id: 'a9000000-0000-4000-8000-000000000001',
         requestedBy: { id: 'user_riley', name: 'Riley Chen' },
@@ -833,9 +834,10 @@ describe('HoldDetail: a release that needs a second person', () => {
     expect(
       await screen.findByText(/^Asked\. Nothing has changed/)
     ).toBeVisible()
-    // The reason goes along, for the person who approves
+    // The reason goes along, for the person who approves, and so does what
+    // the page said: one person may be enough by the time it arrives
     expect(await bodies()).toEqual([
-      { expectedVersion: 1, note: 'FALSE_MATCH' },
+      { expectedVersion: 1, note: 'FALSE_MATCH', onlyAsk: true },
     ])
     expect(document.body).not.toHaveTextContent(/released/i)
     expect(
@@ -849,6 +851,17 @@ describe('HoldDetail: a release that needs a second person', () => {
     )
     // A rejection sends nothing out, and stays open to one person
     expect(rejectButton()).toBeEnabled()
+  })
+
+  it('says why an amount that takes one person takes two', () => {
+    const because =
+      'You released or resolved $75.00 for this customer in the last 24 hours. With this it is $100.00, and from $100.00 on it takes two people.'
+    renderDetail(
+      { ...needed, approval: { ...needed.approval, because } },
+      me(['ops_reviewer'], false)
+    )
+    expect(screen.getByText(because)).toBeVisible()
+    expect(screen.queryByText(/at this amount/)).toBeNull()
   })
 
   it('lets one person release again once the setting is off', () => {

@@ -89,7 +89,7 @@ const record: TravelRule = {
   transferState: 'exchanging',
   decision: null,
   approveNotes: ['DATA_SENT_ANOTHER_WAY'],
-  approval: { needed: false, pending: null },
+  approval: { needed: false, because: null, pending: null },
   timeline: [
     {
       id: '1',

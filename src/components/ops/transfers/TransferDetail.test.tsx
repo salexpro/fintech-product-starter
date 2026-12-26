@@ -131,7 +131,7 @@ const parked: OpsTransfer = {
   hold: null,
   travelRule: null,
   payout: { payable: true, because: null },
-  approval: { needed: false, pending: null },
+  approval: { needed: false, because: null, pending: null },
   timeline: [
     {
       id: '1',

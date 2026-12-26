@@ -3762,8 +3762,10 @@ export interface components {
     }
     /** @description Where a second person's approval of a record stands. */
     RecordApproval: {
-      /** @description Whether the action that releases money, or ends a parked transfer, needs a second person now. The write then answers 202 and files a request. */
+      /** @description Whether the action that releases money, ends a parked transfer or raises a limit needs a second person now. The write then answers 202 and files a request. */
       needed: boolean
+      /** @description Why it does although the amount alone would take one person: what the caller let through for this customer in the last 24 hours is added to it. Null otherwise. */
+      because: string | null
       /** @description The request that waits for this record, if any. */
       pending: {
         /** Format: uuid */
@@ -5377,6 +5379,8 @@ export interface components {
       noteLabel: string | null
       /** @description What to rule out first, such as that the provider may have the payout already. */
       warning: string | null
+      /** @description Why it takes two people although its amount alone takes one: what the person who asked had let through for this customer in the 24 hours before is added to it. Null otherwise. */
+      because: string | null
       /** @description The record it is about. */
       subject: {
         /** @enum {string} */
@@ -12890,6 +12894,8 @@ export interface operations {
           /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
           expectedVersion: number
           note: components['schemas']['HoldReleaseNote']
+          /** @description Files a request for a second person, also when one person would be enough by now. Send it when the page said that this only asks. */
+          onlyAsk?: boolean
         }
       }
     }
@@ -13451,6 +13457,8 @@ export interface operations {
           /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
           expectedVersion: number
           note: components['schemas']['TravelRuleApproveNote']
+          /** @description Files a request for a second person, also when one person would be enough by now. Send it when the page said that this only asks. */
+          onlyAsk?: boolean
         }
       }
     }
@@ -14194,6 +14202,8 @@ export interface operations {
           note: components['schemas']['TransferResolveNote']
           /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
           expectedVersion: number
+          /** @description Files a request for a second person, also when one person would be enough by now. Send it when the page said that this only asks. */
+          onlyAsk?: boolean
         }
       }
     }

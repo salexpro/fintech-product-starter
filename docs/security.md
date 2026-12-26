@@ -567,7 +567,9 @@ known and not closed. To report a problem, see
   `SECOND_APPROVAL_FROM` set, a release, an approved Travel Rule record
   and the end of a parked transfer need a second person from that amount
   on, and so does giving a role that can act. The database refuses an
-  approval by the person who asked. Off by default.
+  approval by the person who asked. What one person let through for a
+  customer in the last 24 hours is added up, so parts do not go round it.
+  Off by default.
   [A second person's approval](flows/second-approval.md)
 - **An account is emptied in many small payments.** What leaves is limited
   over 24 hours and over 30 days, for bank and chain together, and the sums
@@ -688,9 +690,9 @@ Stated plainly, as they are today:
   `CUSTOMER_NOT_PAYABLE` then takes a second person to go on, from the
   amount on. One that has not reached its last check goes out as if
   nothing had happened.
-- **Two people can be one.** A payment split into parts under the amount
-  is never asked about, and one person with two staff accounts counts as
-  two. [What it leaves out](flows/second-approval.md#what-it-leaves-out)
+- **Two people can be one.** One person with two staff accounts counts as
+  two. Parts that are spread over more than a day, or over two people, are
+  not added up. [What it leaves out](flows/second-approval.md#what-it-leaves-out)
 - **Only the bank's records are compared.** `health()` checks the ledger
   against itself, and [reconciliation](reconciliation.md) checks it
   against the bank's statements. Nothing compares it with the records of

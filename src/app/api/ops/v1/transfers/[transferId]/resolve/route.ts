@@ -21,6 +21,7 @@ export const POST = defineRoute(resolveTransferContract)(async ({
     transferId: params.transferId,
     to: body.to,
     note: body.note,
+    onlyAsk: body.onlyAsk,
     expectedVersion: body.expectedVersion,
     viewer: {
       id: session.user.id,

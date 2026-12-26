@@ -6,9 +6,11 @@ Status: accepted
 
 Every customer had the same largest amount per transfer, so a thousand small
 withdrawals passed. A deposit that arrived a minute ago could leave on chain
-at once, while the bank can take it back for weeks.
+at once, while the bank can take it back for weeks. And one member of staff
+could release a large payment in parts that each stayed below the amount
+that takes two people.
 
-Both need sums over time. Such sums go wrong in known ways:
+All three need sums over time. Such sums go wrong in known ways:
 
 - A counter beside the transfers drifts from them. One path that ends a
   transfer forgets to give the part back, and nobody can say what the right
@@ -35,6 +37,9 @@ Both need sums over time. Such sums go wrong in known ways:
   dollars, and a price can fall before the bank asks.
 - **The level of a customer comes from a date**, unless staff set one. So
   nothing has to run on the thirtieth day.
+- **What staff let through alone is read from the audit log.** It is written
+  with each action and cannot be changed, and it knows who acted and whether
+  a second person approved.
 
 ## Consequences
 

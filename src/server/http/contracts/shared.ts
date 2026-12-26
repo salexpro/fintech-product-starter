@@ -255,6 +255,16 @@ export const versionSchema = z.int().min(1).meta({
 })
 
 /**
+ * What the page told the person before they pressed. What one person let
+ * through for a customer is added up over a day, so an action that needed
+ * two people a moment ago may need one when it arrives.
+ */
+export const onlyAskSchema = z.boolean().optional().meta({
+  description:
+    'Files a request for a second person, also when one person would be enough by now. Send it when the page said that this only asks.',
+})
+
+/**
  * In the body of a write that acts on a record a person looked at:
  * the `version` it had when they looked.
  */
@@ -315,7 +325,11 @@ export const recordApprovalSchema = z
   .object({
     needed: z.boolean().meta({
       description:
-        'Whether the action that releases money, or ends a parked transfer, needs a second person now. The write then answers 202 and files a request.',
+        'Whether the action that releases money, ends a parked transfer or raises a limit needs a second person now. The write then answers 202 and files a request.',
+    }),
+    because: z.string().nullable().meta({
+      description:
+        'Why it does although the amount alone would take one person: what the caller let through for this customer in the last 24 hours is added to it. Null otherwise.',
     }),
     pending: z
       .object({

@@ -269,10 +269,13 @@ export async function customerLimitsView(
     }),
     approval: await recordApproval(db, {
       subject: { type: 'customer', id: customerId },
-      needed: levelNeedsSecondPerson(
-        getRouteRuntime().secondApprovalFrom,
-        'raised'
-      ),
+      second: {
+        needed: levelNeedsSecondPerson(
+          getRouteRuntime().secondApprovalFrom,
+          'raised'
+        ),
+        because: null,
+      },
       auth,
     }),
     version: versionOf(subject),

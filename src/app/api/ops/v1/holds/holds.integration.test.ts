@@ -1015,7 +1015,7 @@ describe('GET /api/ops/v1/holds/{holdId}', () => {
         verified: false,
       },
       decision: null,
-      approval: { needed: false, pending: null },
+      approval: { needed: false, because: null, pending: null },
       timeline: [
         {
           id: expect.any(String),

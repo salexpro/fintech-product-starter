@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import { LIMIT_LEVELS } from '../limits/levels'
+import { inDollars } from '../money/dollars'
+import { approvalCopy } from './copy'
 import {
+  addedUpMessage,
   amountNeedsSecondPerson,
   CARRY_ON_DECIDES,
-  exitNeedsSecondPerson,
+  exitDecides,
   grantNeedsSecondPerson,
   levelNeedsSecondPerson,
   SECOND_APPROVAL_FROM_PATTERN,
@@ -41,38 +44,77 @@ describe('amountNeedsSecondPerson', () => {
   })
 })
 
-describe('exitNeedsSecondPerson', () => {
+describe('a payment that is let through in parts', () => {
+  const usd = (amount: bigint) => ({ asset: 'USD', amount })
+  const alone = inDollars('USD', 60_00n) + inDollars('ACUSD', 15_000000n)
+
+  it('needs a second person for the part that reaches the amount', () => {
+    expect(amountNeedsSecondPerson('100', usd(24_99n), alone)).toBe(false)
+    expect(amountNeedsSecondPerson('100', usd(25_00n), alone)).toBe(true)
+    const acusd = (amount: bigint) =>
+      amountNeedsSecondPerson('100', { asset: 'ACUSD', amount }, alone)
+    expect(acusd(24_999999n)).toBe(false)
+    expect(acusd(25_000000n)).toBe(true)
+    expect(amountNeedsSecondPerson(null, usd(25_00n), alone)).toBe(false)
+  })
+
+  it('says so, and only when the amount alone would take one person', () => {
+    expect(addedUpMessage('100', usd(25_00n), alone)).toBe(
+      'You released or resolved $75.00 for this customer in the last 24 hours. With this it is $100.00, and from $100.00 on it takes two people.'
+    )
+    expect(addedUpMessage('100', usd(24_99n), alone)).toBeNull()
+    expect(addedUpMessage('100', usd(100_00n), alone)).toBeNull()
+    expect(addedUpMessage('0', usd(1n), alone)).toBeNull()
+    expect(addedUpMessage(null, usd(25_00n), alone)).toBeNull()
+  })
+
+  it('tells the second person what the first had let through', () => {
+    const { because } = approvalCopy({
+      action: 'hold.release',
+      payload: { direction: 'out', alone: '75.00' },
+    })
+    expect(because).toBe(
+      'On its own this takes one person. Whoever asked had released or resolved $75.00 for this customer in the 24 hours before.'
+    )
+  })
+})
+
+describe('exitDecides', () => {
   const parked = (
     parkedFrom: 'settled' | 'submitting',
-    failureReason: string | null,
-    amount = 100_00n
-  ) => ({ asset: 'USD', amount, parkedFrom, failureReason })
+    failureReason: string | null
+  ) => ({ parkedFrom, failureReason })
 
-  it('asks to carry on only where that decides about money', () => {
-    const asks = Object.keys(CARRY_ON_DECIDES).filter((reason) =>
-      exitNeedsSecondPerson('100', parked('submitting', reason), 'submitting')
+  it('is so for carrying on only where that decides about money', () => {
+    const decides = Object.keys(CARRY_ON_DECIDES).filter((reason) =>
+      exitDecides(parked('submitting', reason), 'submitting')
     )
-    expect(asks).toEqual(['LATE_RETURN_UNCOVERED', 'CUSTOMER_NOT_PAYABLE'])
+    expect(decides).toEqual(['LATE_RETURN_UNCOVERED', 'CUSTOMER_NOT_PAYABLE'])
     // A reason nobody has thought about yet
     for (const unknown of ['SOMETHING_NEW', null]) {
-      expect(
-        exitNeedsSecondPerson(
-          '100',
-          parked('submitting', unknown),
-          'submitting'
-        )
-      ).toBe(true)
+      expect(exitDecides(parked('submitting', unknown), 'submitting')).toBe(
+        true
+      )
     }
   })
 
-  it('asks for every end, and for nothing under the amount or when off', () => {
+  it('is so for every end', () => {
     const late = parked('settled', 'LATE_RETURN_UNCOVERED')
     const stuck = parked('submitting', 'PROVIDER_RETRIES_EXHAUSTED')
-    expect(exitNeedsSecondPerson('100', stuck, 'failed')).toBe(true)
-    expect(exitNeedsSecondPerson('100', stuck, 'settled')).toBe(true)
-    expect(exitNeedsSecondPerson('100', late, 'returned')).toBe(true)
-    expect(exitNeedsSecondPerson('100.01', late, 'settled')).toBe(false)
-    expect(exitNeedsSecondPerson(null, late, 'settled')).toBe(false)
+    expect(exitDecides(stuck, 'failed')).toBe(true)
+    expect(exitDecides(stuck, 'settled')).toBe(true)
+    expect(exitDecides(late, 'returned')).toBe(true)
+  })
+})
+
+describe('levelNeedsSecondPerson', () => {
+  it('asks for a raise alone, whatever the amount of the setting', () => {
+    for (const from of ['0', '1000000']) {
+      expect(
+        LIMIT_LEVELS.filter((to) => levelNeedsSecondPerson(from, to))
+      ).toEqual(['raised'])
+    }
+    expect(levelNeedsSecondPerson(null, 'raised')).toBe(false)
   })
 })
 
@@ -99,16 +141,5 @@ describe('the setting', () => {
     for (const bad of ['', '-1', '1e3', '1,000', '0.001', '01', 'off', '5\n']) {
       expect(SECOND_APPROVAL_FROM_PATTERN.test(bad), bad).toBe(false)
     }
-  })
-})
-
-describe('levelNeedsSecondPerson', () => {
-  it('asks for a raise alone, whatever the amount of the setting', () => {
-    for (const from of ['0', '1000000']) {
-      expect(
-        LIMIT_LEVELS.filter((to) => levelNeedsSecondPerson(from, to))
-      ).toEqual(['raised'])
-    }
-    expect(levelNeedsSecondPerson(null, 'raised')).toBe(false)
   })
 })

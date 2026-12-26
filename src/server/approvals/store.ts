@@ -4,7 +4,6 @@ import { and, eq, gt, sql, type SQL } from 'drizzle-orm'
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core'
 
 import type { AuditAction } from '~domain/audit/types'
-import { amountNeedsSecondPerson } from '~domain/approvals/policy'
 import {
   APPROVAL_AGGREGATE,
   approvalExpiry,
@@ -312,6 +311,7 @@ export async function fileApproval(
 /** What the page of a record says of a second person. */
 export interface RecordApproval {
   needed: boolean
+  because: string | null
   pending: {
     id: string
     requestedBy: { id: string; name: string | null }
@@ -328,10 +328,12 @@ export async function recordApproval(
   db: Executor,
   input: {
     subject: { type: ApprovalSubjectType; id: string }
-    needed: boolean
+    /** From secondPersonFor. Null once nothing is left to decide. */
+    second: { needed: boolean; because: string | null } | null
     auth: AuthAdapter
   }
 ): Promise<RecordApproval> {
+  const { needed, because } = input.second ?? { needed: false, because: null }
   const [row] = await db
     .select()
     .from(approvalRequests)
@@ -344,10 +346,11 @@ export async function recordApproval(
         subjectUnchanged()
       )
     )
-  if (!row) return { needed: input.needed, pending: null }
+  if (!row) return { needed, because, pending: null }
   const users = await usersById(db, input.auth, [row.requestedBy])
   return {
-    needed: input.needed,
+    needed,
+    because,
     pending: {
       id: row.id,
       requestedBy: {
@@ -358,13 +361,6 @@ export async function recordApproval(
     },
   }
 }
-
-/** Whether an action on this much money needs a second person now. */
-export const moneyNeedsSecondPerson = (money: {
-  asset: string
-  amount: bigint
-}): boolean =>
-  amountNeedsSecondPerson(getRouteRuntime().secondApprovalFrom, money)
 
 type Move = Pick<StateTransition, 'actorId' | 'detail'>
 

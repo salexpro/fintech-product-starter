@@ -98,13 +98,22 @@ export interface ApprovedRequest {
 }
 
 /**
+ * On an action whose own amount takes one person: what the person who asked
+ * had let through alone for this customer in the 24 hours before, as a
+ * decimal of dollars. With that it takes two (policy.ts).
+ */
+export interface AddedUp {
+  alone?: string
+}
+
+/**
  * What was asked for: the action and the checked body of its route, with
  * the facts its words need. Codes only, never free text.
  */
 export type ApprovalAsk =
   | {
       action: 'hold.release'
-      payload: {
+      payload: AddedUp & {
         direction: ScreeningDirection
         /** Absent in a request from before a release said why. */
         note?: HoldReleaseNote
@@ -112,7 +121,7 @@ export type ApprovalAsk =
     }
   | {
       action: 'transfer.resolve'
-      payload: {
+      payload: AddedUp & {
         to: TransferExit
         note: TransferResolveNote
         kind: TransferKind
@@ -123,7 +132,10 @@ export type ApprovalAsk =
         providerMayHave: boolean | null
       }
     }
-  | { action: 'travel_rule.approve'; payload: { note: TravelRuleApproveNote } }
+  | {
+      action: 'travel_rule.approve'
+      payload: AddedUp & { note: TravelRuleApproveNote }
+    }
   | { action: 'role.grant'; payload: { before: Role[]; after: Role[] } }
   | {
       action: 'level.raise'

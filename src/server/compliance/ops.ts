@@ -30,9 +30,9 @@ import {
 } from '~domain/compliance/holds'
 import type { TimelineDescription } from '~domain/shared/timeline'
 import { API_ERROR_CODES } from '~lib/api/problem'
+import { secondPersonFor, secondPersonForAction } from '~server/approvals/alone'
 import {
   fileApproval,
-  moneyNeedsSecondPerson,
   peopleOf,
   recordApproval,
   requesterOf,
@@ -384,7 +384,16 @@ export async function holdView(
     }),
     approval: await recordApproval(db, {
       subject: { type: 'screening_hold', id: hold.id },
-      needed: hold.state === 'open' && moneyNeedsSecondPerson(hold),
+      second:
+        hold.state === 'open'
+          ? await secondPersonFor(db, {
+              actorId: viewer.id,
+              record: hold,
+              // What is held is a transfer
+              transferId: hold.subjectId,
+              journey: viewer.journey,
+            })
+          : null,
       auth,
     }),
     auditTrail: await auditTrail(db, {
@@ -518,7 +527,7 @@ export async function executeHoldDecision(
 
 /** What was decided, with why from the list of that decision. */
 export type HoldDecision =
-  | { action: 'release'; note: HoldReleaseNote }
+  | { action: 'release'; note: HoldReleaseNote; onlyAsk?: boolean }
   | { action: 'reject'; note: HoldRejectNote }
 
 export type DecideRequest = HoldDecision & {
@@ -547,11 +556,25 @@ export async function decideHoldRequest(
     ...input,
     hold: holdOr404(await lockHold(tx, input.holdId)),
   })
-  if (input.action === 'release' && moneyNeedsSecondPerson(hold)) {
+  const second =
+    input.action === 'release'
+      ? await secondPersonForAction(tx, {
+          actorId: viewer.id,
+          record: hold,
+          transferId: hold.subjectId,
+          journey: viewer.journey,
+          onlyAsk: input.onlyAsk,
+        })
+      : null
+  if (input.action === 'release' && second?.needed) {
     await fileApproval(tx, {
       ask: {
         action: 'hold.release',
-        payload: { direction: hold.direction, note: input.note },
+        payload: {
+          direction: hold.direction,
+          note: input.note,
+          ...second.addedUp,
+        },
       },
       subject: {
         id: hold.id,

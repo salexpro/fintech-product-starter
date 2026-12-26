@@ -50,7 +50,7 @@ export const auditLog = pgTable(
       table.id
     ),
     index('audit_log_actor_idx').on(table.actorType, table.actorId, table.id),
-    // What a member of staff did lately
+    // What a member of staff did lately (src/server/approvals/alone.ts)
     index('audit_log_operator_at_idx')
       .on(table.actorId, table.at)
       .where(sql`${table.actorType} = 'operator'`),

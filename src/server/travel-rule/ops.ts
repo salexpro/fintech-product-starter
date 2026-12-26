@@ -31,9 +31,9 @@ import {
   type TravelRuleReviewReason,
 } from '~domain/travel-rule/record'
 import { API_ERROR_CODES } from '~lib/api/problem'
+import { secondPersonFor, secondPersonForAction } from '~server/approvals/alone'
 import {
   fileApproval,
-  moneyNeedsSecondPerson,
   peopleOf,
   recordApproval,
   requesterOf,
@@ -431,7 +431,15 @@ export async function travelRuleView(
     approveNotes: [...approveNotesFor(record)],
     approval: await recordApproval(tx, {
       subject: { type: 'travel_rule_record', id: record.transferId },
-      needed: record.state === 'in_review' && moneyNeedsSecondPerson(transfer),
+      second:
+        record.state === 'in_review'
+          ? await secondPersonFor(tx, {
+              actorId: viewer.id,
+              record: transfer,
+              transferId: transfer.id,
+              journey: viewer.journey,
+            })
+          : null,
       auth,
     }),
     timeline: toTimeline(moves, (move) =>
@@ -669,6 +677,8 @@ export async function decideTravelRuleRequest(
   input: {
     transferId: string
     decision: TravelRuleDecision
+    /** The page said that this only asks (secondPersonForAction). */
+    onlyAsk?: boolean
     expectedVersion: number
     viewer: TravelRuleViewer
     auth: AuthAdapter
@@ -682,11 +692,21 @@ export async function decideTravelRuleRequest(
     ...input,
     ...locked,
   })
-  if (input.decision.action === 'approve' && moneyNeedsSecondPerson(transfer)) {
+  const second =
+    input.decision.action === 'approve'
+      ? await secondPersonForAction(tx, {
+          actorId: viewer.id,
+          record: transfer,
+          transferId: transfer.id,
+          journey: viewer.journey,
+          onlyAsk: input.onlyAsk,
+        })
+      : null
+  if (input.decision.action === 'approve' && second?.needed) {
     await fileApproval(tx, {
       ask: {
         action: 'travel_rule.approve',
-        payload: { note: input.decision.note },
+        payload: { note: input.decision.note, ...second.addedUp },
       },
       subject: {
         id: record.transferId,

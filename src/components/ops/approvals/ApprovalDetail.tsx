@@ -149,6 +149,9 @@ function ApprovalView({ approval }: { approval: Approval }) {
               <ShortId value={approval.id} label="request id" />
             </Fact>
           </Facts>
+          {approval.because && (
+            <p className="text-body-sm text-fg-muted">{approval.because}</p>
+          )}
           {link && <MoreLink href={link.href}>{link.label}</MoreLink>}
         </Section>
       </RecordLayout>

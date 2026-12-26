@@ -31,6 +31,7 @@ import {
   customerNameSchema,
   decimalAmountSchema,
   expectedVersionSchema,
+  onlyAskSchema,
   ledgerAheadProblem,
   ledgerPostingSchema,
   pageLimit,
@@ -390,6 +391,7 @@ export const resolveTransferContract = defineContract({
       to: transferExitSchema,
       note: transferResolveNoteSchema,
       expectedVersion: expectedVersionSchema,
+      onlyAsk: onlyAskSchema,
     }),
   },
   responses: {

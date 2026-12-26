@@ -155,7 +155,8 @@ export function HoldActions({
                     releaseApproval(hold, body.note),
                     api.POST(RELEASE, {
                       params: { path: { holdId: hold.id }, header },
-                      body,
+                      // It said so, so it does no more than that
+                      body: approval.needed ? { ...body, onlyAsk: true } : body,
                     })
                   )
                 ).data

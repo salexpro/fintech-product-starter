@@ -42,6 +42,20 @@ dollar. Amounts are compared in minor units, and the amount itself needs
 two people. It is an environment variable, so nobody who is signed in can
 change it.
 
+**Parts are added up.** What one person released or resolved alone for one
+customer in the last 24 hours is added to the amount of the next action. So
+a payment let through in parts takes two people where the whole of it
+would. The page says so before anything is sent: "You released or resolved
+$700.00 for this customer in the last 24 hours. With this it is $1,000.00,
+and from $1,000.00 on it takes two people." The second person reads it too.
+Money is added up, and not actions: a send that one person releases from
+screening and then approves for the Travel Rule counts once.
+
+It is read from the audit log, which nobody can change, behind the
+customer's row: two releases at the same moment are added up one after the
+other. What two people approved does not count again, and neither does a
+rejection or carrying on where that decides nothing.
+
 A change of the setting counts for the next action:
 
 - **Turned off, or raised.** One person can act again. A request that
@@ -70,6 +84,12 @@ they then file a request and answer **202** instead of 200, with the
 record as it still is. `approval.pending` names the request.
 
 One request waits per record. A second one is 409 `APPROVAL_PENDING`.
+
+**A page that asks never acts.** What one person let through is added up
+over 24 hours, so an action that took two people when the page was read can
+take one by the time it arrives. A page that says "Ask to release" sends
+`onlyAsk`, and the route then files the request all the same. Without it,
+the person would have released money they only meant to ask about.
 
 A request keeps the version of the record the person looked at, the
 checked body as codes, the amount, and whose money it is. It holds no
@@ -156,8 +176,8 @@ Postgres refuses these whatever the app does (migration 0060):
 
 ## What it leaves out
 
-- **A split payment.** Two withdrawals of half the amount are two actions
-  below it. There are no totals over time.
+- **Parts over more than a day**, or between two people who each stay below
+  the amount.
 - **One person with two accounts** counts as two people.
 - More than two people, and amounts by role.
 - A message to the second person. The console's home counts what waits.

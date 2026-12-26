@@ -2,7 +2,7 @@ import 'server-only'
 
 import { eq } from 'drizzle-orm'
 
-import { exitNeedsSecondPerson } from '~domain/approvals/policy'
+import { exitDecides } from '~domain/approvals/policy'
 import type { ApprovedRequest } from '~domain/approvals/request'
 import {
   exitEffectOf,
@@ -18,6 +18,7 @@ import {
 } from '~domain/transfers/ops-gate'
 import { TRANSFER_ERROR_CODES } from '~domain/transfers/transfer'
 import { API_ERROR_CODES } from '~lib/api/problem'
+import { secondPersonForAction } from '~server/approvals/alone'
 import { fileApproval } from '~server/approvals/store'
 import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
@@ -26,7 +27,6 @@ import { customers, transfers } from '~server/db/schema'
 import { journeyCheckOf, otherTourProblem } from '~server/demo/journeys'
 import { assertFresh } from '~server/http/fresh'
 import { ApiProblem } from '~server/http/problem'
-import { getRouteRuntime } from '~server/http/runtime'
 import { InsufficientFundsError } from '~server/ledger/errors'
 
 import { lockTransfer, unparkTransfer, type Transfer } from './moves'
@@ -48,6 +48,8 @@ export interface ResolveRequest {
   transferId: string
   to: TransferExit
   note: TransferResolveNote
+  /** The page said that this only asks (secondPersonForAction). */
+  onlyAsk?: boolean
   expectedVersion: number
   viewer: OpsTransferViewer
   auth: AuthAdapter
@@ -244,13 +246,17 @@ export async function resolveTransferRequest(
     })
   // Allowed means parked, with a state it was parked from
   const parkedFrom = transfer.parkedFrom!
-  if (
-    exitNeedsSecondPerson(
-      getRouteRuntime().secondApprovalFrom,
-      { ...transfer, parkedFrom },
-      input.to
-    )
-  ) {
+  const second =
+    input.onlyAsk || exitDecides({ ...transfer, parkedFrom }, input.to)
+      ? await secondPersonForAction(tx, {
+          actorId: viewer.id,
+          record: transfer,
+          transferId: transfer.id,
+          journey: viewer.journey,
+          onlyAsk: input.onlyAsk,
+        })
+      : null
+  if (second?.needed) {
     await fileApproval(tx, {
       ask: {
         action: 'transfer.resolve',
@@ -261,6 +267,7 @@ export async function resolveTransferRequest(
           parkedFrom,
           reason: transfer.failureReason,
           providerMayHave,
+          ...second.addedUp,
         },
       },
       subject: {

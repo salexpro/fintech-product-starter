@@ -1,8 +1,10 @@
 import { ROLE_PERMISSIONS, WRITE_PERMISSIONS } from '../authz/permissions'
 import type { Role } from '../authz/roles'
 import type { LimitLevel } from '../limits/levels'
-import { ASSETS, isAssetCode } from '../money/assets'
+import { ASSETS } from '../money/assets'
 import { parseDecimal } from '../money/decimal'
+import { inDollars, isDollarAsset, usedCents } from '../money/dollars'
+import { formatMoney } from '../money/format'
 import { exitEffectOf, type TransferExit } from '../transfers/ops-gate'
 import { TRANSFER_REASONS } from '../transfers/reasons'
 import type { TransferState } from '../transfers/states'
@@ -12,29 +14,61 @@ import type { TransferState } from '../transfers/states'
  * SECOND_APPROVAL_FROM: an amount in dollars as a decimal, `0` for every
  * amount, or null for off. One ACUSD counts as one dollar.
  *
- * What it does not see: a payment split under the amount, and one person
- * with two staff accounts (docs/security.md).
+ * What it does not see: one person with two staff accounts
+ * (docs/security.md).
  */
 export type SecondApprovalFrom = string | null
 
 /** What the setting may hold: dollars, with cents at most. */
 export const SECOND_APPROVAL_FROM_PATTERN = /^(0|[1-9]\d{0,14})(\.\d{1,2})?$/
 
+/** The setting as a sum of dollars. */
+const thresholdOf = (from: string) =>
+  inDollars('USD', parseDecimal(from, ASSETS.USD.scale))
+
 /**
- * Whether an action on this much money needs a second person. Amounts
- * are compared in minor units, at the scale of their own asset. An asset
- * that is not worth one dollar a piece cannot be compared with the
- * setting, so it always needs one.
+ * Over how long the money that one person lets through alone for one
+ * customer is added up.
+ */
+export const ALONE_WINDOW_HOURS = 24
+
+/**
+ * Whether an action on this much money needs a second person. `alone` is
+ * what the same person has let through for the same customer in the last 24
+ * hours with nobody else, as a sum of dollars: a payment split into parts is
+ * the whole payment. An asset that is not worth one dollar a piece cannot be
+ * compared with the setting, so it always needs one.
  */
 export function amountNeedsSecondPerson(
   from: SecondApprovalFrom,
-  money: { asset: string; amount: bigint }
+  money: { asset: string; amount: bigint },
+  alone = 0n
 ): boolean {
   if (from === null) return false
-  if (!isAssetCode(money.asset)) return true
-  const asset = ASSETS[money.asset]
-  if (asset.kind === 'equity') return true
-  return money.amount >= parseDecimal(from, asset.scale)
+  if (!isDollarAsset(money.asset)) return true
+  return inDollars(money.asset, money.amount) + alone >= thresholdOf(from)
+}
+
+/**
+ * Why an action takes two people although its own amount takes one, in a
+ * sentence for the person who acts. Null when that is not so.
+ */
+export function addedUpMessage(
+  from: SecondApprovalFrom,
+  money: { asset: string; amount: bigint },
+  alone: bigint
+): string | null {
+  if (
+    from === null ||
+    !isDollarAsset(money.asset) ||
+    amountNeedsSecondPerson(from, money) ||
+    !amountNeedsSecondPerson(from, money, alone)
+  ) {
+    return null
+  }
+  const usd = (sum: bigint) => formatMoney(usedCents(sum), 'USD')
+  const together = alone + inDollars(money.asset, money.amount)
+  return `You released or resolved ${usd(alone)} for this customer in the last ${ALONE_WINDOW_HOURS} hours. With this it is ${usd(together)}, and from ${usd(thresholdOf(from))} on it takes two people.`
 }
 
 /**
@@ -74,29 +108,16 @@ export const carryOnDecides = (reason: string | null): boolean =>
     ? CARRY_ON_DECIDES[reason as ParkReason]
     : true
 
-/** Whether this way out of `parked` needs a second person. */
-export function exitNeedsSecondPerson(
-  from: SecondApprovalFrom,
-  transfer: {
-    asset: string
-    amount: bigint
-    parkedFrom: TransferState
-    failureReason: string | null
-  },
+/**
+ * Whether this way out of `parked` decides about money. One that does needs a
+ * second person from the amount on, and one that does not never does.
+ */
+export const exitDecides = (
+  transfer: { parkedFrom: TransferState; failureReason: string | null },
   to: TransferExit
-): boolean {
-  if (!amountNeedsSecondPerson(from, transfer)) return false
-  return (
-    exitEffectOf(transfer.parkedFrom, to) !== 'resume' ||
-    carryOnDecides(transfer.failureReason)
-  )
-}
-
-/** Whether a role lets its holder change something in the ops console. */
-const actsOnRecords = (role: Role): boolean =>
-  ROLE_PERMISSIONS[role].some((permission) =>
-    WRITE_PERMISSIONS.includes(permission)
-  )
+): boolean =>
+  exitEffectOf(transfer.parkedFrom, to) !== 'resume' ||
+  carryOnDecides(transfer.failureReason)
 
 /**
  * Whether putting a customer on a level needs a second person: always, while
@@ -106,6 +127,12 @@ export const levelNeedsSecondPerson = (
   from: SecondApprovalFrom,
   to: LimitLevel
 ): boolean => from !== null && to === 'raised'
+
+/** Whether a role lets its holder change something in the ops console. */
+const actsOnRecords = (role: Role): boolean =>
+  ROLE_PERMISSIONS[role].some((permission) =>
+    WRITE_PERMISSIONS.includes(permission)
+  )
 
 /**
  * Whether adding these roles needs a second person: always, while the

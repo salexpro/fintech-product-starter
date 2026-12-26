@@ -7755,6 +7755,10 @@
                   },
                   "note": {
                     "$ref": "#/components/schemas/HoldReleaseNote"
+                  },
+                  "onlyAsk": {
+                    "description": "Files a request for a second person, also when one person would be enough by now. Send it when the page said that this only asks.",
+                    "type": "boolean"
                   }
                 },
                 "required": ["expectedVersion", "note"]
@@ -8402,6 +8406,10 @@
                   },
                   "note": {
                     "$ref": "#/components/schemas/TravelRuleApproveNote"
+                  },
+                  "onlyAsk": {
+                    "description": "Files a request for a second person, also when one person would be enough by now. Send it when the page said that this only asks.",
+                    "type": "boolean"
                   }
                 },
                 "required": ["expectedVersion", "note"]
@@ -9271,6 +9279,10 @@
                     "minimum": 1,
                     "maximum": 9007199254740991,
                     "description": "The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed."
+                  },
+                  "onlyAsk": {
+                    "description": "Files a request for a second person, also when one person would be enough by now. Send it when the page said that this only asks.",
+                    "type": "boolean"
                   }
                 },
                 "required": ["to", "note", "expectedVersion"]
@@ -21438,7 +21450,11 @@
         "properties": {
           "needed": {
             "type": "boolean",
-            "description": "Whether the action that releases money, or ends a parked transfer, needs a second person now. The write then answers 202 and files a request."
+            "description": "Whether the action that releases money, ends a parked transfer or raises a limit needs a second person now. The write then answers 202 and files a request."
+          },
+          "because": {
+            "description": "Why it does although the amount alone would take one person: what the caller let through for this customer in the last 24 hours is added to it. Null otherwise.",
+            "type": ["string", "null"]
           },
           "pending": {
             "anyOf": [
@@ -21479,7 +21495,7 @@
             "description": "The request that waits for this record, if any."
           }
         },
-        "required": ["needed", "pending"],
+        "required": ["needed", "because", "pending"],
         "additionalProperties": false,
         "description": "Where a second person's approval of a record stands."
       },
@@ -26579,6 +26595,10 @@
             "description": "What to rule out first, such as that the provider may have the payout already.",
             "type": ["string", "null"]
           },
+          "because": {
+            "description": "Why it takes two people although its amount alone takes one: what the person who asked had let through for this customer in the 24 hours before is added to it. Null otherwise.",
+            "type": ["string", "null"]
+          },
           "subject": {
             "type": "object",
             "properties": {
@@ -26691,6 +26711,7 @@
           "effect",
           "noteLabel",
           "warning",
+          "because",
           "subject",
           "about",
           "closedBy",
