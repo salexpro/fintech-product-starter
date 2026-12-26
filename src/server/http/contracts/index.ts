@@ -41,7 +41,11 @@ import {
   getMeContract,
   revokeOtherSessionsContract,
 } from './me'
-import { getQuoteContract, listInstrumentsContract } from './market'
+import {
+  getPriceHistoryContract,
+  getQuoteContract,
+  listInstrumentsContract,
+} from './market'
 import {
   chooseSandboxOutcomeContract,
   decideKycApplicationContract,
@@ -215,6 +219,7 @@ export const contracts: readonly RouteContract[] = [
   submitBusinessContract,
   listInstrumentsContract,
   getQuoteContract,
+  getPriceHistoryContract,
   placeOrderContract,
   listOrdersContract,
   getOrderContract,

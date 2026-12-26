@@ -195,6 +195,14 @@ export const operations = {
     stepUp: null,
     idempotent: false,
   },
+  getPriceHistory: {
+    method: 'GET',
+    path: '/api/v1/instruments/{symbol}/history',
+    auth: 'session',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
   placeOrder: {
     method: 'POST',
     path: '/api/v1/orders',

@@ -137,6 +137,7 @@ import {
   GET as listConversions,
   POST as createConversion,
 } from './v1/conversions/route'
+import { GET as getPriceHistory } from './v1/instruments/[symbol]/history/route'
 import { GET as getQuote } from './v1/instruments/[symbol]/quote/route'
 import { GET as listInstruments } from './v1/instruments/route'
 import { POST as createDeposit } from './v1/deposits/route'
@@ -214,6 +215,7 @@ const handlers: Record<string, Handler> = {
   listBalances,
   listInstruments,
   getQuote,
+  getPriceHistory,
   placeOrder,
   listOrders,
   getOrder,
@@ -546,6 +548,7 @@ interface CallOptions {
   /** An Authorization header, as another system sends its key. */
   bearer?: string
   params?: Record<string, string>
+  query?: Record<string, string>
   body?: unknown
   key?: string
 }
@@ -558,6 +561,7 @@ function call(operationId: string, options: CallOptions = {}) {
     /\{(\w+)\}/g,
     (_, name: string) => options.params?.[name] ?? ''
   )
+  const query = options.query ? `?${new URLSearchParams(options.query)}` : ''
   const headers = new Headers({ origin: TEST_ORIGIN })
   if (options.cookie) headers.set('cookie', options.cookie)
   if (options.bearer) headers.set('authorization', `Bearer ${options.bearer}`)
@@ -567,7 +571,7 @@ function call(operationId: string, options: CallOptions = {}) {
     headers.set(IDEMPOTENCY_KEY_HEADER, options.key ?? crypto.randomUUID())
   }
   return handlers[operationId](
-    new Request(`${TEST_ORIGIN}${path}`, {
+    new Request(`${TEST_ORIGIN}${path}${query}`, {
       method: contract.method,
       headers,
       body:
@@ -633,6 +637,7 @@ interface Sample extends CallOptions {
 const requestOf = (sample: Sample): CallOptions => ({
   cookie: sample.cookie,
   params: sample.params,
+  query: sample.query,
   body: sample.body,
   key: sample.key,
 })
@@ -681,6 +686,10 @@ const samples: Record<string, (target: Person) => Sample> = {
   listBalances: () => ({}),
   listInstruments: () => ({}),
   getQuote: () => ({ params: { symbol: 'ACME' } }),
+  getPriceHistory: () => ({
+    params: { symbol: 'ACME' },
+    query: { range: '1D' },
+  }),
   placeOrder: () => ({
     body: { symbol: 'ACME', side: 'buy', type: 'market', quantity: '1' },
   }),

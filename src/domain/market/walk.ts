@@ -17,11 +17,13 @@ import {
  * does not move.
  *
  * How a price is made. Each instrument has an anchor, the price it
- * moves around. Three waves are added to it, a slow one, a medium one
- * and a fast one. A wave picks a height at fixed points in time, from a
- * hash of the symbol and the point, and moves in a straight line from
- * one point to the next. So the price wanders, and two things are
- * certain:
+ * moves around. Eight waves are added to it, from half a minute long to
+ * a quarter of a year. A wave picks a height at fixed points in time,
+ * from a hash of the symbol and the point, and moves in a straight line
+ * from one point to the next. The slower the wave, the higher: about
+ * twice as high for one five times as slow, so an hour, a week and a
+ * quarter each look like a chart and not like noise. The price wanders,
+ * and two things are certain:
  *
  * - It stays inside a band around the anchor (BAND_BPS), so it never
  *   reaches zero.
@@ -50,27 +52,40 @@ interface Wave {
   readonly salt: number
 }
 
+// No period divides another, so the corners of the waves do not fall on
+// the same moments, and no hour of the day looks different from the rest
 const WAVES: readonly Wave[] = [
-  // An hour, four percent
-  { period: 720, amplitudeBps: 400n, salt: 0x51ed270b },
-  // Five minutes, one percent
-  { period: 60, amplitudeBps: 100n, salt: 0x2c1b3c6d },
-  // Thirty seconds, about a tenth of a percent
-  { period: 6, amplitudeBps: 12n, salt: 0x7f4a7c15 },
+  // A quarter of a year, 9 percent
+  { period: 1_555_207, amplitudeBps: 900n, salt: 0x1b873593 },
+  // Three weeks, 5.5 percent
+  { period: 388_807, amplitudeBps: 550n, salt: 0x6c62272e },
+  // Five days, 3 percent
+  { period: 86_413, amplitudeBps: 300n, salt: 0x3c6ef372 },
+  // A day, 1.6 percent
+  { period: 17_293, amplitudeBps: 160n, salt: 0x510e527f },
+  // Five hours, 0.8 percent
+  { period: 3_607, amplitudeBps: 80n, salt: 0x1f83d9ab },
+  // An hour, 0.35 percent
+  { period: 719, amplitudeBps: 35n, salt: 0x51ed270b },
+  // Five minutes, 0.14 percent
+  { period: 61, amplitudeBps: 14n, salt: 0x2c1b3c6d },
+  // Half a minute, 0.05 percent
+  { period: 6, amplitudeBps: 5n, salt: 0x7f4a7c15 },
 ]
 
 /**
  * The price never leaves the anchor by more than this, in basis points
- * of the anchor: the sum of the three waves.
+ * of the anchor: the sum of the waves.
  */
 export const BAND_BPS = WAVES.reduce((sum, wave) => sum + wave.amplitudeBps, 0n)
 
 /**
  * The price never moves by more than this from one bucket to the next,
- * in basis points of the anchor. The waves add up to a little under
- * nine, and a tenth of a percent is the round figure above that.
+ * in basis points of the anchor. The steepest lines of the waves add up
+ * to a little over two, and three leaves room for what whole numbers
+ * drop.
  */
-export const MAX_STEP_BPS = 10n
+export const MAX_STEP_BPS = 3n
 
 /**
  * The price each instrument moves around, at its price scale. Made up,

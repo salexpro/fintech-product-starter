@@ -45,6 +45,7 @@ export const READ_POLICY: Partial<Record<OperationId, ReadPolicy>> = {
   // Money. A flow that moves it refreshes this when it is done, and a
   // short life covers a change made somewhere else.
   listBalances: { staleTime: 10 * SECOND },
+  getPriceHistory: { staleTime: MINUTE },
   // Changes when identity is verified or staff act on the account. The
   // flow that causes a change refreshes it, so this is for the rest.
   getCapabilities: { staleTime: 30 * SECOND },

@@ -2941,6 +2941,121 @@
         }
       }
     },
+    "/api/v1/instruments/{symbol}/history": {
+      "get": {
+        "operationId": "getPriceHistory",
+        "summary": "What one instrument cost over time",
+        "description": "Prices for a chart, oldest first. They fall on whole steps of the clock, such as every hour for a week, so the past keeps its shape between two calls. The first is a full range old or a little more. The last is the quote of now. A quote, a fill and this list never disagree about the price of a moment.",
+        "tags": ["Trading"],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-rate-limit": {
+          "limit": 120,
+          "windowSeconds": 60
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "schema": {
+              "$ref": "#/components/schemas/InstrumentSymbol"
+            },
+            "required": true,
+            "description": "The symbol of an instrument the product trades."
+          },
+          {
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "$ref": "#/components/schemas/ChartRange"
+            },
+            "required": true,
+            "description": "How far back a chart goes: a day, a week, 30 days or 90 days. A day here is the last 24 hours."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The prices.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "symbol": {
+                      "$ref": "#/components/schemas/InstrumentSymbol"
+                    },
+                    "range": {
+                      "$ref": "#/components/schemas/ChartRange"
+                    },
+                    "points": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PricePoint"
+                      }
+                    }
+                  },
+                  "required": ["symbol", "range", "points"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`UNAUTHENTICATED`: There is no session, or it has ended.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_FAILED`: A field is missing or wrong. `errors` says which.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR`: Something went wrong on the server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`PRICE_UNAVAILABLE`: The market data provider gave no price. Nothing was changed. Try again after `retryAfterSeconds`.\n\n`DATABASE_NOT_CONFIGURED`: This deployment has no database yet.\n\n`SERVICE_UNAVAILABLE`: The database cannot be reached.\n\n`AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/orders": {
       "post": {
         "operationId": "placeOrder",
@@ -17197,6 +17312,11 @@
         "enum": ["ACME", "NOVA", "ORBT"],
         "description": "The symbol of an instrument the product trades."
       },
+      "ChartRange": {
+        "type": "string",
+        "enum": ["1D", "1W", "1M", "3M"],
+        "description": "How far back a chart goes: a day, a week, 30 days or 90 days. A day here is the last 24 hours."
+      },
       "OrderSide": {
         "type": "string",
         "enum": ["buy", "sell"]
@@ -18807,6 +18927,21 @@
           }
         },
         "required": ["symbol", "price", "asOf", "validUntil"],
+        "additionalProperties": false
+      },
+      "PricePoint": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "price": {
+            "$ref": "#/components/schemas/Amount"
+          }
+        },
+        "required": ["at", "price"],
         "additionalProperties": false
       },
       "Order": {

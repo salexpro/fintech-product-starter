@@ -457,6 +457,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/instruments/{symbol}/history': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * What one instrument cost over time
+     * @description Prices for a chart, oldest first. They fall on whole steps of the clock, such as every hour for a week, so the past keeps its shape between two calls. The first is a full range old or a little more. The last is the quote of now. A quote, a fill and this list never disagree about the price of a moment.
+     */
+    get: operations['getPriceHistory']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/orders': {
     parameters: {
       query?: never
@@ -2256,6 +2276,11 @@ export interface components {
      * @enum {string}
      */
     InstrumentSymbol: 'ACME' | 'NOVA' | 'ORBT'
+    /**
+     * @description How far back a chart goes: a day, a week, 30 days or 90 days. A day here is the last 24 hours.
+     * @enum {string}
+     */
+    ChartRange: '1D' | '1W' | '1M' | '3M'
     /** @enum {string} */
     OrderSide: 'buy' | 'sell'
     /**
@@ -3019,6 +3044,11 @@ export interface components {
        * @description When to ask again: the price may have changed by then.
        */
       validUntil: string
+    }
+    PricePoint: {
+      /** Format: date-time */
+      at: string
+      price: components['schemas']['Amount']
     }
     Order: {
       /** Format: uuid */
@@ -8478,6 +8508,89 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['Quote']
+        }
+      }
+      /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again. */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `PRICE_UNAVAILABLE`: The market data provider gave no price. Nothing was changed. Try again after `retryAfterSeconds`.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       *
+       *     `SERVICE_UNAVAILABLE`: The database cannot be reached.
+       *
+       *     `AUTH_NOT_CONFIGURED`: The selected auth provider is not wired.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  getPriceHistory: {
+    parameters: {
+      query: {
+        /** @description How far back a chart goes: a day, a week, 30 days or 90 days. A day here is the last 24 hours. */
+        range: components['schemas']['ChartRange']
+      }
+      header?: never
+      path: {
+        /** @description The symbol of an instrument the product trades. */
+        symbol: components['schemas']['InstrumentSymbol']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The prices. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            symbol: components['schemas']['InstrumentSymbol']
+            range: components['schemas']['ChartRange']
+            points: components['schemas']['PricePoint'][]
+          }
         }
       }
       /** @description `UNAUTHENTICATED`: There is no session, or it has ended. */
