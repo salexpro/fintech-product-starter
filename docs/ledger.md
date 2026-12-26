@@ -203,12 +203,13 @@ which can be zero, and then its journal has only the two share legs
 reference. For a buy the platform pays the broker: clearing is debited
 (its owed amount shrinks to zero) and the bank is credited (its cash
 shrinks). For a sell the broker pays the platform: the bank is debited
-and clearing is credited. The mock broker settles each fill at once, so
-the order flow posts it in the same transaction as the fill, for the
-fill's cents (a fill of no cents posts nothing). A real broker settles
-later in a batch. A real adapter posts `trade.settled` when the
-broker's settlement report arrives, and `plat:clearing` holds the net
-owed meanwhile.
+and clearing is credited. The order flow posts it in the same transaction
+as the fill, for the fill's cents (a fill of no cents posts nothing). A
+real broker settles later in a batch. A real adapter posts `trade.settled`
+when the broker's settlement report arrives, and `plat:clearing` holds the
+net owed meanwhile. What a customer may send out does not go by this journal
+but by the day the broker named with the fill
+([money from a sale](limits.md#money-from-a-sale-that-has-not-settled)).
 
 With settlement posted, the bank's cash equals what the platform owes
 in dollars: every customer's dollars in every bucket plus the reserve
@@ -414,9 +415,6 @@ Two transactions that take the same two locks in another order wait for each
 other for ever, until Postgres ends one of them. So everything takes them in
 one order, and leaves out what it does not need:
 
-staff who let money go or change a level. An order and a conversion share
-it with each other (`requireCapability`).
-
 1. **The record**: a transfer, a hold, an order, a conversion. A Travel Rule
    record goes with its transfer. Whoever changes one holds the transfer, so
    its own row can come at any point after that.
@@ -426,7 +424,7 @@ it with each other (`requireCapability`).
    - each hand-over to a provider, until the provider has answered
      (`holdStanding`);
    - whoever adds up what the customer moved, or changes what that comes to:
-     a deposit that settles or comes back, staff who let
+     a deposit that settles or comes back, a sale that fills, staff who let
      money go or change a level (`lockCustomerMoney`);
    - a freeze, and letting the account go on (`lockCustomer`).
 3. **A request for a second person.**

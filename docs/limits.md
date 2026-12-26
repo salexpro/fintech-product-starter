@@ -1,9 +1,10 @@
 # What may leave
 
-Two rules decide how much a customer may send out now, besides what they
+Three rules decide how much a customer may send out now, besides what they
 have. Limits over time keep one customer, or whoever took over their
 account, from moving a great deal in many small parts. The hold on new
-deposits keeps money from leaving that the bank can still take back.
+deposits keeps money from leaving that the bank can still take back. And
+what a sale of shares brought in stays until the broker has paid it.
 
 - Rules, with no clock and no database: `src/domain/limits`
 - Reading the facts and refusing: `src/server/limits`
@@ -81,6 +82,39 @@ The hold is shorter than the window a bank has. A longer one keeps more
 customers from their own money, and a shorter one loses more to returns. That
 is a choice about risk, so it is a setting.
 
+The public demo holds back dollars alone, here and below, since its visitors
+share one customer ([why](demo.md#limits-over-time)).
+
+## Money from a sale that has not settled
+
+A broker pays for shares after the trade and not with it. In the US that has
+been the first business day after the trade at the latest since
+[28 May 2024](https://www.sec.gov/newsroom/press-releases/2023-29), unless
+both sides agreed on another day
+([17 CFR 240.15c6-1](https://www.govinfo.gov/content/pkg/CFR-2025-title17-vol4/pdf/CFR-2025-title17-vol4-sec240-15c6-1.pdf)).
+Until then the platform does not have the money.
+
+So what a sale brought in can buy other shares and be converted at once, and
+cannot leave before it settles. The broker says when that is with each fill
+([the port](providers/broker.md#the-port)), and `order_fills` keeps it.
+
+- **In dollars** may leave what is available, less those sales. ACUSD does
+  not stand in for them, as it does for a deposit: a bank pays out dollars,
+  and these have not come.
+- **In ACUSD** it is the two assets together, less the same sales and the
+  deposits above. So the money does not leave by way of a conversion either.
+- **Buying other shares with it changes nothing about the sale.** It is held
+  in full until its day, and what is available has become less.
+
+Under the amount stands "$300.00 more from December 28, when the broker has
+paid for shares you sold." The cash itself is booked with the fill, a day or more before a
+real broker pays it. [Settlement of the cash](flows/orders.md#settlement-of-the-cash)
+says why.
+
+With the ledger in TigerBeetle, a run that was lost can leave the dollars of a
+sale there before its fill is recorded here. They are not held until the step
+has run again, which is at the next poll of the order.
+
 ## When there is no room
 
 A withdrawal, a send on chain and a deposit are refused with 409. The answer
@@ -99,8 +133,9 @@ has the reason in words and the same as data:
 ```
 
 - `LIMIT_REACHED`: a limit over time. `DEPOSIT_NOT_CLEARED`: the bank can
-  still take the rest back. `INSUFFICIENT_FUNDS` comes before both, for more
-  than the customer has.
+  still take the rest back. `SALE_NOT_SETTLED`: the broker has not paid the
+  rest yet. `INSUFFICIENT_FUNDS` comes before all of them, for more than the
+  customer has.
 - `now` is what may leave instead, and `stop` is the rule that keeps it from
   being more.
 - `next` is the first moment at which more may leave if nothing else
@@ -119,9 +154,9 @@ Two withdrawals must not both see the room there is for one. The sums are
 read in the transaction that writes the transfer, after it has taken the
 customer's row for itself (`lockCustomerMoney`). The next one waits, and
 reads what the first one wrote. A deposit that settles or is returned takes
-the same row, so a withdrawal never sees a deposit without its money or the
-other way round. [The order of locks](ledger.md#the-order-of-locks) says
-where the row comes.
+the same row, and so does a sale that fills. So a withdrawal never sees a
+deposit or a sale without its money or the other way round.
+[The order of locks](ledger.md#the-order-of-locks) says where the row comes.
 
 A test asks for twenty withdrawals at once with room for three. Three pass.
 
@@ -132,8 +167,9 @@ its lock there, so the money is missing and it is the request's own. The
 ledger is asked for that before anything is refused, and the request takes
 its lock over.
 
-The sums are read with one query, and each part of it has an index. Only
-the last 30 days are read, and the deposits the bank can still take back.
+The transfers are read with one query and the sales with another, and each
+part of them has an index. Only the last 30 days are read, and the deposits
+the bank can still take back.
 So a customer of many years costs no more than a new one who moves as much.
 
 ## Changing a level
@@ -155,5 +191,10 @@ deposit or withdrawal on, and is an audit row at high severity,
   account.
 - A hold that looks at the customer or at the amount. It is the same for
   everybody.
+- Free riding. Shares that were bought with the money of a sale can be sold
+  again before that sale has settled. In the US, selling shares that were not
+  paid for in full can cost a cash account the right to pay after the trade
+  for 90 days
+  ([12 CFR 220.8(c)](https://www.govinfo.gov/content/pkg/CFR-2025-title12-vol3/pdf/CFR-2025-title12-vol3-sec220-8.pdf)).
 - Raising a level by itself, from how somebody behaves.
 - The customer setting a lower limit of their own.

@@ -484,6 +484,13 @@
       "when": 1798148726612,
       "tag": "0068_customer_freeze",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798148727246,
+      "tag": "0069_fill_settlement",
+      "breakpoints": true
     }
   ]
 }

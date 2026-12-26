@@ -42,6 +42,13 @@ export interface BrokerFill {
   /** Price of one whole share, at the price scale. */
   price: bigint
   executedAt: Date
+  /**
+   * When the broker pays for a sale, or is paid for a buy. In the US that is
+   * the first business day after the trade at the latest, unless both sides
+   * agreed on another (17 CFR 240.15c6-1). What a sale brought in does not
+   * leave the platform before (docs/limits.md).
+   */
+  settlesAt: Date
 }
 
 export interface BrokerOrder {

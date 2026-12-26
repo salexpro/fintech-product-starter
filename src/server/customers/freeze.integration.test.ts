@@ -1078,6 +1078,7 @@ describe('what stays as it is', () => {
       quantity: 250_000n,
       price: priceBand('NOVA').low - 1n,
       executedAt: new Date('2026-05-04T08:59:00.000Z'),
+      settlesAt: new Date('2026-05-04T08:59:00.000Z'),
     }
     const report = (ref: string) => ({
       ref,

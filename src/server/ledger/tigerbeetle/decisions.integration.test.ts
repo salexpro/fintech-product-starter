@@ -449,6 +449,7 @@ async function brokerOrder(times = 1n) {
           quantity: made.quantity / 4n,
           price: made.limitPrice! * times,
           executedAt: now,
+          settlesAt: now,
         })),
       })
   return { code, record: `order:${made.id}`, hear }

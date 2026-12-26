@@ -675,7 +675,7 @@ async function writeOrder(
   let filledQuantity = 0n
   let filledAmount = 0n
   // One fill, or none
-  for (const { fillId, price, executedAt, ...fill } of fills) {
+  for (const { fillId, price, executedAt, settlesAt, ...fill } of fills) {
     const amount = fillAmountFor({
       side,
       symbol,
@@ -690,6 +690,7 @@ async function writeOrder(
       price,
       amount,
       executedAt,
+      settlesAt,
       createdAt: endedAt,
       providerFillId: fillId,
     })

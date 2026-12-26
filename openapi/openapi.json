@@ -403,7 +403,7 @@
       "get": {
         "operationId": "getLimits",
         "summary": "How much the customer may move",
-        "description": "The limits for 24 hours and for 30 days with what is used of each, the deposits that cannot leave yet, and how much may move now. The interface shows it under an amount. Every deposit and withdrawal asks again, so this is a hint and never the gate.",
+        "description": "The limits for 24 hours and for 30 days with what is used of each, the deposits and sales that cannot leave yet, and how much may move now. The interface shows it under an amount. Every deposit and withdrawal asks again, so this is a hint and never the gate.",
         "tags": ["Account"],
         "security": [
           {
@@ -4812,7 +4812,7 @@
             }
           },
           "409": {
-            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.\n\n`DESTINATION_COOLING_OFF`: The address was added too recently. `detail` says from when it can be used.\n\n`DESTINATION_DETAILS_NEEDED`: The address was added before the app asked who receives there. Remove it and add it again.\n\n`INSUFFICIENT_FUNDS`: The customer does not have the amount available. Nothing was locked.\n\n`LIMIT_REACHED`: The amount is over what is left of a limit for 24 hours or for 30 days. `room` says how much may move now and when more may. Nothing was written.\n\n`DEPOSIT_NOT_CLEARED`: A bank can still take back a deposit of the last days, and the customer would no longer have the money. `room` says how much may leave now and when more may. Nothing was written.",
+            "description": "`IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.\n\n`IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.\n\n`IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.\n\n`DESTINATION_COOLING_OFF`: The address was added too recently. `detail` says from when it can be used.\n\n`DESTINATION_DETAILS_NEEDED`: The address was added before the app asked who receives there. Remove it and add it again.\n\n`INSUFFICIENT_FUNDS`: The customer does not have the amount available. Nothing was locked.\n\n`LIMIT_REACHED`: The amount is over what is left of a limit for 24 hours or for 30 days. `room` says how much may move now and when more may. Nothing was written.\n\n`DEPOSIT_NOT_CLEARED`: A bank can still take back a deposit of the last days, and the customer would no longer have the money. `room` says how much may leave now and when more may. Nothing was written.\n\n`SALE_NOT_SETTLED`: The broker has not paid yet for shares that were sold. `room` says how much may leave now and when more may. Nothing was written.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -19350,6 +19350,7 @@
               "DESTINATION_DETAILS_NEEDED",
               "LIMIT_REACHED",
               "DEPOSIT_NOT_CLEARED",
+              "SALE_NOT_SETTLED",
               "LEVEL_UNCHANGED",
               "LEVEL_OWN_CUSTOMER",
               "TRANSFER_NOT_PARKED",
@@ -19449,7 +19450,7 @@
             "maximum": 9007199254740991
           },
           "room": {
-            "description": "With LIMIT_REACHED and DEPOSIT_NOT_CLEARED.",
+            "description": "With LIMIT_REACHED, DEPOSIT_NOT_CLEARED and SALE_NOT_SETTLED.",
             "$ref": "#/components/schemas/Room"
           },
           "ledger": {
@@ -19475,9 +19476,10 @@
               "BALANCE",
               "LIMIT_24_HOURS",
               "LIMIT_30_DAYS",
-              "DEPOSIT_NOT_CLEARED"
+              "DEPOSIT_NOT_CLEARED",
+              "SALE_NOT_SETTLED"
             ],
-            "description": "What keeps it from being more. `BALANCE`: the customer has no more. `LIMIT_24_HOURS` and `LIMIT_30_DAYS`: the limits over time. `DEPOSIT_NOT_CLEARED`: the bank can still take the rest back."
+            "description": "What keeps it from being more. `BALANCE`: the customer has no more. `LIMIT_24_HOURS` and `LIMIT_30_DAYS`: the limits over time. `DEPOSIT_NOT_CLEARED`: the bank can still take the rest back. `SALE_NOT_SETTLED`: the broker has not paid for the rest yet."
           },
           "next": {
             "anyOf": [
@@ -19747,9 +19749,40 @@
             "required": ["amount", "clearAt", "days"],
             "additionalProperties": false,
             "description": "Deposits the bank can still take back, in dollars. They can be traded and converted, and cannot leave."
+          },
+          "unsettled": {
+            "type": "object",
+            "properties": {
+              "amount": {
+                "$ref": "#/components/schemas/Amount"
+              },
+              "settlesAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When the broker has paid all of it. Null when it has."
+              }
+            },
+            "required": ["amount", "settlesAt"],
+            "additionalProperties": false,
+            "description": "What shares were sold for and the broker has not paid yet, in dollars. It can be traded and converted, and cannot leave."
           }
         },
-        "required": ["level", "nextLevel", "withdrawal", "deposit", "held"],
+        "required": [
+          "level",
+          "nextLevel",
+          "withdrawal",
+          "deposit",
+          "held",
+          "unsettled"
+        ],
         "additionalProperties": false,
         "description": "How much a customer may move, how far it is used, and what may move now."
       },
@@ -22176,6 +22209,30 @@
             "additionalProperties": false,
             "description": "Deposits the bank can still take back, in dollars. They can be traded and converted, and cannot leave."
           },
+          "unsettled": {
+            "type": "object",
+            "properties": {
+              "amount": {
+                "$ref": "#/components/schemas/Amount"
+              },
+              "settlesAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When the broker has paid all of it. Null when it has."
+              }
+            },
+            "required": ["amount", "settlesAt"],
+            "additionalProperties": false,
+            "description": "What shares were sold for and the broker has not paid yet, in dollars. It can be traded and converted, and cannot leave."
+          },
           "set": {
             "anyOf": [
               {
@@ -22237,6 +22294,7 @@
           "withdrawal",
           "deposit",
           "held",
+          "unsettled",
           "set",
           "actions",
           "approval",

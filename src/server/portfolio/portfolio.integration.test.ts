@@ -183,7 +183,15 @@ describe('clocks that differ', () => {
         ref: order.providerRef!,
         status: 'filled',
         reason: null,
-        fills: [{ fillId: 'one', quantity: SHARE, price, executedAt }],
+        fills: [
+          {
+            fillId: 'one',
+            quantity: SHARE,
+            price,
+            executedAt,
+            settlesAt: executedAt,
+          },
+        ],
       })
     )
 
@@ -223,6 +231,7 @@ describe('a broker whose clock is behind', () => {
             quantity: SHARE,
             price: priceBand('NOVA').low,
             executedAt: second(-1),
+            settlesAt: second(-1),
           },
         ],
       })

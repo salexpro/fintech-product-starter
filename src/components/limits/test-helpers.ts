@@ -28,6 +28,7 @@ export function limitsBody(patch: Partial<Limits> = {}): Limits {
       room: { USD: room('25000.00') },
     },
     held: { amount: '0.00', clearAt: null, days: 5 },
+    unsettled: { amount: '0.00', settlesAt: null },
     ...patch,
   }
 }

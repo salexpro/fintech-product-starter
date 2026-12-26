@@ -483,6 +483,7 @@ function scriptedBroker({ quarters = 0, isRefused }: MoneyFlow): BrokerPort {
         // Better than was asked for, so that a buy gives back a part of its lock
         price: PRICE - 100n,
         executedAt: new Date('2026-05-04T09:00:00.000Z'),
+        settlesAt: new Date('2026-05-04T09:00:00.000Z'),
       })),
     }
   }

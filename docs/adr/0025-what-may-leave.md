@@ -35,6 +35,12 @@ All three need sums over time. Such sums go wrong in known ways:
   converted. Only what leaves looks at the date.
 - **Cover is dollars and ACUSD, not shares.** A return is taken from the
   dollars, and a price can fall before the bank asks.
+- **Money from a sale of shares is held by a date too,** the day the broker
+  named with the fill. For a payout in dollars nothing covers it, since they
+  are not there yet. The journal of that cash stays with the fill: to post it
+  on the day would take a job of its own, and reconciliation would have to
+  follow it. With a real broker its report does that
+  ([settlement](../flows/orders.md#settlement-of-the-cash)).
 - **The level of a customer comes from a date**, unless staff set one. So
   nothing has to run on the thirtieth day.
 - **What staff let through alone is read from the audit log.** It is written

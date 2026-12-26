@@ -80,11 +80,13 @@ In one transaction the route:
 5. posts `withdrawal.locked`, as the last write of the withdrawal,
 6. answers 201 with the transfer, which is `processing`.
 
-There is room for what the customer has, less what their limits and new
-deposits keep back ([what may leave](../limits.md)). Without it the answer
-is 409: `LIMIT_REACHED` for a limit of 24 hours or 30 days,
-`DEPOSIT_NOT_CLEARED` for money the bank can still take back. Both say how
-much may leave now and when more may. For more than the customer has it is
+There is room for what the customer has, less what their limits, new
+deposits and sales that have not settled keep back
+([what may leave](../limits.md)). Without it the answer is 409:
+`LIMIT_REACHED` for a limit of 24 hours or 30 days, `DEPOSIT_NOT_CLEARED`
+for money the bank can still take back, `SALE_NOT_SETTLED` for money the
+broker has not paid yet. Each says how much may leave now and when more
+may. For more than the customer has it is
 409 `INSUFFICIENT_FUNDS`, and the ledger refuses the lock too, should an
 order have taken the money in between.
 
@@ -347,8 +349,8 @@ For ACUSD to an address, pass `destinationId` in place of
 `fundingSourceId`, with the amount in minor units of ACUSD.
 
 It locks the amount and throws an `ApiProblem` with the code
-`INSUFFICIENT_FUNDS` when it is not there, `LIMIT_REACHED` or
-`DEPOSIT_NOT_CLEARED` when there is no room for it,
+`INSUFFICIENT_FUNDS` when it is not there, `LIMIT_REACHED`,
+`DEPOSIT_NOT_CLEARED` or `SALE_NOT_SETTLED` when there is no room for it,
 `DESTINATION_COOLING_OFF` for an address still in its cool-off, or
 `DESTINATION_DETAILS_NEEDED` for one that says nothing of its holder. It does not check step-up
 or the customer's capability: those belong to the route.

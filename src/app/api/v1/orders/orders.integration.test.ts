@@ -308,6 +308,7 @@ function scriptedBroker(first: Script): BrokerPort & { script: Script } {
       quantity: fill.quantity,
       price: fill.price,
       executedAt: new Date(clock.getTime() - 60_000 + index),
+      settlesAt: new Date(clock.getTime() - 60_000 + index),
     })),
     reason: broker.script.reason ?? null,
   })

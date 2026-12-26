@@ -18,6 +18,7 @@ import {
   type OrderSide,
   type OrderType,
 } from '~domain/orders/order'
+import { usualSettlement } from '~domain/orders/settlement'
 
 import { PROVIDER_ERROR_CODES, ProviderError } from '../errors'
 import { mockSettlement, mockSettleSeconds } from '../mock/settle'
@@ -134,6 +135,7 @@ export function mockBrokerOrderAt(
     quantity: outcome === 'partial' && quantity > 1n ? quantity / 2n : quantity,
     price,
     executedAt,
+    settlesAt: usualSettlement(executedAt),
   })
   const filled = (fill: BrokerFill) =>
     fill.quantity === quantity ? order('filled', [fill]) : unfilled([fill])

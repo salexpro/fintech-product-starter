@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useId } from 'react'
 
 import { ContentState, Skeleton } from '@acme/ui'
+import { isZero } from '~components/balances/display'
 import { LimitBars } from '~components/limits/LimitBars'
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { formatTime } from '~components/ops/format'
@@ -31,14 +32,24 @@ function levelSince({ level, set, nextLevel }: CustomerLimits): string {
     : 'No longer a new customer. Nobody has changed the level.'
 }
 
-/** The deposits that are held, or null when there are none. */
-function heldWords({ held }: CustomerLimits): string | null {
-  const cents = parseDecimal(held.amount, ASSETS.USD.scale)
-  if (cents === 0n) return null
-  const amount = formatMoney(cents, 'USD')
-  return held.clearAt
-    ? `${amount} of deposits cannot all leave before ${formatTime(held.clearAt)}. The bank can still take it back.`
-    : `${amount} of deposits cannot leave. A part of it waits for no date, such as one the bank took back after it was spent.`
+/** What cannot leave yet, a sentence for the deposits and one for the sales. */
+function heldWords({ held, unsettled }: CustomerLimits): string[] {
+  const dollars = (amount: string) =>
+    formatMoney(parseDecimal(amount, ASSETS.USD.scale), 'USD')
+  const words: string[] = []
+  if (!isZero(held.amount)) {
+    words.push(
+      held.clearAt
+        ? `${dollars(held.amount)} of deposits cannot all leave before ${formatTime(held.clearAt)}. The bank can still take it back.`
+        : `${dollars(held.amount)} of deposits cannot leave. A part of it waits for no date, such as one the bank took back after it was spent.`
+    )
+  }
+  if (unsettled.settlesAt) {
+    words.push(
+      `${dollars(unsettled.amount)} from sales of shares cannot all leave before ${formatTime(unsettled.settlesAt)}. The broker has not paid it yet.`
+    )
+  }
+  return words
 }
 
 /**
@@ -59,7 +70,6 @@ export function LevelCard({
   const limits = useQuery(customerLimitsQueryOptions(customerId))
   const headingId = useId()
   const { data } = limits
-  const held = data && heldWords(data)
   return (
     <ActionsSection title="Limits" headingId={headingId}>
       <ContentState
@@ -94,7 +104,11 @@ export function LevelCard({
               <LimitBars kind="withdrawal" limits={data} inline />
               <LimitBars kind="deposit" limits={data} inline />
             </div>
-            {held && <p className="text-body-sm text-fg-muted">{held}</p>}
+            {heldWords(data).map((words) => (
+              <p key={words} className="text-body-sm text-fg-muted">
+                {words}
+              </p>
+            ))}
             <LevelActions
               limits={data}
               customerName={customerName}

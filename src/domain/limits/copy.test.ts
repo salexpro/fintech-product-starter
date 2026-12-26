@@ -9,6 +9,7 @@ import {
   roomReason,
   roomRefusal,
   type RoomWordsInput,
+  unsettledLine,
   usedOfLimit,
 } from './copy'
 import {
@@ -31,6 +32,7 @@ const words = (changes: Partial<RoomWordsInput> = {}): RoomWordsInput => ({
   },
   limits: { day: usd(10_000_00n), month: usd(50_000_00n) },
   held: usd(400_00n),
+  unsettled: usd(300_00n),
   now,
   ...changes,
 })
@@ -90,6 +92,21 @@ describe('the line under an amount', () => {
     ).toBe('You can deposit $100.00 now.')
   })
 
+  it('says that money from a sale is that', () => {
+    const next = { at: new Date('2026-12-28T14:00:00.000Z'), more: 300_00n }
+    const sale = { stop: 'SALE_NOT_SETTLED', next } as const
+    expect(roomLine(words({ room: { now: 942_74n, ...sale } }))).toBe(
+      'You can send $942.74 now. $300.00 more from December 28, when the broker has paid for shares you sold.'
+    )
+    expect(roomLine(words({ room: { now: 0n, ...sale } }))).toBe(
+      'You can send $300.00 from December 28, when the broker has paid for shares you sold.'
+    )
+    // All of it went into other shares, and a limit is in the way after it
+    expect(roomLine(words({ room: { now: 0n, ...sale, next: null } }))).toBe(
+      'You cannot send anything now.'
+    )
+  })
+
   it('has a sentence for each way there is nothing now', () => {
     const next = words().room.next
     const none = (room: Partial<RoomWordsInput['room']>, asset = 'USD') =>
@@ -125,6 +142,9 @@ describe('why more than that cannot move', () => {
     expect(because('DEPOSIT_NOT_CLEARED')).toBe(
       'Your bank can still take back $400.00 of what you deposited, so that much has to stay.'
     )
+    expect(because('SALE_NOT_SETTLED')).toBe(
+      '$300.00 from shares you sold has not settled yet.'
+    )
   })
 
   it('comes before how much can, except for a balance, which says it all', () => {
@@ -134,6 +154,20 @@ describe('why more than that cannot move', () => {
     expect(
       roomRefusal(words({ room: { ...words().room, stop: 'BALANCE' } }))
     ).toBe('You have $942.74 available.')
+    // The reason has named the sale already
+    expect(
+      roomRefusal(
+        words({
+          room: {
+            now: 942_74n,
+            stop: 'SALE_NOT_SETTLED',
+            next: { at: new Date('2026-12-28T14:00:00.000Z'), more: 300_00n },
+          },
+        })
+      )
+    ).toBe(
+      '$300.00 from shares you sold has not settled yet. You can send $942.74 now. $300.00 more from December 28.'
+    )
   })
 })
 
@@ -179,6 +213,7 @@ describe('the words of the card', () => {
         setLevel: null,
       },
       transfers: [deposit(1_000_00n, monday), deposit(200_00n, wednesday)],
+      sales: [],
       holdDays: 5,
     }
     const holdings = {
@@ -199,6 +234,15 @@ describe('the words of the card', () => {
     expect(heldLine(held, facts.now, 'UTC')).toMatch(
       /^Your bank can still take back \$1,200\.00 .* it cannot all leave before March 9/
     )
+  })
+
+  it('say what money from a sale is good for until it settles', () => {
+    expect(
+      unsettledLine({ amount: usd(300_00n), settlesAt: at }, now, 'UTC')
+    ).toBe(
+      '$300.00 from shares you sold has not settled yet. You can trade and convert what is left of it, and it cannot all leave before December 29, 14:05 UTC.'
+    )
+    expect(unsettledLine({ amount: 0n, settlesAt: null }, now)).toBeNull()
   })
 
   it('say what comes with the next level', () => {

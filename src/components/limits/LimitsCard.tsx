@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { Card, CardTitle, useHydrated } from '@acme/ui'
-import { heldLine, nextLevelLine } from '~domain/limits/copy'
+import { heldLine, nextLevelLine, unsettledLine } from '~domain/limits/copy'
 import type { TransferKind } from '~domain/transfers/transfer'
 
 import { LimitBars } from './LimitBars'
@@ -19,13 +19,23 @@ export function LimitsCard({ kind }: { kind: TransferKind }) {
   const timeZone = useHydrated() ? undefined : 'UTC'
   if (!data) return null
   const now = new Date()
-  const { held, nextLevel } = data
+  const { held, unsettled, nextLevel } = data
   const notes = [
     kind === 'withdrawal' &&
       heldLine(
         {
           amount: dollarsOf(held.amount),
           clearAt: held.clearAt === null ? null : new Date(held.clearAt),
+        },
+        now,
+        timeZone
+      ),
+    kind === 'withdrawal' &&
+      unsettledLine(
+        {
+          amount: dollarsOf(unsettled.amount),
+          settlesAt:
+            unsettled.settlesAt === null ? null : new Date(unsettled.settlesAt),
         },
         now,
         timeZone

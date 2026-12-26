@@ -270,6 +270,7 @@ const hear =
         quantity: QUARTER,
         price: LIMIT - BigInt(index * 37),
         executedAt: NOW,
+        settlesAt: NOW,
       })),
     })
   }

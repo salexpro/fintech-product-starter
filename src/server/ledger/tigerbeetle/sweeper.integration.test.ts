@@ -959,6 +959,7 @@ describe.skipIf(!tigerBeetleInfo)('the ledger sweeper', () => {
               quantity: order.quantity / 2n,
               price: order.limitPrice!,
               executedAt: now,
+              settlesAt: now,
             },
           ],
         })

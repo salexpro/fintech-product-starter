@@ -240,6 +240,7 @@ async function fill(
     quantity,
     price,
     executedAt: now,
+    settlesAt: now,
   })
   const before = known.fills.length
   for (let round = 0; round < 60; round += 1) {

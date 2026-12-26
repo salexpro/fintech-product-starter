@@ -224,6 +224,7 @@ async function cancelling(): Promise<Pair> {
     quantity: quantity / 4n,
     price: limitPrice!,
     executedAt: world.now,
+    settlesAt: world.now,
   }
   return {
     first: hear([fill]),

@@ -191,6 +191,12 @@ export const orderFills = pgTable(
     amount: minorUnits('amount').notNull(),
     /** When it filled, on the broker's clock. */
     executedAt: timestamptz('executed_at').notNull(),
+    /**
+     * When the broker pays for it, or is paid. What a sale brought in does
+     * not leave before (src/server/limits/room.ts). Null for a fill that the
+     * version before this one wrote: the usual day counts for it.
+     */
+    settlesAt: timestamptz('settles_at'),
     /** The broker's id for the fill. */
     providerFillId: text('provider_fill_id').notNull(),
     /** When the app learned of it, on the app's clock. */

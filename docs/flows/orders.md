@@ -108,11 +108,24 @@ A sell brings the broker's payment into the bank. Without it, a gain
 from selling would sit in clearing and the bank would hold less than
 the customers are owed, so a withdrawal of the gain could not be paid.
 
-The mock broker settles each fill at once, so the order flow posts
-`trade.settled` in the same transaction as the fill. A fill that moves
-no cents posts nothing. A real broker settles later, in a batch. A real
-adapter posts `trade.settled` when the broker's settlement report
-arrives, and until then `plat:clearing` holds the net owed.
+The order flow posts `trade.settled` in the same transaction as the fill,
+as if the broker paid at once. A fill that moves no cents posts nothing. A
+real broker settles later, in a batch. A real adapter posts
+`trade.settled` when the broker's settlement report arrives, and until
+then `plat:clearing` holds the net owed.
+
+**What a customer may do goes by the real day.** The broker says with each
+fill when it settles, and `order_fills` keeps it as `settles_at`. What a
+sale brought in buys other shares at once and does not leave before
+([money from a sale](../limits.md#money-from-a-sale-that-has-not-settled)).
+So with the mock, `plat:bank` has the cash of a sale before a broker would
+have paid it, and the customer cannot take it out in that time.
+
+The journal could wait for the day as well. That takes a sweeper that
+posts it and makes up for its lost runs, and the bank movements of
+[reconciliation](../reconciliation.md), the statements of the mock bank and
+the demo's written past would all have to follow it. With a real broker the
+report does that work, so it is not built here.
 
 ### The cents of a fill
 
@@ -195,6 +208,9 @@ order.account_paused handler         (appended when staff freeze the account)
 - Every handler locks the order row `FOR UPDATE` and returns quietly
   when the order has already moved past its step, because an event can
   be delivered again.
+- A fill of a sale takes the customer's row as well, after the order's
+  (`lockCustomerMoney`). A withdrawal that is asked for at that moment then
+  sees the dollars together with the day they settle, or neither.
 - The broker's idempotency key names the order and the step, never the
   event (`providerKey` in `src/server/providers/key.ts`):
   `order-submit:<orderId>` to place it and `order-cancel:<orderId>` to

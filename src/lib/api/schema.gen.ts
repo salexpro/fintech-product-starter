@@ -105,7 +105,7 @@ export interface paths {
     }
     /**
      * How much the customer may move
-     * @description The limits for 24 hours and for 30 days with what is used of each, the deposits that cannot leave yet, and how much may move now. The interface shows it under an amount. Every deposit and withdrawal asks again, so this is a hint and never the gate.
+     * @description The limits for 24 hours and for 30 days with what is used of each, the deposits and sales that cannot leave yet, and how much may move now. The interface shows it under an amount. Every deposit and withdrawal asks again, so this is a hint and never the gate.
      */
     get: operations['getLimits']
     put?: never
@@ -2816,6 +2816,7 @@ export interface components {
         | 'DESTINATION_DETAILS_NEEDED'
         | 'LIMIT_REACHED'
         | 'DEPOSIT_NOT_CLEARED'
+        | 'SALE_NOT_SETTLED'
         | 'LEVEL_UNCHANGED'
         | 'LEVEL_OWN_CUSTOMER'
         | 'TRANSFER_NOT_PARKED'
@@ -2889,7 +2890,7 @@ export interface components {
       /** @description The scope to verify for, with STEP_UP_REQUIRED. */
       scope?: components['schemas']['StepUpScope']
       retryAfterSeconds?: number
-      /** @description With LIMIT_REACHED and DEPOSIT_NOT_CLEARED. */
+      /** @description With LIMIT_REACHED, DEPOSIT_NOT_CLEARED and SALE_NOT_SETTLED. */
       room?: components['schemas']['Room']
       /**
        * @description From the health check, when the database of the ledger does not answer.
@@ -2902,11 +2903,15 @@ export interface components {
       /** @description The most that may move now, in the asset it is about. */
       now: components['schemas']['Amount']
       /**
-       * @description What keeps it from being more. `BALANCE`: the customer has no more. `LIMIT_24_HOURS` and `LIMIT_30_DAYS`: the limits over time. `DEPOSIT_NOT_CLEARED`: the bank can still take the rest back.
+       * @description What keeps it from being more. `BALANCE`: the customer has no more. `LIMIT_24_HOURS` and `LIMIT_30_DAYS`: the limits over time. `DEPOSIT_NOT_CLEARED`: the bank can still take the rest back. `SALE_NOT_SETTLED`: the broker has not paid for the rest yet.
        * @enum {string}
        */
       stop:
-        'BALANCE' | 'LIMIT_24_HOURS' | 'LIMIT_30_DAYS' | 'DEPOSIT_NOT_CLEARED'
+        | 'BALANCE'
+        | 'LIMIT_24_HOURS'
+        | 'LIMIT_30_DAYS'
+        | 'DEPOSIT_NOT_CLEARED'
+        | 'SALE_NOT_SETTLED'
       /** @description When more may move if nothing else happens. Null when time alone brings no more. */
       next: {
         /** Format: date-time */
@@ -3030,6 +3035,12 @@ export interface components {
         clearAt: string | null
         /** @description How many days a deposit cannot leave after it arrived. 0 when the rule is off. */
         days: number
+      }
+      /** @description What shares were sold for and the broker has not paid yet, in dollars. It can be traded and converted, and cannot leave. */
+      unsettled: {
+        amount: components['schemas']['Amount']
+        /** @description When the broker has paid all of it. Null when it has. */
+        settlesAt: string | null
       }
     }
     /** @description A limit in dollars, and how much of it is used. One ACUSD counts as one dollar. */
@@ -3848,6 +3859,12 @@ export interface components {
         clearAt: string | null
         /** @description How many days a deposit cannot leave after it arrived. 0 when the rule is off. */
         days: number
+      }
+      /** @description What shares were sold for and the broker has not paid yet, in dollars. It can be traded and converted, and cannot leave. */
+      unsettled: {
+        amount: components['schemas']['Amount']
+        /** @description When the broker has paid all of it. Null when it has. */
+        settlesAt: string | null
       }
       /** @description The last change by staff. Null when nobody changed the level, and time decides. */
       set: {
@@ -10871,6 +10888,8 @@ export interface operations {
        *     `LIMIT_REACHED`: The amount is over what is left of a limit for 24 hours or for 30 days. `room` says how much may move now and when more may. Nothing was written.
        *
        *     `DEPOSIT_NOT_CLEARED`: A bank can still take back a deposit of the last days, and the customer would no longer have the money. `room` says how much may leave now and when more may. Nothing was written.
+       *
+       *     `SALE_NOT_SETTLED`: The broker has not paid yet for shares that were sold. `room` says how much may leave now and when more may. Nothing was written.
        */
       409: {
         headers: {

@@ -300,6 +300,12 @@ export const createWithdrawalContract = defineContract({
       description:
         'A bank can still take back a deposit of the last days, and the customer would no longer have the money. `room` says how much may leave now and when more may. Nothing was written.',
     },
+    {
+      status: 409,
+      code: ROOM_ERROR_CODES.sale_not_settled,
+      description:
+        'The broker has not paid yet for shares that were sold. `room` says how much may leave now and when more may. Nothing was written.',
+    },
   ],
 })
 

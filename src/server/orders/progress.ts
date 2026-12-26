@@ -24,6 +24,7 @@ import {
 import { orderPollDelayMs } from '~domain/orders/polling'
 import { ranBefore } from '~domain/outbox/events'
 import { writeAudit } from '~server/audit/write'
+import { lockCustomerMoney } from '~server/customers/customers'
 import { whyItStops } from '~server/customers/standing'
 import type { Tx } from '~server/db/client'
 import { fillRecordId } from '~server/db/record-id'
@@ -220,6 +221,7 @@ export async function applyBrokerOrder(
       price: fill.price,
       amount,
       executedAt: fill.executedAt,
+      settlesAt: fill.settlesAt,
       createdAt: now,
       providerFillId: fill.fillId,
     })
@@ -231,8 +233,9 @@ export async function applyBrokerOrder(
       amount,
     }
     journals.push(side === 'buy' ? buyFilled(input) : sellFilled(input))
-    // The mock broker settles each fill at once. A real one settles in a
-    // batch later, and its adapter posts this when the report arrives.
+    // Booked with the fill, as if the broker paid at once. A real one settles
+    // in a batch later, and its adapter posts this when the report arrives.
+    // What a sale brought in is held until settlesAt all the same
     if (amount > 0n) {
       journals.push(tradeSettled({ fillId, side, amount }))
     }
@@ -250,6 +253,12 @@ export async function applyBrokerOrder(
     (side === 'buy' && filledAmount > order.lockedAmount)
   ) {
     throw new Error(`Order ${orderId} spent more than it set aside`)
+  }
+  // What a sale brings in cannot leave before it settles. A withdrawal asked
+  // for at this moment reads the fills and the balance before it or after it,
+  // and never one of each
+  if (side === 'sell' && filledAmount > order.filledAmount) {
+    await lockCustomerMoney(tx, customerId)
   }
 
   // The broker's reason as one of ours, its own words kept in the detail

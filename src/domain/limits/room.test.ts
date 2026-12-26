@@ -19,8 +19,10 @@ import {
   limitUse,
   roomToDeposit,
   roomToSend,
+  unsettledSales,
   type Holdings,
   type RoomFacts,
+  type RoomSale,
   type RoomTransfer,
 } from './room'
 
@@ -51,9 +53,15 @@ const factsOf = (
 ): RoomFacts => ({
   now: NOW,
   customer: { verifiedAt: ago(100 * DAY_MS), setLevel: null },
+  sales: [],
   holdDays: HOLD_DAYS,
   ...change,
   transfers,
+})
+/** A sale the broker pays for in so many hours. */
+const sold = (dollars: number, hours: number): RoomSale => ({
+  amount: usdOf(dollars),
+  settlesAt: ago(-hours * HOUR_MS),
 })
 const holding = (usd: bigint, acusd = 0n, pending = 0n): Holdings => ({
   usd: { available: usd, pending },
@@ -282,6 +290,94 @@ describe('money the bank can still take back', () => {
   })
 })
 
+describe('money from a sale', () => {
+  const settles = (hours: number) => ago(-hours * HOUR_MS)
+
+  it('stays until the broker pays, and the rest may leave', () => {
+    const facts = factsOf([], { sales: [sold(300, 28)] })
+    expect(roomToSend('USD', facts, holding(usdOf(1_242)))).toEqual({
+      now: usdOf(942),
+      stop: 'SALE_NOT_SETTLED',
+      next: { at: settles(28), more: usdOf(300) },
+    })
+    expect(unsettledSales(facts)).toEqual({
+      amount: 300_000000n,
+      settlesAt: settles(28),
+    })
+  })
+
+  it('may leave on the very millisecond it settles', () => {
+    const facts = factsOf([], { sales: [sold(300, 0)] })
+    expect(roomToSend('USD', facts, holding(usdOf(300))).now).toBe(usdOf(300))
+    expect(unsettledSales(facts)).toEqual({ amount: 0n, settlesAt: null })
+    const [{ amount }] = facts.sales
+    const sooner = { sales: [{ amount, settlesAt: new Date(+NOW + 1) }] }
+    expect(
+      roomToSend('USD', factsOf([], sooner), holding(usdOf(300))).now
+    ).toBe(0n)
+  })
+
+  it('is not in the dollars a bank can pay out, whatever ACUSD there is', () => {
+    const facts = factsOf([], { sales: [sold(300, 28)] })
+    const has = holding(usdOf(300), acusdOf(2_000))
+    expect(roomToSend('USD', facts, has)).toEqual({
+      now: 0n,
+      stop: 'SALE_NOT_SETTLED',
+      next: { at: settles(28), more: usdOf(300) },
+    })
+    // The ACUSD was there before
+    expect(roomToSend('ACUSD', facts, has).now).toBe(acusdOf(2_000))
+  })
+
+  it('does not leave as ACUSD either', () => {
+    const facts = factsOf([], { sales: [sold(300, 28)] })
+    // 200 of it was turned into ACUSD
+    const has = holding(usdOf(100), acusdOf(2_200))
+    expect(roomToSend('USD', facts, has).now).toBe(0n)
+    expect(roomToSend('ACUSD', facts, has)).toEqual({
+      now: acusdOf(2_000),
+      stop: 'SALE_NOT_SETTLED',
+      next: { at: settles(28), more: acusdOf(200) },
+    })
+  })
+
+  it('leaves what is left of it, once other shares were bought with some', () => {
+    const facts = factsOf([], { sales: [sold(300, 28)] })
+    expect(roomToSend('USD', facts, holding(usdOf(100)))).toEqual({
+      now: 0n,
+      stop: 'SALE_NOT_SETTLED',
+      next: { at: settles(28), more: usdOf(100) },
+    })
+    // With all of it there is nothing to send, and nothing to wait for
+    expect(roomToSend('USD', facts, holding(0n))).toEqual({
+      now: 0n,
+      stop: 'BALANCE',
+      next: null,
+    })
+  })
+
+  it('stays beside a deposit, and is named after what is over first', () => {
+    // The deposit arrived 4 days and 20 hours ago, or an hour ago
+    const older = deposited({
+      amount: usdOf(500),
+      settledAt: ago(4 * DAY_MS + 20 * HOUR_MS),
+    })
+    const newer = deposited({ amount: usdOf(500) })
+    const has = holding(usdOf(1_000))
+    const sales = [sold(300, 28)]
+    expect(roomToSend('USD', factsOf([older], { sales }), has)).toEqual({
+      now: usdOf(200),
+      stop: 'DEPOSIT_NOT_CLEARED',
+      next: { at: settles(4), more: usdOf(500) },
+    })
+    expect(roomToSend('USD', factsOf([newer], { sales }), has)).toEqual({
+      now: usdOf(200),
+      stop: 'SALE_NOT_SETTLED',
+      next: { at: settles(28), more: usdOf(300) },
+    })
+  })
+})
+
 // The rules worked out again the long way, for one moment at a time
 function byHand(
   asset: 'USD' | 'ACUSD',
@@ -319,14 +415,19 @@ function byHand(
   const pending = holdings.usd.pending * 10_000n
   if (onItsWay > pending) stays += onItsWay - pending
   if (facts.holdDays === 0) stays = 0n
+  let unpaid = 0n
+  for (const { amount, settlesAt } of facts.sales) {
+    if (at < settlesAt.getTime()) unpaid += amount * 10_000n
+  }
   const usd = holdings.usd.available * 10_000n
   const all = usd + holdings.acusd.available
   const sums = [
     asset === 'USD' ? usd : holdings.acusd.available,
     LEVEL_LIMITS[level].withdrawal.day - day,
     LEVEL_LIMITS[level].withdrawal.month - month,
-    all - stays,
+    all - stays - unpaid,
   ]
+  if (asset === 'USD') sums.push(usd - unpaid)
   let room = sums[0]
   for (const sum of sums) if (sum < room) room = sum
   if (room < 0n) return 0n
@@ -379,6 +480,19 @@ const transfer = (kinds: ('deposit' | 'withdrawal')[]) =>
     })
 const facts = fc.record({
   transfers: fc.array(transfer(['deposit', 'withdrawal']), { maxLength: 14 }),
+  sales: fc.array(
+    fc.record({
+      amount: fc.bigInt({ min: 0n, max: 6_000_00n }),
+      // Mostly about now, and up to a long weekend away
+      settlesAt: fc
+        .oneof(
+          fc.integer({ min: -2, max: 2 }),
+          fc.integer({ min: -DAY_MS, max: 4 * DAY_MS })
+        )
+        .map((ms) => ago(-ms)),
+    }),
+    { maxLength: 4 }
+  ),
   now: fc.constant(NOW),
   holdDays: fc.constantFrom(0, HOLD_DAYS),
   customer: fc.record({
@@ -396,6 +510,28 @@ const holdings = fc
 const asset = fc.constantFrom('USD' as const, 'ACUSD' as const)
 
 describe('the room, over any transfers', () => {
+  it('is named after what still holds it in the last moment before more may leave', () => {
+    let looked = 0
+    fc.assert(
+      fc.property(facts, holdings, asset, (facts, holdings, asset) => {
+        const usual = { ...facts }
+        const { stop, next } = roomToSend(asset, usual, holdings)
+        if (!next) return
+        const before = { ...usual, now: new Date(next.at.getTime() - 1) }
+        if (stop === 'SALE_NOT_SETTLED') {
+          expect(unsettledSales(before).amount).toBeGreaterThan(0n)
+        } else if (stop === 'DEPOSIT_NOT_CLEARED') {
+          expect(heldDeposits(before, holdings).amount).toBeGreaterThan(0n)
+        } else {
+          return
+        }
+        looked += 1
+      }),
+      { numRuns: 4_000 }
+    )
+    expect(looked).toBeGreaterThan(100)
+  })
+
   it('is what the rules come to by hand, now and at every later moment', () => {
     fc.assert(
       fc.property(facts, holdings, asset, (facts, holdings, asset) => {
@@ -412,6 +548,7 @@ describe('the room, over any transfers', () => {
             createdAt.getTime() + 30 * DAY_MS,
             (settledAt?.getTime() ?? now) + HOLD_MS,
           ]),
+          ...facts.sales.map(({ settlesAt }) => settlesAt.getTime()),
         ]
           .flatMap((moment) => [moment - 1, moment])
           .filter((moment) => moment > now)

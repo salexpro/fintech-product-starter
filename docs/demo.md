@@ -812,6 +812,14 @@ often:
   three months of the world begin. $10,000 may leave in 24 hours.
 - **A deposit that a visitor makes cannot leave for 5 days**, and the page
   says so once it has arrived. The world's own deposits are free to leave.
+- **Money from a sale that a visitor makes cannot leave before the next
+  weekday**, and the page says so once it has filled. It is held for their
+  browser alone. The world's own sales are free to leave.
+- **Both hold back dollars, and never ACUSD.** In a product they hold back
+  either, since one turns into the other. In the demo another visitor can
+  spend all that Jordan has. A deposit of this one would then hold back the
+  ACUSD of the next, and the tour could not send it (`roomFor` in
+  `src/server/limits/room.ts`).
 - **What a visitor releases as Riley is added up** for their browser alone.
   The fourth tour in a day makes it $100.00, so it takes Morgan as well. The
   page of the hold says so.

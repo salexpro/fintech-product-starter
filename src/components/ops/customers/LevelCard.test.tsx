@@ -166,6 +166,7 @@ describe('what the card shows', () => {
         at: '2026-03-02T10:00:00.000Z',
       },
       held: { amount: '1250.00', clearAt: '2026-03-07T10:00:00.000Z', days: 5 },
+      unsettled: { amount: '300.00', settlesAt: '2026-03-06T14:00:00.000Z' },
     })
     limits.withdrawal.day = { limit: '50000.00', used: '12500.00' }
     renderCard(limits)
@@ -182,6 +183,11 @@ describe('what the card shows', () => {
     }
     expect(
       screen.getByText(/^\$1,250\.00 of deposits cannot all leave before /)
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        /^\$300\.00 from sales of shares cannot all leave before /
+      )
     ).toBeVisible()
   })
 

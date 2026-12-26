@@ -79,6 +79,17 @@ const limitsShape = {
       description:
         'Deposits the bank can still take back, in dollars. They can be traded and converted, and cannot leave.',
     }),
+  unsettled: z
+    .object({
+      amount: decimalAmountSchema,
+      settlesAt: time.nullable().meta({
+        description: 'When the broker has paid all of it. Null when it has.',
+      }),
+    })
+    .meta({
+      description:
+        'What shares were sold for and the broker has not paid yet, in dollars. It can be traded and converted, and cannot leave.',
+    }),
 }
 
 export const limitsSchema = z.object(limitsShape).meta({
@@ -133,7 +144,7 @@ export const getLimitsContract = defineContract({
   path: '/api/v1/me/limits',
   summary: 'How much the customer may move',
   description:
-    'The limits for 24 hours and for 30 days with what is used of each, the deposits that cannot leave yet, and how much may move now. The interface shows it under an amount. Every deposit and withdrawal asks again, so this is a hint and never the gate.',
+    'The limits for 24 hours and for 30 days with what is used of each, the deposits and sales that cannot leave yet, and how much may move now. The interface shows it under an amount. Every deposit and withdrawal asks again, so this is a hint and never the gate.',
   tag: 'Account',
   auth: 'session',
   permission: null,

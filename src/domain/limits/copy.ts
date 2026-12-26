@@ -8,7 +8,7 @@ import {
   type LimitLevel,
   type LimitWindow,
 } from './levels'
-import type { HeldDeposits, LimitUse, Room } from './room'
+import type { HeldDeposits, LimitUse, Room, UnsettledSales } from './room'
 
 /** The room in words, for the line under an amount and for a refusal. */
 
@@ -58,6 +58,8 @@ export interface RoomWordsInput {
   limits: Readonly<Record<LimitWindow, bigint>>
   /** What the bank can still take back, as a sum of dollars. */
   held: bigint
+  /** What the broker has not paid for yet, as a sum of dollars. */
+  unsettled: bigint
   now: Date
   timeZone?: 'UTC'
 }
@@ -65,13 +67,7 @@ export interface RoomWordsInput {
 const usd = (sum: bigint) => formatMoney(outOfDollars('USD', sum), 'USD')
 
 /** "You can send $942.74 now. $500.00 more from December 29." */
-export function roomLine({
-  kind,
-  asset,
-  room,
-  now,
-  timeZone,
-}: RoomWordsInput): string {
+function howMuch({ kind, asset, room, now, timeZone }: RoomWordsInput): string {
   const verb = VERBS[kind]
   const { next } = room
   const from = next && freeFrom(next.at, now, timeZone)
@@ -88,12 +84,26 @@ export function roomLine({
     : `You cannot ${verb} anything now.`
 }
 
+/**
+ * The same, for the line under an amount, which comes without a reason. When
+ * a sale is what it waits for, it says so: "$300.00 more from December 28,
+ * when the broker has paid for shares you sold."
+ */
+export function roomLine(input: RoomWordsInput): string {
+  const line = howMuch(input)
+  const { next, stop } = input.room
+  return stop === 'SALE_NOT_SETTLED' && next
+    ? line.replace(/\.$/, ', when the broker has paid for shares you sold.')
+    : line
+}
+
 /** Why more than that cannot move. */
 export function roomReason({
   asset,
   room,
   limits,
   held,
+  unsettled,
 }: RoomWordsInput): string {
   switch (room.stop) {
     case 'BALANCE':
@@ -104,6 +114,8 @@ export function roomReason({
       return `Your limit is ${usd(limits.month)} in 30 days.`
     case 'DEPOSIT_NOT_CLEARED':
       return `Your bank can still take back ${usd(held)} of what you deposited, so that much has to stay.`
+    case 'SALE_NOT_SETTLED':
+      return `${usd(unsettled)} from shares you sold has not settled yet.`
   }
 }
 
@@ -111,7 +123,7 @@ export function roomReason({
 export function roomRefusal(input: RoomWordsInput): string {
   const reason = roomReason(input)
   // What they have is all there is to say of a balance
-  return input.room.stop === 'BALANCE' ? reason : `${reason} ${roomLine(input)}`
+  return input.room.stop === 'BALANCE' ? reason : `${reason} ${howMuch(input)}`
 }
 
 /** "$300.00 of $2,000.00", for a bar. What is used may be more than that. */
@@ -133,6 +145,20 @@ export function heldLine(
     ? `, and it cannot all leave before ${freeFrom(clearAt, now, timeZone)}`
     : ''
   return `Your bank can still take back ${formatMoney(usedCents(amount), 'USD')} of what you deposited. You can trade and convert what is left of it${until}.`
+}
+
+/**
+ * What became of shares somebody sold, until the broker has paid for the last
+ * of them. Something else may hold the same money for longer, so it says
+ * before which day it cannot all leave, and not from which day it can.
+ */
+export function unsettledLine(
+  { amount, settlesAt }: UnsettledSales,
+  now: Date,
+  timeZone?: 'UTC'
+): string | null {
+  if (settlesAt === null) return null
+  return `${usd(amount)} from shares you sold has not settled yet. You can trade and convert what is left of it, and it cannot all leave before ${freeFrom(settlesAt, now, timeZone)}.`
 }
 
 /** What a level lets through, for the staff who choose one. */

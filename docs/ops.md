@@ -830,7 +830,7 @@ an account was taken over is in the
 How much a customer may move goes by their level
 ([what may leave](limits.md)). `GET /api/ops/v1/customers/{customerId}/limits`
 shows staff what the customer sees: the level, how far each limit is used,
-and the deposits that cannot leave yet. It also says who changed the level
+and the deposits and sales that cannot leave yet. It also says who changed the level
 last and why.
 
 An admin puts a customer on another level with a reason from a list and a

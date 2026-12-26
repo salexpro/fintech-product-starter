@@ -660,6 +660,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
           quantity: 400_000n,
           price: order.worstPrice,
           executedAt: clock,
+          settlesAt: clock,
         },
       ],
       reason: null,
@@ -710,6 +711,7 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
         quantity: 400_000n,
         price: order.worstPrice,
         executedAt: clock,
+        settlesAt: clock,
       }
       const answer = { ref: order.providerRef!, reason: null }
       brokerProvider.override({

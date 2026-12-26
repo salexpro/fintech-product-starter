@@ -96,6 +96,21 @@ describe('RoomNote', () => {
     expect(note(all, { amount: '943' })).toBe('You have $942.74 available.')
   })
 
+  it('says of money from a sale that it is, and why it stays once that is asked for', () => {
+    const sold = withdrawalRoom({
+      now: '942.74',
+      stop: 'SALE_NOT_SETTLED',
+      next: { at: later.at, more: '300.00' },
+    })
+    sold.unsettled = { amount: '300.00', settlesAt: later.at }
+    expect(note(sold, { amount: '900' })).toBe(
+      'You can send $942.74 now. $300.00 more from December 29, when the broker has paid for shares you sold.'
+    )
+    expect(note(sold, { amount: '943' })).toBe(
+      '$300.00 from shares you sold has not settled yet. You can send $942.74 now. $300.00 more from December 29.'
+    )
+  })
+
   it('reads the room of ACUSD, and that of a deposit', () => {
     const limits = limitsBody()
     limits.withdrawal.room.ACUSD.now = '9.500000'
@@ -182,6 +197,7 @@ describe('LimitsCard', () => {
   const used = limitsBody({
     nextLevel: { level: 'standard', at: '2027-01-14T10:00:00.000Z' },
     held: { amount: '400.00', clearAt: later.at, days: 5 },
+    unsettled: { amount: '300.00', settlesAt: later.at },
   })
   used.withdrawal.day = { limit: '2000.00', used: '300.00' }
   used.withdrawal.month = { limit: '10000.00', used: '10000.00' }
@@ -210,11 +226,16 @@ describe('LimitsCard', () => {
     ])
   })
 
-  it('says what a new deposit is good for, and what the next level brings', () => {
+  it('says what a new deposit and a sale are good for, and what the next level brings', () => {
     render(inside(used, <LimitsCard kind="withdrawal" />))
     expect(
       screen.getByText(
         'Your bank can still take back $400.00 of what you deposited. You can trade and convert what is left of it, and it cannot all leave before December 29.'
+      )
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        '$300.00 from shares you sold has not settled yet. You can trade and convert what is left of it, and it cannot all leave before December 29.'
       )
     ).toBeVisible()
     expect(
@@ -230,7 +251,7 @@ describe('LimitsCard', () => {
       ['Deposited in 24 hours', '0'],
       ['Deposited in 30 days', '0'],
     ])
-    expect(screen.queryByText(/take back/)).toBeNull()
+    expect(screen.queryByText(/take back|not settled/)).toBeNull()
     expect(screen.getByText(/^From January 14 you can deposit/)).toBeVisible()
   })
 

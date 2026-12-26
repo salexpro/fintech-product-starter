@@ -239,7 +239,15 @@ describe.skipIf(!tigerBeetleInfo)('a balance ahead of its entries', () => {
         ref: order.providerRef!,
         status: 'filled',
         reason: null,
-        fills: [{ fillId: 'one', quantity: SHARE, price, executedAt: now }],
+        fills: [
+          {
+            fillId: 'one',
+            quantity: SHARE,
+            price,
+            executedAt: now,
+            settlesAt: now,
+          },
+        ],
       })
     await lose(fill)
     // The cent above for what it cost, the cent below for what it is worth

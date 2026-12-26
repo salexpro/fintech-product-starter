@@ -26,15 +26,21 @@ import {
   ROOM_ERROR_CODES,
   roomToDeposit,
   roomToSend,
+  unsettledSales,
   type Holdings,
   type Room,
   type RoomFacts,
+  type RoomSale,
   type RoomTransfer,
 } from '~domain/limits/room'
 import { ASSETS } from '~domain/money/assets'
 import { formatDecimal } from '~domain/money/decimal'
 import { usedDollars, type DollarAsset } from '~domain/money/dollars'
 import { formatMoney } from '~domain/money/format'
+import {
+  LONGEST_USUAL_SETTLEMENT,
+  usualSettlement,
+} from '~domain/orders/settlement'
 import { CLOSED_STATES } from '~domain/transfers/states'
 import {
   RAIL_ASSETS,
@@ -48,7 +54,10 @@ import {
   customers,
   demoJourneys,
   demoMetaTable,
+  orderFills,
+  orders,
   transfers,
+  type DemoJourneyRecord,
 } from '~server/db/schema'
 import type { JourneyCaller } from '~server/demo/journeys'
 import { demoMode } from '~server/demo/mode'
@@ -77,6 +86,17 @@ const ofTheWorld = sql<boolean>`${transfers.createdAt} <= (
   select coalesce(${demoMetaTable.resetAt}, ${demoMetaTable.seededAt})
     from ${demoMetaTable})`
 
+/** Made by the browser that asks. */
+const fromJourney = (
+  { id }: typeof transfers | typeof orders,
+  recordType: DemoJourneyRecord,
+  journey: RoomContext['journey']
+) =>
+  sql`${id}::text in (
+    select ${demoJourneys.recordId} from ${demoJourneys}
+     where ${demoJourneys.recordType} = ${recordType}
+       and ${demoJourneys.journey} = ${journey?.journey ?? null})`
+
 /**
  * In the demo every visitor is the same Jordan. The limits count what came
  * from the browser that asks and what the world moved, which is the same for
@@ -85,13 +105,50 @@ const ofTheWorld = sql<boolean>`${transfers.createdAt} <= (
  */
 function ofThisTour(journey: RoomContext['journey']): SQL | undefined {
   if (!demoMode()) return undefined
-  return or(
-    ofTheWorld,
-    sql`${transfers.id}::text in (
-      select ${demoJourneys.recordId} from ${demoJourneys}
-       where ${demoJourneys.recordType} = 'transfer'
-         and ${demoJourneys.journey} = ${journey?.journey ?? null})`
-  )
+  return or(ofTheWorld, fromJourney(transfers, 'transfer', journey))
+}
+
+/**
+ * The sales the broker has not paid for. An order is over within days, so
+ * those of the last month are all there can be, and a customer of many years
+ * costs no more than a new one.
+ *
+ * In the demo they are those of the browser that asks. A sale of the world
+ * is free to leave, as its deposits are (freeOfHold).
+ */
+async function salesOf(
+  db: Executor,
+  { customerId, now, journey }: RoomContext
+): Promise<RoomSale[]> {
+  const before = (ms: number) => new Date(now.getTime() - ms)
+  const fills = await db
+    .select({
+      amount: orderFills.amount,
+      settlesAt: orderFills.settlesAt,
+      executedAt: orderFills.executedAt,
+    })
+    .from(orders)
+    .innerJoin(orderFills, eq(orderFills.orderId, orders.id))
+    .where(
+      and(
+        eq(orders.customerId, customerId),
+        gt(orders.createdAt, before(LIMIT_WINDOWS.month)),
+        eq(orders.side, 'sell'),
+        or(
+          gt(orderFills.settlesAt, now),
+          // The version before this one wrote no day
+          and(
+            isNull(orderFills.settlesAt),
+            gt(orderFills.executedAt, before(LONGEST_USUAL_SETTLEMENT * DAY_MS))
+          )
+        ),
+        demoMode() ? fromJourney(orders, 'order', journey) : undefined
+      )
+    )
+  return fills.map(({ amount, settlesAt, executedAt }) => ({
+    amount,
+    settlesAt: settlesAt ?? usualSettlement(executedAt),
+  }))
 }
 
 /**
@@ -164,6 +221,7 @@ async function factsFor(
     transfers: rows.map(({ isWorld, ...row }) =>
       isWorld ? { ...row, ...freeOfHold(row) } : row
     ),
+    sales: await salesOf(db, { customerId, now, journey }),
     holdDays,
   }
 }
@@ -186,13 +244,15 @@ async function holdingsOf(db: Executor, customerId: string): Promise<Holdings> {
  * What may leave in an asset now.
  *
  * In the demo only dollars are held back. Every visitor is the same Jordan,
- * and one of them can spend all there is. What another one deposited
+ * and one of them can spend all there is. What another one deposited or sold
  * would then keep back the ACUSD that their tour sends.
  */
 const roomFor = (asset: TransferAsset, facts: RoomFacts, holdings: Holdings) =>
   roomToSend(
     asset,
-    demoMode() && asset === 'ACUSD' ? { ...facts, holdDays: 0 } : facts,
+    demoMode() && asset === 'ACUSD'
+      ? { ...facts, holdDays: 0, sales: [] }
+      : facts,
     holdings
   )
 
@@ -226,8 +286,9 @@ function without(transfer: Transfer, { usd, acusd }: Holdings): Holdings {
  * there, and comes again under its key. The money that is missing then is its
  * own. So nothing is refused before the ledger was asked for that.
  *
- * @throws ApiProblem 409 LIMIT_REACHED or DEPOSIT_NOT_CLEARED, with the room
- * there is, and 409 INSUFFICIENT_FUNDS for more than the customer has
+ * @throws ApiProblem 409 LIMIT_REACHED, DEPOSIT_NOT_CLEARED or
+ * SALE_NOT_SETTLED, with the room there is, and 409 INSUFFICIENT_FUNDS for
+ * more than the customer has
  */
 export async function requireRoom(
   tx: Tx,
@@ -263,13 +324,16 @@ export async function requireRoom(
     code:
       room.stop === 'DEPOSIT_NOT_CLEARED'
         ? ROOM_ERROR_CODES.deposit_not_cleared
-        : ROOM_ERROR_CODES.limit_reached,
+        : room.stop === 'SALE_NOT_SETTLED'
+          ? ROOM_ERROR_CODES.sale_not_settled
+          : ROOM_ERROR_CODES.limit_reached,
     detail: roomRefusal({
       kind,
       asset,
       room,
       limits: LEVEL_LIMITS[level][kind],
       held,
+      unsettled: unsettledSales(facts).amount,
       now,
       timeZone: 'UTC',
     }),
@@ -299,6 +363,7 @@ export async function limitsOf(
   const holdings = await holdingsOf(db, context.customerId)
   const { level, next } = levelAt(facts.customer, facts.now)
   const held = heldDeposits(facts, holdings)
+  const unsettled = unsettledSales(facts)
   const usageOf = (kind: TransferKind) => {
     const [day, month] = (['day', 'month'] as const).map((window) => {
       const { limit, used } = limitUse(kind, window, facts)
@@ -324,6 +389,10 @@ export async function limitsOf(
       amount: usedDollars(held.amount),
       clearAt: held.clearAt?.toISOString() ?? null,
       days: facts.holdDays,
+    },
+    unsettled: {
+      amount: usedDollars(unsettled.amount),
+      settlesAt: unsettled.settlesAt?.toISOString() ?? null,
     },
   }
 }

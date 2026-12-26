@@ -41,6 +41,7 @@ function wordsOf(
       month: dollarsOf(limits[kind].month.limit),
     },
     held: dollarsOf(limits.held.amount),
+    unsettled: dollarsOf(limits.unsettled.amount),
     now: new Date(),
     timeZone,
   }

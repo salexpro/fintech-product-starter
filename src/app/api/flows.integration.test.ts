@@ -440,6 +440,7 @@ function fillingBroker(price: bigint): BrokerPort {
         quantity: SHARE,
         price,
         executedAt: new Date(clock.getTime() - 1000),
+        settlesAt: new Date(clock.getTime() - 1000),
       } satisfies BrokerFill,
     ],
     reason: null,

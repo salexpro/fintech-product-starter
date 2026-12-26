@@ -11,7 +11,7 @@ import {
 } from './levels'
 
 /**
- * How much a customer may move now: the room. Two rules say so, besides
+ * How much a customer may move now: the room. Three rules say so, besides
  * what the customer has.
  *
  * - **Limits over time** (levels.ts). A transfer takes its part from the
@@ -21,6 +21,9 @@ import {
  * - **Money that can come back.** A bank can take a deposit back for weeks.
  *   What it brought in the last days (DEPOSIT_HOLD_DAYS) can be traded and
  *   converted, and cannot leave.
+ * - **Money that is not here yet.** A broker pays for shares on the next
+ *   business day. Until then what a sale brought in can be traded and
+ *   converted too, and cannot leave.
  *
  * Everything here is pure and is given the time.
  */
@@ -33,6 +36,8 @@ export const ROOM_STOPS = [
   'LIMIT_30_DAYS',
   /** The bank can still take the rest back. */
   'DEPOSIT_NOT_CLEARED',
+  /** The broker has not paid the rest yet, for shares that were sold. */
+  'SALE_NOT_SETTLED',
 ] as const
 export type RoomStop = (typeof ROOM_STOPS)[number]
 
@@ -40,6 +45,7 @@ export type RoomStop = (typeof ROOM_STOPS)[number]
 export const ROOM_ERROR_CODES = {
   limit_reached: 'LIMIT_REACHED',
   deposit_not_cleared: 'DEPOSIT_NOT_CLEARED',
+  sale_not_settled: 'SALE_NOT_SETTLED',
 } as const
 
 export interface Room {
@@ -65,11 +71,21 @@ export interface RoomTransfer {
   settledAt: Date | null
 }
 
+/** What a sale of shares brought in. */
+export interface RoomSale {
+  /** In cents. */
+  amount: bigint
+  /** When the broker pays it. */
+  settlesAt: Date
+}
+
 export interface RoomFacts {
   now: Date
   customer: LevelFacts
   /** The customer's transfers. One that takes no room may be left out. */
   transfers: readonly RoomTransfer[]
+  /** The customer's sales of shares. One that has settled may be left out. */
+  sales: readonly RoomSale[]
   /** How long a deposit that arrived cannot leave. 0 turns the rule off. */
   holdDays: number
 }
@@ -216,25 +232,78 @@ export function heldDeposits(
   }
 }
 
+/** The sales the broker has not paid for, each until the moment it does. */
+const unsettledParts = ({ sales, now }: RoomFacts): Part[] =>
+  sales
+    .map(({ amount, settlesAt }) => ({
+      amount: inDollars('USD', amount),
+      freeAt: settlesAt.getTime(),
+    }))
+    .filter(({ amount, freeAt }) => amount > 0n && freeAt > now.getTime())
+
+/** What the broker has not paid for yet, as a sum of dollars. */
+export interface UnsettledSales {
+  amount: bigint
+  /** When all of it is paid. Null when there is none. */
+  settlesAt: Date | null
+}
+
+export function unsettledSales(facts: RoomFacts): UnsettledSales {
+  const parts = unsettledParts(facts)
+  return {
+    amount: sumOf(parts),
+    settlesAt:
+      parts.length === 0
+        ? null
+        : new Date(Math.max(...parts.map(({ freeAt }) => freeAt))),
+  }
+}
+
 /**
  * What may leave is the customer's dollars and ACUSD together, less the
- * deposits above. Either covers a deposit: ACUSD turns back into dollars one
- * for one, on the platform.
+ * deposits and the sales above. Either covers a deposit: ACUSD turns back
+ * into dollars one for one, on the platform. And what a sale brought in does
+ * not leave as ACUSD either.
  *
- * Shares do not count, also when the deposit bought them. Their price moves,
+ * Shares do not count, also when the money bought them. Their price moves,
  * they can be sold only while somebody buys, and the ledger takes a return
  * from the dollars. A share is worth nothing to it on that day.
+ *
+ * Each part has the name of its own rule (roomUnder). When no date brings more
+ * it is the deposits: one of them waits for a person.
  */
-function depositBound(facts: RoomFacts, holdings: Holdings): Bound {
+function heldBound(facts: RoomFacts, holdings: Holdings): Bound {
   const { dated, undated } = heldParts(facts, holdings.usd.pending)
+  const unsettled = unsettledParts(facts)
   return {
     stop: 'DEPOSIT_NOT_CLEARED',
     left:
       inDollars('USD', holdings.usd.available) +
       inDollars('ACUSD', holdings.acusd.available) -
       sumOf(dated) -
-      undated,
-    parts: dated,
+      undated -
+      sumOf(unsettled),
+    parts: [
+      ...dated,
+      ...unsettled.map((part) => ({
+        ...part,
+        stop: 'SALE_NOT_SETTLED' as const,
+      })),
+    ],
+  }
+}
+
+/**
+ * The dollars that are there: without the sales the broker has not paid for.
+ * ACUSD does not stand in for them, as it does for a deposit. A bank pays
+ * out dollars, and these come on the day the sale settles.
+ */
+function settledBound(facts: RoomFacts, holdings: Holdings): Bound {
+  const parts = unsettledParts(facts)
+  return {
+    stop: 'SALE_NOT_SETTLED',
+    left: inDollars('USD', holdings.usd.available) - sumOf(parts),
+    parts,
   }
 }
 
@@ -285,14 +354,18 @@ export function roomToSend(
 ): Room {
   const has =
     asset === 'USD' ? holdings.usd.available : holdings.acusd.available
-  return roomUnder(
+  const room = roomUnder(
     [
       { stop: 'BALANCE', left: inDollars(asset, has), parts: [] },
       ...limitBounds('withdrawal', facts),
-      depositBound(facts, holdings),
+      heldBound(facts, holdings),
+      ...(asset === 'USD' ? [settledBound(facts, holdings)] : []),
     ],
     asset
   )
+  // Somebody who bought shares with all of it has nothing to send, and waits
+  // for no rule
+  return has === 0n ? { ...room, stop: 'BALANCE' } : room
 }
 
 /** How much may come in from a bank, in dollars. */
