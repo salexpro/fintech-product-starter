@@ -8,6 +8,7 @@ import {
   HOLD_ERROR_CODES,
   HOLD_REASONS,
   HOLD_REJECT_NOTES,
+  HOLD_RELEASE_NOTES,
   HOLD_STATES,
 } from '~domain/compliance/holds'
 import {
@@ -46,6 +47,11 @@ export const holdStateSchema = z.enum(HOLD_STATES).meta({
 /** What the list can be narrowed to: one state, or every decided hold. */
 export const HOLD_LIST_FILTERS = [...HOLD_STATES, 'decided'] as const
 export type HoldListFilter = (typeof HOLD_LIST_FILTERS)[number]
+
+export const holdReleaseNoteSchema = z.enum(HOLD_RELEASE_NOTES).meta({
+  id: 'HoldReleaseNote',
+  description: 'Why a person released a hold, from a fixed list.',
+})
 
 export const holdRejectNoteSchema = z.enum(HOLD_REJECT_NOTES).meta({
   id: 'HoldRejectNote',
@@ -123,8 +129,17 @@ export const holdSchema = z
       .object({
         by: z.object({ id: z.string(), name: z.string().nullable() }),
         at: z.iso.datetime(),
-        note: holdRejectNoteSchema.nullable(),
-        noteLabel: z.string().nullable(),
+        note: z
+          .union([holdReleaseNoteSchema, holdRejectNoteSchema])
+          .nullable()
+          .meta({
+            description:
+              'Why, from the list of the decision. Null for a release from before one was asked for.',
+          }),
+        noteLabel: z
+          .string()
+          .nullable()
+          .meta({ description: 'The note in words.' }),
       })
       .nullable()
       .meta({ description: 'Who decided and why. Null while it is open.' }),
@@ -246,7 +261,7 @@ export const releaseHoldContract = defineContract({
   path: '/api/ops/v1/holds/{holdId}/release',
   summary: 'Release a screening hold',
   description:
-    'Lets the held movement go ahead. Send the `version` you looked at as `expectedVersion`. Needs a fresh step-up, and is refused for a hold about your own customer account. From the amount of SECOND_APPROVAL_FROM on it changes nothing, files a request for a second person and answers 202.',
+    'Lets the held movement go ahead. Send the `version` you looked at as `expectedVersion`, and why, as a note from the fixed list. Needs a fresh step-up, and is refused for a hold about your own customer account. From the amount of SECOND_APPROVAL_FROM on it changes nothing, files a request for a second person, with the note, and answers 202.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:holds:decide',
@@ -256,7 +271,10 @@ export const releaseHoldContract = defineContract({
   rateLimit: { limit: 30, windowSeconds: 60 },
   request: {
     params: holdIdParams,
-    body: z.object({ expectedVersion: expectedVersionSchema }),
+    body: z.object({
+      expectedVersion: expectedVersionSchema,
+      note: holdReleaseNoteSchema,
+    }),
   },
   responses: {
     200: { description: 'The hold, released.', body: holdSchema },

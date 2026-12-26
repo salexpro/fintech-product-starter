@@ -20,10 +20,12 @@ import { holdDetailsForOps } from '~domain/compliance/hold-details'
 import {
   HOLD_AGGREGATE,
   HOLD_ERROR_CODES,
-  HOLD_REJECT_NOTE_LABELS,
+  HOLD_NOTE_LABELS,
   type HoldAction,
   type HoldReason,
+  type HoldNote,
   type HoldRejectNote,
+  type HoldReleaseNote,
   type HoldState,
 } from '~domain/compliance/holds'
 import type { TimelineDescription } from '~domain/shared/timeline'
@@ -329,22 +331,18 @@ export async function holdView(
           tone: hold.state === 'open' ? 'attention' : 'done',
         }
       case 'released':
-        return {
-          state: 'released',
-          title: 'Released',
-          description: peopleOf(move, nameOf),
-          tone: 'done',
-        }
       case 'rejected': {
-        const note = move.reason as HoldRejectNote | null
-        const label = note ? HOLD_REJECT_NOTE_LABELS[note] : undefined
+        // A release from before one was asked for has no note
+        const note = move.reason as HoldNote | null
+        const label = note ? HOLD_NOTE_LABELS[note] : undefined
+        const released = move.toState === 'released'
         return {
-          state: 'rejected',
-          title: 'Rejected',
+          state: move.toState,
+          title: released ? 'Released' : 'Rejected',
           description: [label && `${label}.`, peopleOf(move, nameOf)]
             .filter(Boolean)
             .join(' '),
-          tone: 'failed',
+          tone: released ? 'done' : 'failed',
         }
       }
       default:
@@ -373,7 +371,7 @@ export async function holdView(
             by: { id: hold.decidedBy, name: nameOf(hold.decidedBy) },
             at: hold.decidedAt.toISOString(),
             note: hold.note,
-            noteLabel: hold.note ? HOLD_REJECT_NOTE_LABELS[hold.note] : null,
+            noteLabel: hold.note ? HOLD_NOTE_LABELS[hold.note] : null,
           }
         : null,
     timeline,
@@ -518,11 +516,14 @@ export async function executeHoldDecision(
   }
 }
 
-export interface DecideRequest {
+/** What was decided, with why from the list of that decision. */
+export type HoldDecision =
+  | { action: 'release'; note: HoldReleaseNote }
+  | { action: 'reject'; note: HoldRejectNote }
+
+export type DecideRequest = HoldDecision & {
   holdId: string
-  action: HoldAction
   expectedVersion: number
-  note: HoldRejectNote | null
   viewer: HoldViewer
   auth: AuthAdapter
   now: Date
@@ -534,7 +535,7 @@ export interface DecideRequest {
  * it, in the route's transaction: lock the row, so two decisions happen
  * one after the other, check (checkHoldDecision), and decide
  * (executeHoldDecision). A release that needs a second person is filed
- * as a request instead, and the hold stays as it is.
+ * as a request instead, with its reason, and the hold stays as it is.
  *
  * The caller starts the background work once this returns.
  */
@@ -550,7 +551,7 @@ export async function decideHoldRequest(
     await fileApproval(tx, {
       ask: {
         action: 'hold.release',
-        payload: { direction: hold.direction },
+        payload: { direction: hold.direction, note: input.note },
       },
       subject: {
         id: hold.id,

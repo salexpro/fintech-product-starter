@@ -196,7 +196,7 @@ async function lockAction(
           executeHoldDecision(tx, {
             hold,
             action,
-            note: null,
+            note: ask.payload.note ?? null,
             at: now,
             requestId,
             ...by,

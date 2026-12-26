@@ -2,6 +2,7 @@ import { atEachWidth } from '../support/axe'
 import {
   BACKGROUND,
   depositAndWait,
+  releaseHold,
   requestWithdrawal,
   statusOf,
 } from '../support/flows'
@@ -26,11 +27,14 @@ test('a large release takes two people: Riley asks, and Morgan approves', async 
     await expect(
       riley.getByText(/takes two people at this amount/)
     ).toBeVisible()
-    await riley.getByRole('button', { name: 'Ask to release' }).click()
-    await riley
-      .getByRole('dialog', { name: 'Verify it is you' })
-      .getByRole('textbox', { name: 'Authenticator code' })
-      .fill(await freshCode('riley'))
+    await releaseHold(riley, 'riley', {
+      label: 'Ask to release',
+      amount: '$410.66',
+      reason: 'Known counterparty',
+      whileAsked: async (dialog) => {
+        await expect(dialog).toContainText('This only asks.')
+      },
+    })
     await expect(
       riley
         .getByRole('region', { name: 'Decision' })
@@ -59,6 +63,8 @@ test('a large release takes two people: Riley asks, and Morgan approves', async 
     await morgan.getByRole('link', { name: 'Release a hold' }).click()
     await expect(morgan.getByText('$410.66')).toBeVisible()
     await expect(morgan.getByText('Riley Chen', { exact: true })).toBeVisible()
+    // Why Riley asked, for the one who decides
+    await expect(morgan.getByText('Known counterparty')).toBeVisible()
     await atEachWidth(morgan, 'a request to approve')
     await morgan.getByRole('button', { name: 'Approve' }).click()
     await morgan
@@ -85,7 +91,9 @@ test('a large release takes two people: Riley asks, and Morgan approves', async 
     await morgan.getByRole('link', { name: 'Open the hold' }).click()
     await expect(statusOf(morgan)).toHaveText('Released')
     await expect(
-      morgan.getByText('Asked for by Riley Chen, approved by Morgan Diaz.')
+      morgan.getByText(
+        'Known counterparty. Asked for by Riley Chen, approved by Morgan Diaz.'
+      )
     ).toBeVisible()
   })
 })

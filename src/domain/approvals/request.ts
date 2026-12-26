@@ -1,4 +1,5 @@
 import type { Role } from '../authz/roles'
+import type { HoldReleaseNote } from '../compliance/holds'
 import type { ScreeningDirection } from '../compliance/screening'
 import { defineStateMachine } from '../shared/state-machine'
 import type { TransferExit, TransferResolveNote } from '../transfers/ops-gate'
@@ -97,7 +98,14 @@ export interface ApprovedRequest {
  * the facts its words need. Codes only, never free text.
  */
 export type ApprovalAsk =
-  | { action: 'hold.release'; payload: { direction: ScreeningDirection } }
+  | {
+      action: 'hold.release'
+      payload: {
+        direction: ScreeningDirection
+        /** Absent in a request from before a release said why. */
+        note?: HoldReleaseNote
+      }
+    }
   | {
       action: 'transfer.resolve'
       payload: {

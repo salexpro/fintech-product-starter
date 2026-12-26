@@ -16,7 +16,7 @@ const withdrawal = (amount: string, more: object = {}): ApprovedRequest => ({
 })
 const release = (more: object = {}): ApprovedRequest => ({
   params: { holdId: HOLD },
-  body: { expectedVersion: 3, ...more },
+  body: { expectedVersion: 3, note: 'FALSE_MATCH', ...more },
 })
 
 function refusal(run: () => unknown): ApiProblem {
@@ -69,7 +69,7 @@ describe('stepUpTarget', () => {
       requestDigest: requestDigest({
         operationId: 'releaseHold',
         params: { holdId: HOLD },
-        body: { expectedVersion: 3 },
+        body: { expectedVersion: 3, note: 'FALSE_MATCH' },
       }),
     })
   })
@@ -84,7 +84,7 @@ describe('stepUpTarget', () => {
     ['no request', undefined, ['request']],
     [
       'a request without what the path names',
-      { body: { expectedVersion: 1 } },
+      { body: { expectedVersion: 1, note: 'FALSE_MATCH' } },
       ['request.params.holdId'],
     ],
     [
@@ -94,7 +94,10 @@ describe('stepUpTarget', () => {
     ],
     [
       'a request the route would not take',
-      { params: { holdId: 'hold_1' }, body: { expectedVersion: 'x' } },
+      {
+        params: { holdId: 'hold_1' },
+        body: { expectedVersion: 'x', note: 'FALSE_MATCH' },
+      },
       ['request.params.holdId', 'request.body.expectedVersion'],
     ],
   ])('refuses %s, and names the field', (_, request, paths) => {

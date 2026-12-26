@@ -18,7 +18,7 @@ const REQUESTS: Partial<Record<StepUpScope, ApprovedRequest>> = {
   },
   'ops:hold:release': {
     params: { holdId: NOBODY },
-    body: { expectedVersion: 1 },
+    body: { expectedVersion: 1, note: 'FALSE_MATCH' },
   },
   'ops:role:assign': { params: { userId: 'nobody' }, body: { roles: [] } },
   'ops:transfer:resolve': {

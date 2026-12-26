@@ -195,7 +195,7 @@ const problemOf = async (response: Response) => ({
 
 const releaseOf = (hold: { id: string; version: number }) => ({
   params: { holdId: hold.id },
-  body: { expectedVersion: hold.version },
+  body: { expectedVersion: hold.version, note: 'KNOWN_COUNTERPARTY' },
 })
 const release = (who: Person, hold: { id: string; version: number }) =>
   send(who, 'releaseHold', releaseOf(hold))

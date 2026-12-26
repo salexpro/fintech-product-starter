@@ -64,7 +64,7 @@ The console's actions that ask for a fresh code (see
 
 | Scope                     | Lasts | Covers    | For                                                |
 | ------------------------- | ----- | --------- | -------------------------------------------------- |
-| `ops:hold:release`        | 600 s | Many      | Releasing a screening hold                         |
+| `ops:hold:release`        | 300 s | One write | Releasing a screening hold                         |
 | `ops:travel-rule:approve` | 600 s | Many      | Approving a Travel Rule record                     |
 | `ops:approval:decide`     | 300 s | One write | Approving what another person asked for            |
 | `ops:role:assign`         | 600 s | Many      | Changing a user's roles                            |
@@ -506,8 +506,12 @@ with the gate and who may do what.
   decided ones newest decision first. `GET /api/ops/v1/holds` takes
   `reason` next to `state`, and its cursor names both.
 - `/ops/holds/[holdId]` shows the hold, its moves and its audit
-  trail, then decides it through `OpsActions`. The release and reject
-  answers carry the trail too.
+  trail, and decides it through `OpsActions`. Release and Reject each
+  open a dialog with the amount, the customer and where the money goes,
+  and ask for a reason from a list of their own. The code for a release
+  is asked for after that, for this hold and this reason. The page then
+  shows who decided and why. The release and reject answers carry the
+  trail too.
 
 ## Travel Rule reviews
 

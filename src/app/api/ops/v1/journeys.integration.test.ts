@@ -334,7 +334,7 @@ const KINDS: Kind[] = [
       await madeBy(browser, 'transfer', hold.subjectId)
       return {
         params: { holdId: hold.id },
-        body: { expectedVersion: hold.version },
+        body: { expectedVersion: hold.version, note: 'KNOWN_COUNTERPARTY' },
       }
     },
   },

@@ -8,15 +8,29 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest'
 
 import { LiveRegion } from '@acme/ui'
 import { permissionsFor } from '~domain/authz/permissions'
 import type { Role } from '~domain/authz/roles'
 import { holdGateMessage } from '~domain/compliance/gate'
+import {
+  HOLD_REJECT_NOTE_LABELS,
+  HOLD_RELEASE_NOTE_LABELS,
+} from '~domain/compliance/holds'
 import { meQueryKey } from '~components/auth/use-me'
 import { opsOverviewQueryOptions } from '~components/ops/home/overview-query'
 import type { Me } from '~lib/api/types'
+import { stepUpStore } from '~lib/auth/step-up-store'
+import { registerStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
 
 import { detailRows, HoldDetail } from './HoldDetail'
 import {
@@ -127,8 +141,8 @@ const released: Hold = {
   decision: {
     by: { id: 'user_riley', name: 'Riley Chen' },
     at: '2026-03-02T09:05:00.000Z',
-    note: null,
-    noteLabel: null,
+    note: 'KNOWN_COUNTERPARTY',
+    noteLabel: 'Known counterparty',
   },
   actions: {
     release: refused('HOLD_DECIDED', 'released'),
@@ -197,21 +211,42 @@ const sent = () =>
     return `${request.method} ${new URL(request.url).pathname}`
   })
 
-async function rejectWith(note: string) {
-  await userEvent.click(rejectButton())
+/** The bodies of the writes the screen sent, in order. */
+const bodies = () =>
+  Promise.all(
+    fetchMock.mock.calls
+      .map(([input]) => input as Request)
+      .filter(({ method }) => method === 'POST')
+      .map((request) => request.clone().json())
+  )
+
+/** Opens the dialog of an action and picks a reason, up to the last press. */
+async function choose(
+  action: 'Release' | 'Ask to release' | 'Reject',
+  note: string
+) {
+  await userEvent.click(screen.getByRole('button', { name: action }))
   const dialog = await screen.findByRole('dialog')
   await userEvent.click(
-    within(dialog).getByRole('combobox', { name: /Why it is rejected/ })
+    within(dialog).getByRole('combobox', {
+      name: action === 'Reject' ? /Why it is rejected/ : /Why it is released/,
+    })
   )
   await userEvent.click(await screen.findByRole('option', { name: note }))
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Reject' }))
+  return within(dialog).getByRole('button', { name: action })
 }
+
+const rejectWith = async (note: string) =>
+  userEvent.click(await choose('Reject', note))
+const releaseWith = async (note: string) =>
+  userEvent.click(await choose('Release', note))
 
 describe('HoldDetail: the snapshot', () => {
   it('shows the movement, the customer, what was found and the moves', () => {
     renderDetail(openHold)
+    // What it is, how much and whose, with its state beside it
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Withdrawal of $250.66'
+      /^Withdrawal of \$250\.66, Jordan Lee$/
     )
     expect(screen.getByText('Open')).toBeVisible()
     expect(screen.getByText('Jordan Lee')).toBeVisible()
@@ -223,8 +258,27 @@ describe('HoldDetail: the snapshot', () => {
   it('leads to the transfer it holds', () => {
     renderDetail(openHold)
     expect(
-      screen.getByRole('link', { name: openHold.subject.id })
+      screen.getByRole('link', { name: 'Open the transfer' })
     ).toHaveAttribute('href', `/ops/transfers/${openHold.subject.id}`)
+    // Short to look at, whole to copy
+    expect(screen.getByText('b5d7c1…0001')).toHaveAttribute(
+      'title',
+      openHold.subject.id
+    )
+  })
+
+  it('says the reason in words, with its code small beside them', () => {
+    renderDetail(openHold)
+    const reason = screen.getByText('Reason').parentElement!
+    expect(reason).toHaveTextContent('Provider asked for a review')
+    expect(within(reason).getByText('SCREENING_PROVIDER_REVIEW')).toHaveClass(
+      'text-caption'
+    )
+    // What the provider matched, in words and not as its code
+    expect(
+      screen.getByText('An amount the mock provider always holds')
+    ).toBeVisible()
+    expect(screen.queryByText('magic_amount')).toBeNull()
   })
 
   it('says the provider could not check, on a hold with no provider reference', () => {
@@ -249,15 +303,15 @@ describe('HoldDetail: the snapshot', () => {
 })
 
 describe('HoldDetail: the audit trail', () => {
-  it('puts the actions right after the facts, and the records after them', () => {
+  it('puts the decision first, then what matters for it, then the past', () => {
     renderDetail(openHold)
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     ).toEqual([
+      'Decision',
       'The movement',
       'Customer',
       'What the check found',
-      'Decision',
       'Timeline',
       'Audit trail',
     ])
@@ -338,6 +392,15 @@ describe('detailRows', () => {
     expect(detailRows({ rule: 'velocity_check' })).toEqual([
       { label: 'Rule', text: 'velocity_check' },
     ])
+    expect(detailRows({ provider: { matched: 'magic_amount' } })).toEqual([
+      {
+        label: 'Provider matched',
+        text: 'An amount the mock provider always holds',
+      },
+    ])
+    expect(detailRows({ provider: { matched: 'something_new' } })).toEqual([
+      { label: 'Provider matched', text: 'something_new' },
+    ])
   })
 })
 
@@ -366,7 +429,7 @@ describe('HoldDetail: what the provider said', () => {
       },
     })
     expect(screen.getByText('Provider matched')).toBeVisible()
-    expect(screen.getByText('counterparty')).toBeVisible()
+    expect(screen.getByText('The other side of the movement')).toBeVisible()
     expect(screen.getByText('Provider listed as')).toBeVisible()
     expect(screen.getByText('Entry C')).toBeVisible()
     expect(screen.getByText('Limit')).toBeVisible()
@@ -531,7 +594,7 @@ describe('HoldDetail: a write on an old copy', () => {
     // The kill switch is on, so no code is asked for
     renderDetail(openHold, me(['ops_reviewer'], false))
 
-    await userEvent.click(releaseButton())
+    await releaseWith('Known counterparty')
 
     expect(
       await screen.findByText(
@@ -595,17 +658,161 @@ describe('HoldDetail: a decision that goes through', () => {
     expect(rejectButton()).toBeDisabled()
   })
 
-  it('asks for a reason before anything is sent', async () => {
+  it.each([
+    ['Release', 'Choose why it is released.'],
+    ['Reject', 'Choose why it is rejected.'],
+  ])(
+    'asks for a reason to %s before anything is sent',
+    async (action, missing) => {
+      renderDetail(openHold)
+      await userEvent.click(screen.getByRole('button', { name: action }))
+      const dialog = await screen.findByRole('dialog')
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: action })
+      )
+      expect(await within(dialog).findByText(missing)).toBeVisible()
+      expect(sent()).toEqual([])
+    }
+  )
+
+  it('offers each decision its own reasons', async () => {
     renderDetail(openHold)
-    await userEvent.click(rejectButton())
-    const dialog = await screen.findByRole('dialog')
-    await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Reject' })
+    const reasons = async (action: string) => {
+      await userEvent.click(screen.getByRole('button', { name: action }))
+      await userEvent.click(await screen.findByRole('combobox'))
+      const options = await screen.findAllByRole('option')
+      const texts = options.map((option) => option.textContent)
+      await userEvent.keyboard('{Escape}{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      return texts
+    }
+    expect(await reasons('Release')).toEqual(
+      Object.values(HOLD_RELEASE_NOTE_LABELS)
     )
+    expect(await reasons('Reject')).toEqual(
+      Object.values(HOLD_REJECT_NOTE_LABELS)
+    )
+  })
+
+  it('sends the reason with the version that was looked at', async () => {
+    fetchMock.mockImplementation(async () => json(released))
+    renderDetail(openHold, me(['ops_reviewer'], false))
+    await releaseWith('Known counterparty')
     expect(
-      await within(dialog).findByText('Choose why it is rejected.')
+      await screen.findByText(
+        'Released. The transfer goes on to its next step.'
+      )
     ).toBeVisible()
-    expect(sent()).toEqual([])
+    expect(await bodies()).toEqual([
+      { expectedVersion: 1, note: 'KNOWN_COUNTERPARTY' },
+    ])
+    // And the page says why from then on
+    expect(screen.getByText('Why').parentElement).toHaveTextContent(
+      'Known counterparty'
+    )
+  })
+})
+
+describe('HoldDetail: what a decision is about', () => {
+  const describedBy = async (hold: Hold, action = 'Release') => {
+    renderDetail(hold)
+    await userEvent.click(screen.getByRole('button', { name: action }))
+    const dialog = await screen.findByRole('dialog')
+    return { title: dialog, text: dialog.textContent }
+  }
+
+  it('shows the amount, the customer and where the money goes', async () => {
+    const { title, text } = await describedBy(openHold)
+    expect(title).toHaveAccessibleName('Release $250.66?')
+    expect(text).toContain('Customer: Jordan Lee')
+    expect(text).toContain('To: Bank account ****4321')
+    expect(text).toContain('The money can then leave the platform.')
+  })
+
+  it('shows a business by its name, and an amount with no symbol by its code', async () => {
+    const { title, text } = await describedBy({
+      ...openHold,
+      asset: 'ACUSD',
+      amount: '5000.00',
+      counterparty: { kind: 'chain_address', reference: '0xbad0...0001' },
+      customer: { ...openHold.customer, businessName: 'Acme Robotics Ltd' },
+    })
+    expect(title).toHaveAccessibleName('Release 5,000.00 ACUSD?')
+    expect(text).toContain('Customer: Acme Robotics Ltd')
+    expect(text).toContain('To: Address on chain 0xbad0...0001')
+  })
+
+  it('says a deposit comes from the account and goes to the balance', async () => {
+    const { text } = await describedBy({ ...openHold, direction: 'in' })
+    expect(text).toContain('From: Bank account ****4321')
+    expect(text).toContain('To the balance of: Jordan Lee')
+    expect(text).toContain('can then reach the balance of the customer.')
+  })
+
+  it('says the same above a rejection', async () => {
+    const { title, text } = await describedBy(openHold, 'Reject')
+    expect(title).toHaveAccessibleName('Reject $250.66?')
+    expect(text).toContain('Customer: Jordan Lee')
+  })
+})
+
+describe('HoldDetail: the code for a release', () => {
+  const prompt = vi.fn(async (): Promise<StepUpOutcome> => ({
+    status: 'verified',
+    grant: {
+      scope: 'ops:hold:release',
+      expiresAt: new Date(Date.now() + 300_000),
+      singleUse: true,
+    },
+  }))
+  let unregister = () => {}
+  beforeEach(() => {
+    prompt.mockClear()
+    stepUpStore.clear()
+    unregister = registerStepUpUi({ prompt })
+  })
+  afterEach(() => unregister())
+
+  it('is asked for this hold and this reason, in words that say both', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        json(
+          {
+            type: 'about:blank',
+            title: 'Forbidden',
+            status: 403,
+            code: 'STEP_UP_REQUIRED',
+            detail: 'Verify it is you.',
+            scope: 'ops:hold:release',
+          },
+          403
+        )
+      )
+      .mockImplementation(async () => json(released))
+    renderDetail(openHold)
+    await releaseWith('Checked with the customer')
+
+    expect(
+      await screen.findByText(
+        'Released. The transfer goes on to its next step.'
+      )
+    ).toBeVisible()
+    expect(prompt).toHaveBeenCalledTimes(1)
+    const body = { expectedVersion: 1, note: 'CHECKED_WITH_CUSTOMER' }
+    expect(prompt).toHaveBeenCalledWith({
+      scope: 'ops:hold:release',
+      request: { params: { holdId: HOLD_ID }, body },
+      approval: {
+        title: 'Release $250.66',
+        facts: [
+          { label: 'Customer', value: 'Jordan Lee' },
+          { label: 'To', value: 'Bank account ****4321' },
+          { label: 'Why', value: 'Checked with the customer' },
+        ],
+      },
+    })
+    // The very request that was turned away goes out again
+    expect(await bodies()).toEqual([body, body])
   })
 })
 
@@ -632,12 +839,21 @@ describe('HoldDetail: a release that needs a second person', () => {
     expect(screen.getByText(/takes two people at this amount/)).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Release' })).toBeNull()
 
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Ask to release' })
+    const confirm = await choose('Ask to release', 'False match')
+    expect(screen.getByRole('dialog')).toHaveAccessibleName(
+      'Ask to release $250.66?'
     )
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      'This only asks. Nothing happens until someone else approves it.'
+    )
+    await userEvent.click(confirm)
     expect(
       await screen.findByText(/^Asked\. Nothing has changed/)
     ).toBeVisible()
+    // The reason goes along, for the person who approves
+    expect(await bodies()).toEqual([
+      { expectedVersion: 1, note: 'FALSE_MATCH' },
+    ])
     expect(document.body).not.toHaveTextContent(/released/i)
     expect(
       screen.getByRole('button', { name: 'Ask to release' })
@@ -670,7 +886,7 @@ describe('HoldDetail: the home after a decision', () => {
     const { client } = renderDetail(openHold, me(['ops_reviewer'], false))
     expect(homeIsStale(client)).toBe(false)
 
-    await userEvent.click(releaseButton())
+    await releaseWith('Known counterparty')
 
     expect(
       await screen.findByText(
@@ -697,13 +913,13 @@ describe('HoldDetail: two clicks in one frame', () => {
   it('sends one release', async () => {
     // A fresh answer for every request: a body is read once
     fetchMock.mockImplementation(async () => json(released))
-    // The kill switch is on, so the first click sends at once
+    // The kill switch is on, so the first press sends at once
     renderDetail(openHold, me(['ops_reviewer'], false))
 
-    const button = releaseButton()
+    const confirm = await choose('Release', 'Known counterparty')
     // Both before React renders again, as two fast clicks are
-    button.click()
-    button.click()
+    confirm.click()
+    confirm.click()
 
     expect(
       await screen.findByText(
@@ -716,16 +932,7 @@ describe('HoldDetail: two clicks in one frame', () => {
   it('sends one rejection', async () => {
     fetchMock.mockImplementation(async () => json(decidedElsewhere))
     renderDetail(openHold)
-    await userEvent.click(rejectButton())
-    const dialog = await screen.findByRole('dialog')
-    await userEvent.click(
-      within(dialog).getByRole('combobox', { name: /Why it is rejected/ })
-    )
-    await userEvent.click(
-      await screen.findByRole('option', { name: 'Suspected fraud' })
-    )
-
-    const confirm = within(dialog).getByRole('button', { name: 'Reject' })
+    const confirm = await choose('Reject', 'Suspected fraud')
     confirm.click()
     confirm.click()
 
@@ -744,14 +951,15 @@ describe('HoldDetail: what a person hears, and where focus goes', () => {
     fetchMock.mockImplementation(async () => json(released))
     renderDetail(openHold, me(['ops_reviewer'], false))
 
-    await userEvent.click(releaseButton())
+    await releaseWith('Known counterparty')
 
     await waitFor(() =>
       expect(liveRegion()).toHaveTextContent(
         'Released. The transfer goes on to its next step.'
       )
     )
-    // Release is closed now, so focus goes where the person can go on
+    // Release is closed now, and its dialog with it, so focus goes where
+    // the person can go on
     await waitFor(() => expect(heading()).toHaveFocus())
     expect(
       screen.getByText('Released. The transfer goes on to its next step.')

@@ -1,4 +1,5 @@
 import { ROLE_LABELS, type Role } from '../authz/roles'
+import { HOLD_RELEASE_NOTE_LABELS } from '../compliance/holds'
 import {
   exitEffectOf,
   exitLabelOf,
@@ -35,7 +36,9 @@ export function approvalCopy(ask: ApprovalAsk): ApprovalCopy {
           ask.payload.direction === 'out'
             ? 'The hold is released and the withdrawal goes on to its next step. The money can then leave the platform.'
             : 'The hold is released and the deposit goes on to its next step. The money can then reach the balance of the customer.',
-        note: null,
+        note: ask.payload.note
+          ? HOLD_RELEASE_NOTE_LABELS[ask.payload.note]
+          : 'Asked for before a release needed a reason',
         warning: null,
       }
     case 'transfer.resolve': {

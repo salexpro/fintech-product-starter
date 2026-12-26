@@ -740,7 +740,7 @@ const samples: Record<string, (target: Person) => Sample> = {
   getHold: () => ({ params: { holdId: readHoldId } }),
   releaseHold: () => ({
     params: { holdId: nextOpenHold() },
-    body: { expectedVersion: 1 },
+    body: { expectedVersion: 1, note: 'FITS_CUSTOMER' },
   }),
   rejectHold: () => ({
     params: { holdId: nextOpenHold() },

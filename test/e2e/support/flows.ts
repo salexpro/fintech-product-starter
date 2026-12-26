@@ -190,6 +190,33 @@ export async function choose(page: Page, question: string, answer: string) {
 }
 
 /**
+ * Releases a hold, or asks a second person to: the button, a reason in the
+ * dialog that says what it is about, then a code for that and no other.
+ */
+export async function releaseHold(
+  page: Page,
+  who: PersonaKey,
+  options: {
+    label: 'Release' | 'Ask to release'
+    /** As the page writes it: "$57.66". */
+    amount: string
+    reason: string
+    /** Called with the dialog that asks for the reason. */
+    whileAsked?: (dialog: Locator) => Promise<void>
+  }
+) {
+  const { label, amount, reason } = options
+  await page.getByRole('button', { name: label, exact: true }).click()
+  const confirm = page.getByRole('dialog', { name: `${label} ${amount}?` })
+  await options.whileAsked?.(confirm)
+  await choose(page, 'Why it is released', reason)
+  await confirm.getByRole('button', { name: label, exact: true }).click()
+  await enterFreshCode(page, who, `${label} ${amount}`, async (dialog) => {
+    await expect(dialog.getByText(reason, { exact: true })).toBeVisible()
+  })
+}
+
+/**
  * Turns the pause of one type of event on or off from the outbox
  * screen, as it is on screen now: the button, a reason, and a fresh
  * code when the screen asks for one. Ends once the button has turned

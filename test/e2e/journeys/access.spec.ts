@@ -108,7 +108,7 @@ test('an auditor reads a hold and the audit log, and is offered no action', asyn
     await expectForbidden(
       await avery.request.post(`/api/ops/v1/holds/${holdId}/release`, {
         headers: { 'Idempotency-Key': crypto.randomUUID() },
-        data: { expectedVersion: 1 },
+        data: { expectedVersion: 1, note: 'KNOWN_COUNTERPARTY' },
       })
     )
   })

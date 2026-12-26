@@ -1,5 +1,6 @@
 import { eq, inArray, ne, sql } from 'drizzle-orm'
 
+import type { HoldNote } from '~domain/compliance/holds'
 import { formatDecimal } from '~domain/money/decimal'
 import { priceBand } from '~domain/market/walk'
 import { ORDER_POLLING_MAX_AGE_MS } from '~domain/orders/limits'
@@ -211,7 +212,7 @@ const approveRequest: Move['ask'] = async ({ t, colleague }, id) => {
 }
 
 const decideHold =
-  (route: Route, note?: string): Move['ask'] =>
+  (route: Route, note: HoldNote): Move['ask'] =>
   async ({ t, staff }, transferId) => {
     const [{ id: holdId, version }] = await t.db
       .select()
@@ -221,7 +222,7 @@ const decideHold =
       route,
       who: staff,
       params: { holdId },
-      body: { expectedVersion: version, ...(note && { note }) },
+      body: { expectedVersion: version, note },
     }
   }
 
@@ -315,7 +316,9 @@ export const moneyFlows: Record<string, MoneyFlow> = {
     has: { cents: 100_00n },
     // The mock screening wants a person to look at 66 cents
     start: withdraw('40.66'),
-    then: [{ when: 'held', ask: decideHold(releaseHold) }],
+    then: [
+      { when: 'held', ask: decideHold(releaseHold, 'KNOWN_COUNTERPARTY') },
+    ],
     ends: 'settled',
   },
   'a held withdrawal that staff reject': {

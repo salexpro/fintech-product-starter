@@ -21,7 +21,7 @@ export const POST = defineRoute(releaseHoldContract)(async ({
     holdId: params.holdId,
     action: 'release',
     expectedVersion: body.expectedVersion,
-    note: null,
+    note: body.note,
     viewer: {
       id: session.user.id,
       permissions,

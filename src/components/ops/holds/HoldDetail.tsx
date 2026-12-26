@@ -13,6 +13,7 @@ import {
   ContentState,
   InfoList,
   InfoRow,
+  ShortId,
   Skeleton,
   StatusPill,
   Timeline,
@@ -20,10 +21,12 @@ import {
 } from '@acme/ui'
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'
+import { providerMatchLabel } from '~domain/compliance/hold-details'
 import { houseRuleLabel } from '~domain/compliance/rules'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
+import { holdCustomer } from './hold-words'
 import { HoldActions } from './HoldActions'
 import {
   amountDisplayOf,
@@ -63,11 +66,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 type DetailRow = { label: string; text: string }
 
-/** One value as text: null as None, a known rule in words. */
+/** One value as text: null as None, a known rule or match in words. */
 function textOf(key: string, value: unknown): string {
   if (value === null) return 'None'
   if (key === 'rule' && typeof value === 'string') {
     return houseRuleLabel(value) ?? value
+  }
+  if (key === 'matched' && typeof value === 'string') {
+    return providerMatchLabel(value) ?? value
   }
   return String(value)
 }
@@ -138,12 +144,13 @@ function HoldView({ hold }: { hold: Hold }) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
-          <Typography variant="h2" as="h1">
+          <Typography variant="h2" as="h1" className="[overflow-wrap:anywhere]">
             {MOVEMENT_TITLES[hold.direction]}{' '}
             <AmountDisplay
               value={hold.amount}
               {...amountDisplayOf(hold.asset)}
             />
+            {`, ${holdCustomer(hold)}`}
           </Typography>
           <StatusPill status={pill.status} label={pill.label} />
         </div>
@@ -151,6 +158,22 @@ function HoldView({ hold }: { hold: Hold }) {
           {hold.reasonLabel}. {hold.reasonMeaning}
         </Typography>
       </div>
+
+      <ActionsSection title="Decision" headingId={headingId}>
+        {hold.decision ? (
+          <InfoList className="mb-4">
+            <InfoRow
+              label="Decided by"
+              value={hold.decision.by.name ?? hold.decision.by.id}
+            />
+            <InfoRow label="When" value={formatTime(hold.decision.at)} />
+            {hold.decision.noteLabel && (
+              <InfoRow label="Why" value={hold.decision.noteLabel} />
+            )}
+          </InfoList>
+        ) : null}
+        <HoldActions hold={hold} headingId={headingId} />
+      </ActionsSection>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Section title="The movement">
@@ -165,7 +188,6 @@ function HoldView({ hold }: { hold: Hold }) {
                 />
               }
             />
-            <InfoRow label="Asset" value={hold.asset} />
             <InfoRow
               label="Direction"
               value={DIRECTION_LABELS[hold.direction]}
@@ -184,12 +206,15 @@ function HoldView({ hold }: { hold: Hold }) {
               label={SUBJECT_LABELS[hold.subject.type]}
               value={
                 // The record the hold is on, with its history and postings
-                <Link
-                  href={`/ops/transfers/${hold.subject.id}`}
-                  className={`[overflow-wrap:anywhere] ${TEXT_LINK}`}
-                >
-                  {hold.subject.id}
-                </Link>
+                <span className="inline-flex flex-wrap items-center justify-end gap-x-2">
+                  <Link
+                    href={`/ops/transfers/${hold.subject.id}`}
+                    className={TEXT_LINK}
+                  >
+                    Open the transfer
+                  </Link>
+                  <ShortId value={hold.subject.id} label="transfer id" />
+                </span>
               }
             />
             <InfoRow label="Held since" value={formatTime(hold.openedAt)} />
@@ -225,12 +250,25 @@ function HoldView({ hold }: { hold: Hold }) {
 
         <Section title="What the check found">
           <InfoList>
-            <InfoRow label="Reason" value={<Code>{hold.reason}</Code>} />
+            <InfoRow
+              label="Reason"
+              value={
+                <>
+                  {hold.reasonLabel}
+                  <Code className="block text-caption text-fg-muted">
+                    {hold.reason}
+                  </Code>
+                </>
+              }
+            />
             <InfoRow
               label="Provider reference"
               value={
                 hold.providerReference ? (
-                  <Code>{hold.providerReference}</Code>
+                  <ShortId
+                    value={hold.providerReference}
+                    label="provider's reference"
+                  />
                 ) : (
                   'None: the provider could not check it'
                 )
@@ -247,22 +285,6 @@ function HoldView({ hold }: { hold: Hold }) {
         </Section>
       </div>
 
-      <ActionsSection title="Decision" headingId={headingId}>
-        {hold.decision ? (
-          <InfoList className="mb-4">
-            <InfoRow
-              label="Decided by"
-              value={hold.decision.by.name ?? hold.decision.by.id}
-            />
-            <InfoRow label="When" value={formatTime(hold.decision.at)} />
-            {hold.decision.noteLabel && (
-              <InfoRow label="Why" value={hold.decision.noteLabel} />
-            )}
-          </InfoList>
-        ) : null}
-        <HoldActions hold={hold} headingId={headingId} />
-      </ActionsSection>
-
       <Section title="Timeline">
         <Timeline steps={hold.timeline} />
       </Section>
@@ -273,11 +295,11 @@ function HoldView({ hold }: { hold: Hold }) {
 }
 
 /**
- * One hold, with what ops needs to decide it: the movement as it was
- * screened, the customer and what the check found, then the decision,
- * the moves so far and its audit trail. Release and Reject are under
- * the decision, each closed with its reason when the server would
- * refuse it.
+ * One hold: what is held and whose it is, with its state, then the
+ * decision, then what matters for it (the movement as it was screened, the
+ * customer and what the check found), then the past: the moves so far and
+ * the audit trail. Release and Reject are under the decision, each closed
+ * with its reason when the server would refuse it.
  */
 export function HoldDetail({ holdId }: { holdId: string }) {
   const hold = useQuery(holdQueryOptions(holdId))

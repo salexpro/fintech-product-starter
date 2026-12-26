@@ -74,6 +74,12 @@ A request keeps the version of the record the person looked at, the
 checked body as codes, the amount, and whose money it is. It holds no
 free text.
 
+The reason is part of that body. A person who asks to release a hold says
+why, from the list of releases, before their code. The page of the
+request shows it as "Why" to the one who decides, and the approval writes
+it on the hold, in its log and in the audit row, next to both names. The
+one who approves gives no reason of their own.
+
 ## Approving
 
 `POST /api/ops/v1/approvals/{approvalId}/approve` does what was asked, in

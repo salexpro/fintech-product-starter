@@ -934,7 +934,7 @@ export interface paths {
     put?: never
     /**
      * Release a screening hold
-     * @description Lets the held movement go ahead. Send the `version` you looked at as `expectedVersion`. Needs a fresh step-up, and is refused for a hold about your own customer account. From the amount of SECOND_APPROVAL_FROM on it changes nothing, files a request for a second person and answers 202.
+     * @description Lets the held movement go ahead. Send the `version` you looked at as `expectedVersion`, and why, as a note from the fixed list. Needs a fresh step-up, and is refused for a hold about your own customer account. From the amount of SECOND_APPROVAL_FROM on it changes nothing, files a request for a second person, with the note, and answers 202.
      */
     post: operations['releaseHold']
     delete?: never
@@ -2322,6 +2322,16 @@ export interface components {
       | 'INFORMATION_INCOMPLETE'
       | 'OUTSIDE_RISK_POLICY'
       | 'SUSPECTED_FRAUD'
+    /**
+     * @description Why a person released a hold, from a fixed list.
+     * @enum {string}
+     */
+    HoldReleaseNote:
+      | 'FALSE_MATCH'
+      | 'KNOWN_COUNTERPARTY'
+      | 'CHECKED_WITH_CUSTOMER'
+      | 'FITS_CUSTOMER'
+      | 'CHECKED_BY_HAND'
     /**
      * @description Why a person rejected a hold, from a fixed list.
      * @enum {string}
@@ -3785,7 +3795,14 @@ export interface components {
         }
         /** Format: date-time */
         at: string
-        note: components['schemas']['HoldRejectNote'] | null
+        /** @description Why, from the list of the decision. Null for a release from before one was asked for. */
+        note:
+          | (
+              | components['schemas']['HoldReleaseNote']
+              | components['schemas']['HoldRejectNote']
+            )
+          | null
+        /** @description The note in words. */
         noteLabel: string | null
       } | null
       /** @description The moves of the hold, oldest first, in words for ops. */
@@ -11726,6 +11743,7 @@ export interface operations {
         'application/json': {
           /** @description The `version` the record had when it was loaded. If it has changed since, the request is refused with STALE_RECORD and nothing is changed. */
           expectedVersion: number
+          note: components['schemas']['HoldReleaseNote']
         }
       }
     }
