@@ -120,7 +120,8 @@ export function HeroFilm() {
   return (
     <figure className="relative w-full max-w-[30rem]">
       {/* Under the film, which is see-through until it plays: a video has one
-          poster, whatever the theme */}
+          poster, whatever the theme. Its border is as wide as the film's, or
+          the picture would shrink by a pixel when the film starts */}
       <picture>
         <source media={DARK} srcSet={HERO_FILM.dark.still} />
         <img
@@ -128,7 +129,7 @@ export function HeroFilm() {
           alt=""
           width={1440}
           height={1440}
-          className="absolute inset-0 size-full rounded-card"
+          className="absolute inset-0 size-full rounded-card border border-transparent"
         />
       </picture>
       <video
