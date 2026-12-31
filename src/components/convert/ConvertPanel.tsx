@@ -1,6 +1,6 @@
 'use client'
 
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
 import { useRef, useState, type ReactNode } from 'react'
 
@@ -16,30 +16,14 @@ import {
   conversionTitle,
 } from './ConversionStatus'
 import { ConvertForm } from './ConvertForm'
-import {
-  conversionsListQueryOptions,
-  firstConversionsQueryOptions,
-  type ConversionsPage,
-} from './queries'
+import { conversionsListQueryOptions } from './queries'
 
 const hrefOf = (conversionId: string) =>
   `/app/convert?conversion=${conversionId}`
 
 /** The latest conversions. Each leads to this page with it on show. */
 function RecentConversions() {
-  const queryClient = useQueryClient()
-  const list = useInfiniteQuery({
-    ...conversionsListQueryOptions,
-    initialData: () => {
-      const first = queryClient.getQueryData<ConversionsPage>(
-        firstConversionsQueryOptions.queryKey
-      )
-      return first && { pages: [first], pageParams: [null] }
-    },
-    initialDataUpdatedAt: () =>
-      queryClient.getQueryState(firstConversionsQueryOptions.queryKey)
-        ?.dataUpdatedAt,
-  })
+  const list = useInfiniteQuery(conversionsListQueryOptions)
   const rows = list.data?.pages.flatMap((page) => page.conversions) ?? []
   const shown = useRef<HTMLUListElement>(null)
   const focusAfter = useFocusAfter()

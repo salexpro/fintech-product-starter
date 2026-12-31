@@ -17,7 +17,11 @@ import {
   type ApiPortfolioHistory,
 } from '~components/balances/portfolio-queries'
 import { FIRST_RANGE as TOTAL_RANGE } from '~components/balances/total-chart'
-import { conversionQueryOptions } from '~components/convert/queries'
+import {
+  conversionQueryOptions,
+  conversionsListQueryKey,
+  conversionsListQueryOptions,
+} from '~components/convert/queries'
 import {
   instrumentsQueryOptions,
   openOrdersQueryOptions,
@@ -204,7 +208,7 @@ const pages: Record<string, Page> = {
       capabilitiesQueryOptions,
       fundingSourcesQueryOptions,
       latestTransfersQueryOptions,
-      latestConversionsQueryOptions,
+      conversionsListQueryOptions,
     ],
   },
   'one conversion': {
@@ -216,9 +220,24 @@ const pages: Record<string, Page> = {
       capabilitiesQueryOptions,
       fundingSourcesQueryOptions,
       latestTransfersQueryOptions,
-      latestConversionsQueryOptions,
+      conversionsListQueryOptions,
     ],
   },
+}
+
+/** The question a query stands for, and its answer among what it keeps. */
+function answerIn(
+  { queryKey, state }: DehydratedState['queries'][number],
+  latest = LATEST
+): { asked: readonly unknown[]; answer: unknown } {
+  if (hashKey(queryKey) !== hashKey(conversionsListQueryKey)) {
+    return { asked: queryKey, answer: state.data }
+  }
+  // A list that grows is kept as its pages, and the page brings the first
+  const { pages: kept } = state.data as { pages: unknown[] }
+  expect(kept).toHaveLength(1)
+  const params = { query: { limit: latest } }
+  return { asked: ['get', '/api/v1/conversions', { params }], answer: kept[0] }
 }
 
 describe.each(Object.entries(pages))('the first paint of %s', (_, page) => {
@@ -236,10 +255,11 @@ describe.each(Object.entries(pages))('the first paint of %s', (_, page) => {
     ['as it is drawn', undefined],
     ['with lists of one, which have a next page', 1],
   ])('says word for word what the API answers, %s', async (_, latest) => {
-    for (const { queryKey, state } of (await page.read(latest)).queries) {
-      expect(await ask(queryKey), String(queryKey[1])).toEqual({
+    for (const query of (await page.read(latest)).queries) {
+      const { asked, answer } = answerIn(query, latest)
+      expect(await ask(asked), String(asked[1])).toEqual({
         status: 200,
-        body: state.data,
+        body: answer,
       })
     }
   })

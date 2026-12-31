@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { latestConversionsQueryOptions } from '~components/activity/activity-queries'
+import { LATEST } from '~components/activity/latest'
 import { ApiError } from '~lib/api/errors'
 import { POLL_FAST_MS, POLL_SLOWEST_MS } from '~lib/api/polling'
 
-import {
-  conversionRefetchInterval,
-  firstConversionsQueryOptions,
-} from './queries'
+import { conversionRefetchInterval, FIRST_CONVERSIONS } from './queries'
 
 const now = Date.parse('2026-03-01T10:30:00.000Z')
 
@@ -21,10 +18,8 @@ const answer = (state: string, lastStepAt: string) => ({
 })
 
 describe('the first conversions', () => {
-  it('are the ones the page brings', () => {
-    expect(firstConversionsQueryOptions.queryKey).toEqual(
-      latestConversionsQueryOptions.queryKey
-    )
+  it('are as many as the page brings', () => {
+    expect(FIRST_CONVERSIONS).toBe(LATEST)
   })
 })
 

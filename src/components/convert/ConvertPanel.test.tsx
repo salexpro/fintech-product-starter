@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ConvertPanel } from './ConvertPanel'
-import { firstConversionsQueryOptions } from './queries'
+import { conversionsListQueryKey } from './queries'
 import type { ApiConversion } from './types'
 
 vi.mock('next/navigation', () => ({
@@ -44,7 +44,10 @@ function renderPanel(first: {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
-  client.setQueryData(firstConversionsQueryOptions.queryKey, first)
+  client.setQueryData(conversionsListQueryKey, {
+    pages: [first],
+    pageParams: [null],
+  })
   render(
     <QueryClientProvider client={client}>
       <ConvertPanel conversionId={null} next={null} />

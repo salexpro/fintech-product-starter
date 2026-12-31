@@ -17,6 +17,7 @@ import { getRouteRuntime } from '~server/http/runtime'
 import { limitsOf } from '~server/limits/room'
 import { timelineOf } from '~server/transitions/record'
 
+import { firstPage } from './ask'
 import {
   balancesSeed,
   capabilitiesSeed,
@@ -85,7 +86,10 @@ export function formState(
         )
       : null,
     transfersSeed(db, customerId, latest),
-    conversionsSeed(db, customerId, latest),
+    // As the list of the convert page keeps it, which grows with "Show more"
+    conversionsSeed(db, customerId, latest).then(
+      (seed) => seed && firstPage(['conversions', 'list'])(seed.data)
+    ),
     conversionId ? conversionSeed(db, customerId, conversionId) : null,
   ])
 }

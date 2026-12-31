@@ -56,18 +56,10 @@ export function conversionQueryOptions(conversionId: string) {
 }
 
 /**
- * As many as the page brings: LATEST, which cannot be imported here, since
- * its file draws with this one.
+ * As many as the page brings (formState): LATEST, which cannot be imported
+ * here, since its file draws with this one.
  */
-const FIRST_CONVERSIONS = 5
-
-/** What the page comes with (formState): the first few of the list. */
-export const firstConversionsQueryOptions = $api.queryOptions(
-  'get',
-  '/api/v1/conversions',
-  { params: { query: { limit: FIRST_CONVERSIONS } } },
-  readPolicy('listConversions')
-)
+export const FIRST_CONVERSIONS = 5
 
 /** Rows that "Show more" adds. */
 const MORE_CONVERSIONS = 20
