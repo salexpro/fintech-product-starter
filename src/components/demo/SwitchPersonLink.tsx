@@ -1,8 +1,8 @@
 'use client'
 
-import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
+import { AppLink } from '~components/app/AppLink'
 import { DEMO_PATH } from '~lib/auth/paths'
 
 /** The areas a visitor is in as one of the demo people. */
@@ -26,14 +26,14 @@ export function SwitchPersonLink() {
   return (
     <>
       {' '}
-      <Link
+      {/* It forgets the pages from before a payment, as every link here does:
+          the way back in as the same person must not show one */}
+      <AppLink
         href={DEMO_PATH}
-        // Picked rarely: no need to ask the server for /demo on every page
-        prefetch={false}
         className="rounded-sm whitespace-nowrap underline underline-offset-2 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-fg"
       >
         Switch person
-      </Link>
+      </AppLink>
     </>
   )
 }
