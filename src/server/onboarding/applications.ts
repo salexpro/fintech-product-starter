@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, desc, eq, inArray, type SQL } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, or, type SQL } from 'drizzle-orm'
 
 import type { AuditActorType } from '~domain/audit/types'
 import type { DraftAnswers } from '~domain/onboarding/answers'
@@ -99,7 +99,11 @@ export async function openApplicationOf(
   return row ?? null
 }
 
-/** Whether the customer has ever sent answers that said they are politically exposed. */
+/**
+ * Whether the customer has ever sent answers that said they are politically
+ * exposed. The version before this column still takes answers while a deploy
+ * goes on, and writes only the answer itself, so a yes there counts as well.
+ */
 export async function hasDeclaredExposed(
   db: Executor,
   customerId: string
@@ -110,7 +114,13 @@ export async function hasDeclaredExposed(
     .where(
       and(
         eq(kycApplications.customerId, customerId),
-        eq(kycApplications.declaredExposed, true)
+        or(
+          eq(kycApplications.declaredExposed, true),
+          and(
+            eq(kycApplications.politicallyExposed, true),
+            gt(kycApplications.submissions, 0)
+          )
+        )
       )
     )
     .limit(1)

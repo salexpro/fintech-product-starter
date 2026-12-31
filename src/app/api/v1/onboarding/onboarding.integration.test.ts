@@ -324,6 +324,19 @@ describe('someone who says they are politically exposed', () => {
     expect((await capabilitiesOf(sam)).deposit.allowed).toBe(false)
   })
 
+  it('goes to a reviewer when the version before took the answers', async () => {
+    const sam = await h.customer()
+    const { application } = await h.submit(sam, EXPOSED)
+    // It does not know the column, and leaves its default
+    await t.db
+      .update(kycApplications)
+      .set({ declaredExposed: false })
+      .where(eq(kycApplications.id, application!.id))
+    await h.pick(sam, 'approve')
+    await h.until(sam, 'with_reviewer')
+    expect((await capabilitiesOf(sam)).deposit.allowed).toBe(false)
+  })
+
   it.each([
     ['decline_retry', 'declined_can_retry'],
     ['decline_final', 'declined_final'],
