@@ -81,6 +81,11 @@ export const kycApplications = pgTable(
     employmentStatus: text('employment_status').$type<EmploymentStatus>(),
     sourceOfFunds: text('source_of_funds').$type<SourceOfFunds>(),
     politicallyExposed: boolean('politically_exposed'),
+    /**
+     * Whether any answers that were sent said yes to that. It stays when they
+     * are sent again with a no, so a reviewer still looks.
+     */
+    declaredExposed: boolean('declared_exposed').notNull().default(false),
     /** Asked only when a check wants it. */
     expectedActivity: text('expected_activity').$type<ExpectedActivity>(),
     /** What a check asked for, while the application waits for it. */

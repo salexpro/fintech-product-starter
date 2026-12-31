@@ -399,7 +399,7 @@ describe('GET /api/ops/v1/kyc/applications/{applicationId}', () => {
       ['submitted', null],
       ['hosted_check', null],
       ['checking', null],
-      ['in_review', 'REFERRED_TO_REVIEW'],
+      ['in_review', 'FACE_NOT_MATCHED'],
     ])
     expect(timeline[1].actor.type).toBe('user')
     expect(timeline[4].actor).toEqual({ type: 'system', id: null, name: null })
@@ -440,6 +440,45 @@ describe('GET /api/ops/v1/kyc/applications/{applicationId}', () => {
     expect(customerText).not.toContain('proof_of_address')
     expect(customerText).not.toContain('providerReason')
     expect(customerText).not.toContain('INFO_REQUEST_UNKNOWN')
+  })
+
+  it.each([
+    ['said without a reason', undefined],
+    ['said in its own words', 'J. Doe looks like someone on a list'],
+    ['said with a code of its own', 'FACE_COMPARISON_V2'],
+  ])('keeps none of what a provider %s', async (_, reason) => {
+    const mock = kycProvider.get()
+    kycProvider.override({
+      createSession: (input) => mock.createSession(input),
+      getResult: async () => ({
+        status: 'in_review',
+        reason: reason as never,
+      }),
+    })
+    const sam = await h.customer()
+    await h.submit(sam)
+    const { application } = await h.until(sam, 'with_reviewer')
+    const riley = await h.person(['ops_reviewer'])
+    const { timeline } = await (
+      await h.call('getKycApplication', riley, {
+        params: { applicationId: application!.id },
+      })
+    ).json()
+    expect(timeline.at(-1)).toMatchObject({
+      to: 'in_review',
+      reason: 'REFERRED_TO_REVIEW',
+      providerReason: null,
+    })
+    const [move] = await t.db
+      .select()
+      .from(stateTransitions)
+      .where(
+        and(
+          eq(stateTransitions.aggregateId, application!.id),
+          eq(stateTransitions.toState, 'in_review')
+        )
+      )
+    expect(move.detail).toEqual({})
   })
 
   it('answers, for approve and reject, whether the caller may take them', async () => {

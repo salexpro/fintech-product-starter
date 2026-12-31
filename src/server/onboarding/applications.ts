@@ -99,6 +99,24 @@ export async function openApplicationOf(
   return row ?? null
 }
 
+/** Whether the customer has ever sent answers that said they are politically exposed. */
+export async function hasDeclaredExposed(
+  db: Executor,
+  customerId: string
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: kycApplications.id })
+    .from(kycApplications)
+    .where(
+      and(
+        eq(kycApplications.customerId, customerId),
+        eq(kycApplications.declaredExposed, true)
+      )
+    )
+    .limit(1)
+  return rows.length > 0
+}
+
 /** The customer's most recent application, open or not, or null. */
 export async function latestApplicationOf(
   db: Executor,

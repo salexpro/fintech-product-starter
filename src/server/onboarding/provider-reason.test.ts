@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import { DECLINE_REASON_CODES } from '~domain/onboarding/application'
+import {
+  DECLINE_REASON_CODES,
+  REFERRAL_REASONS,
+} from '~domain/onboarding/application'
 import { isReasonCode } from '~domain/shared/reason-code'
 
-import { providerReasonOf, reasonFromProvider } from './provider-reason'
+import {
+  providerReasonOf,
+  reasonFromProvider,
+  referralReasonOf,
+} from './provider-reason'
 
 describe('reasonFromProvider', () => {
   it.each(DECLINE_REASON_CODES)('keeps the decline reason %s', (code) => {
@@ -69,6 +76,18 @@ describe('reasonFromProvider', () => {
           true
         )
       }
+    }
+  })
+})
+
+describe('referralReasonOf', () => {
+  it('keeps a reason on the list, and no other word of the provider', () => {
+    for (const code of Object.keys(REFERRAL_REASONS)) {
+      expect(isReasonCode(code)).toBe(true)
+      expect(referralReasonOf(code)).toBe(code)
+    }
+    for (const given of [undefined, null, '', 'J. Doe', 'toString', 7]) {
+      expect(referralReasonOf(given)).toBe('REFERRED_TO_REVIEW')
     }
   })
 })

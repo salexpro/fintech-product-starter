@@ -60,7 +60,7 @@ const resultOf = (outcome: SandboxCheckOutcome): KycResult => {
     case 'request_info':
       return { status: 'needs_info', request: 'expected_activity' }
     case 'refer':
-      return { status: 'in_review' }
+      return { status: 'in_review', reason: 'FACE_NOT_MATCHED' }
     case 'decline_retry':
     case 'decline_final':
       return { status: 'rejected', ...DECLINED[outcome] }

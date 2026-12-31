@@ -232,6 +232,8 @@ export async function submitApplication(
     to: 'submitted',
     changes: {
       ...answerColumns(input.answers),
+      declaredExposed:
+        application.declaredExposed || input.answers.politicallyExposed,
       submissions: sql`${kycApplications.submissions} + 1`,
       attempt: 0,
       nextAttemptAt: null,

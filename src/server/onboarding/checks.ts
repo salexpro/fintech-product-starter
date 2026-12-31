@@ -17,6 +17,7 @@ import { kycProvider, type KycResult } from '~server/providers/kyc'
 import {
   answersOf,
   applicationById,
+  hasDeclaredExposed,
   moveApplication,
   type Application,
 } from './applications'
@@ -25,6 +26,7 @@ import {
   providerReasonDetail,
   providerWords,
   reasonFromProvider,
+  referralReasonOf,
   type ProviderReason,
 } from './provider-reason'
 
@@ -212,6 +214,15 @@ async function applyResult(
       return
     }
     case 'approved': {
+      if (await hasDeclaredExposed(tx, application.customerId)) {
+        await moveApplication(tx, application, {
+          to: 'in_review',
+          changes: stop,
+          reason: APPLICATION_REASONS.declared_exposed,
+          actor: system,
+        })
+        return
+      }
       await moveApplication(tx, application, {
         to: 'approved',
         changes: { ...stop, outcomeReason: null, decidedAt: now },
@@ -255,7 +266,7 @@ async function applyResult(
       await moveApplication(tx, application, {
         to: 'in_review',
         changes: stop,
-        reason: APPLICATION_REASONS.referred,
+        reason: referralReasonOf(result.reason),
         actor: system,
       })
       return

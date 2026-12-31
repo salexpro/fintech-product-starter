@@ -11,6 +11,7 @@ import {
 } from 'drizzle-orm/pg-core'
 
 import {
+  HOLD_PAST_REJECT_NOTES,
   HOLD_REJECT_NOTES,
   HOLD_RELEASE_NOTES,
   HOLD_STATES,
@@ -143,7 +144,7 @@ export const screeningHolds = pgTable(
     // From the list of its decision, and never from the other's
     check(
       'screening_holds_note_value_check',
-      sql`${table.note} is null or (${table.state} = 'released' and ${oneOf(table.note, HOLD_RELEASE_NOTES)}) or (${table.state} = 'rejected' and ${oneOf(table.note, HOLD_REJECT_NOTES)})`
+      sql`${table.note} is null or (${table.state} = 'released' and ${oneOf(table.note, HOLD_RELEASE_NOTES)}) or (${table.state} = 'rejected' and ${oneOf(table.note, [...HOLD_PAST_REJECT_NOTES, ...HOLD_REJECT_NOTES])})`
     ),
     // One open hold per subject. Two checks of one subject at the same
     // moment cannot both open one.

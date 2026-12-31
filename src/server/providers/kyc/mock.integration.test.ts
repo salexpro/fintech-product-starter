@@ -106,7 +106,7 @@ describe('the mock identity check: the port', () => {
   const results: Record<SandboxCheckOutcome, KycResult> = {
     approve: { status: 'approved' },
     request_info: { status: 'needs_info', request: 'expected_activity' },
-    refer: { status: 'in_review' },
+    refer: { status: 'in_review', reason: 'FACE_NOT_MATCHED' },
     decline_retry: {
       status: 'rejected',
       reason: 'DOCUMENT_UNREADABLE',

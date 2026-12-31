@@ -252,6 +252,90 @@ describe('approve, end to end', () => {
   })
 })
 
+describe('someone who says they are politically exposed', () => {
+  const EXPOSED = { ...ANSWERS, politicallyExposed: true }
+
+  it('is passed to a reviewer after a check that passed, and verified by them alone', async () => {
+    const sam = await h.customer()
+    await h.submit(sam, EXPOSED)
+    await h.pick(sam, 'approve')
+    const view = await h.until(sam, 'with_reviewer')
+    const { id } = view.application!
+    const row = await applicationRow(id)
+    expect(row).toMatchObject({ state: 'in_review', nextAttemptAt: null })
+    expect((await capabilitiesOf(sam)).deposit.allowed).toBe(false)
+
+    const riley = await h.person(['ops_reviewer'])
+    const params = { applicationId: id }
+    const { timeline } = await (
+      await h.call('getKycApplication', riley, { params })
+    ).json()
+    expect(timeline.at(-1)).toMatchObject({
+      to: 'in_review',
+      reason: 'DECLARED_EXPOSED',
+      actor: { type: 'system' },
+    })
+    // The customer reads what anybody with a reviewer reads
+    expect(view.timeline.at(-1)).toMatchObject({
+      title: 'Passed to a reviewer',
+      description: 'A member of our team is deciding.',
+    })
+    expect(JSON.stringify(view)).not.toContain('DECLARED_EXPOSED')
+
+    const approved = await h.call('decideKycApplication', riley, {
+      params,
+      body: { decision: 'approve', expectedVersion: row.version },
+    })
+    expect(approved.status).toBe(200)
+    expect((await h.view(sam)).status).toBe('approved')
+    expect((await capabilitiesOf(sam)).deposit.allowed).toBe(true)
+  })
+
+  it('is asked for more as anybody is, and then goes to a reviewer', async () => {
+    const sam = await h.customer()
+    await h.submit(sam, EXPOSED)
+    await h.pick(sam, 'request_info')
+    await h.until(sam, 'more_needed')
+    await h.submit(sam, { ...EXPOSED, expectedActivity: 'under_1000' })
+    await h.pick(sam, 'approve')
+    const { application } = await h.until(sam, 'with_reviewer')
+    expect(application?.state).toBe('in_review')
+  })
+
+  it('goes to a reviewer as well when they take it back in a later sending', async () => {
+    const sam = await h.customer()
+    await h.submit(sam, EXPOSED)
+    await h.pick(sam, 'request_info')
+    await h.until(sam, 'more_needed')
+    await h.submit(sam, { ...ANSWERS, expectedActivity: 'under_1000' })
+    await h.pick(sam, 'approve')
+    const { application } = await h.until(sam, 'with_reviewer')
+    expect(application?.state).toBe('in_review')
+  })
+
+  it('and when they take it back in a new application', async () => {
+    const sam = await h.customer()
+    await h.submit(sam, EXPOSED)
+    await h.pick(sam, 'decline_retry')
+    await h.until(sam, 'declined_can_retry')
+    await h.submit(sam)
+    await h.pick(sam, 'approve')
+    await h.until(sam, 'with_reviewer')
+    expect((await capabilitiesOf(sam)).deposit.allowed).toBe(false)
+  })
+
+  it.each([
+    ['decline_retry', 'declined_can_retry'],
+    ['decline_final', 'declined_final'],
+    ['expire', 'expired'],
+  ] as const)('ends as anybody does after %s', async (outcome, status) => {
+    const sam = await h.customer()
+    await h.submit(sam, EXPOSED)
+    await h.pick(sam, outcome)
+    await h.until(sam, status)
+  })
+})
+
 describe('one more thing is needed', () => {
   it('asks for it, refuses a send without it, and checks again once it is there', async () => {
     const sam = await h.customer()

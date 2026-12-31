@@ -1,6 +1,7 @@
 import 'server-only'
 
 import type { InfoRequest, OnboardingAnswers } from '~domain/onboarding/answers'
+import type { ReferralReason } from '~domain/onboarding/application'
 
 /**
  * What the app needs from a provider of identity checks, in the app's
@@ -61,8 +62,12 @@ export type KycResult =
   | { status: 'approved' }
   /** The provider wants one more answer before it decides. */
   | { status: 'needs_info'; request: InfoRequest }
-  /** The provider cannot decide. A member of staff has to. */
-  | { status: 'in_review' }
+  /**
+   * The provider cannot decide. A member of staff has to, and reads the
+   * reason. Leave out one that is not on the list: the vendor's own words
+   * are not kept.
+   */
+  | { status: 'in_review'; reason?: ReferralReason }
   | {
       status: 'rejected'
       /**

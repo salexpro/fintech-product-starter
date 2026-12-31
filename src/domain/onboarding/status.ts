@@ -124,7 +124,7 @@ export const ONBOARDING_STATUS_COPY: Record<
   in_progress: {
     label: 'In progress',
     title: 'Finish your application',
-    body: 'You have started. Go on where you stopped.',
+    body: 'You have started. Continue where you left off.',
     action: { kind: 'continue', label: 'Continue' },
     tone: 'info',
   },

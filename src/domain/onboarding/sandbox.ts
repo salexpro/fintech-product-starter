@@ -12,7 +12,8 @@ export const SANDBOX_CHECK_OUTCOMES = [
   {
     outcome: 'approve',
     label: 'Approve',
-    description: 'The check passes and the customer is verified.',
+    description:
+      'The check passes and the customer is verified. One who says they are politically exposed goes to a reviewer first.',
   },
   {
     outcome: 'request_info',

@@ -17,7 +17,7 @@ export const APPLICATION_STATES = [
   'checking',
   /** The provider asked for one more thing. The person answers and sends again. */
   'needs_info',
-  /** The provider could not decide. A member of staff will. */
+  /** A member of staff decides: the provider could not, or must not alone. */
   'in_review',
   /** The end, and the customer is verified. */
   'approved',
@@ -212,7 +212,25 @@ export const APPLICATION_REASONS = {
    * question for, so a member of staff decides instead.
    */
   info_request_unknown: 'INFO_REQUEST_UNKNOWN',
+  /**
+   * The check passed, and the person says they are politically exposed. A
+   * member of staff decides about them, never the provider alone.
+   */
+  declared_exposed: 'DECLARED_EXPOSED',
 } as const
+
+/**
+ * Why a provider passed an application to staff, in words for them. An
+ * adapter maps its vendor's codes onto these.
+ */
+export const REFERRAL_REASONS = {
+  DOCUMENT_UNREADABLE: `${DECLINE_REASONS.DOCUMENT_UNREADABLE.label}.`,
+  FACE_NOT_MATCHED: 'The face does not match the photo in the document.',
+  // As a finding about someone behind a business has it (business/sandbox.ts)
+  POSSIBLE_LIST_MATCH: 'The name is close to one on a sanctions list.',
+  DUPLICATE_DETAILS: 'Another account has the same details.',
+} as const satisfies Record<string, string>
+export type ReferralReason = keyof typeof REFERRAL_REASONS
 
 /**
  * How long the flow keeps asking a provider about one submission

@@ -1,7 +1,11 @@
 import 'server-only'
 
 import { FINDING_REASONS } from '~domain/business/sandbox'
-import { DECLINE_REASON_CODES } from '~domain/onboarding/application'
+import {
+  APPLICATION_REASONS,
+  DECLINE_REASON_CODES,
+  REFERRAL_REASONS,
+} from '~domain/onboarding/application'
 import { PROVIDER_ERROR_CODES } from '~server/providers/errors'
 
 /** The longest part of a provider's own words kept with a move. */
@@ -78,3 +82,12 @@ export function providerReasonOf(detail: unknown): string | null {
   const { providerReason } = detail as { providerReason?: unknown }
   return typeof providerReason === 'string' ? providerReason : null
 }
+
+/**
+ * Why the provider passed an application to staff, as a code the product
+ * knows. What it said otherwise is dropped, as its words could name someone.
+ */
+export const referralReasonOf = (given: unknown): string =>
+  typeof given === 'string' && Object.hasOwn(REFERRAL_REASONS, given)
+    ? given
+    : APPLICATION_REASONS.referred

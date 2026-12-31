@@ -372,7 +372,7 @@ export const listKycReviewQueueContract = defineContract({
   path: '/api/ops/v1/kyc/applications',
   summary: 'Identity applications, a page at a time',
   description:
-    'By default the applications the provider could not decide, the longest waiting first. Narrowed to another state, or to `all`, the newest application comes first. Pass `nextCursor` back as `cursor` for the next page. Your own application is never listed.',
+    'By default the applications that wait for a reviewer, the longest waiting first. Narrowed to another state, or to `all`, the newest application comes first. Pass `nextCursor` back as `cursor` for the next page. Your own application is never listed.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:kyc:read',
