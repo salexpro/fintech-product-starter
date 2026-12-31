@@ -65,7 +65,7 @@ test('Riley finds an account by email and freezes it alone, and its sessions are
     await expect(
       riley.getByRole('region', { name: 'Under way' })
     ).toContainText('After a freeze a release does not send it.')
-    // The card of the limits loads by itself
+    // The card of the limits asks for itself
     await expect(riley.getByText('Sent in 24 hours')).toBeVisible()
     await atEachWidth(riley, 'the page of a customer')
   })
@@ -174,17 +174,17 @@ test('two people let it go on, and what was on its way does not leave by that', 
         /^Frozen by Riley Chen on .+\. The customer says it was not them\./
       )
     ).toBeVisible()
-    await morgan.getByRole('button', { name: 'Ask to let it go on' }).click()
+    await morgan.getByRole('button', { name: 'Ask to unfreeze' }).click()
     const confirm = morgan.getByRole('dialog', {
-      name: `Ask to let the account of ${jordan.name} go on?`,
+      name: `Ask to unfreeze the account of ${jordan.name}?`,
     })
     await choose(
       morgan,
-      'Why it may go on',
+      'Why it can be unfrozen',
       'We reached the customer and know it is them'
     )
-    await confirm.getByRole('button', { name: 'Ask to let it go on' }).click()
-    await enterFreshCode(morgan, 'morgan', 'Ask to let an account go on')
+    await confirm.getByRole('button', { name: 'Ask to unfreeze' }).click()
+    await enterFreshCode(morgan, 'morgan', 'Ask to unfreeze an account')
     await expect(
       morgan
         .getByRole('region', { name: 'Account' })
@@ -199,7 +199,7 @@ test('two people let it go on, and what was on its way does not leave by that', 
     await riley.goto(morgan.url())
     await riley.getByRole('link', { name: 'Open the request' }).click()
     await expect(
-      riley.getByText(/Ask how it is sure that only the customer can sign in/)
+      riley.getByText(/Ask how we know that only the customer can sign in/)
     ).toBeVisible()
     await riley.getByRole('button', { name: 'Approve' }).click()
     await riley

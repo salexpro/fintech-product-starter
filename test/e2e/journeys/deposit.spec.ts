@@ -60,7 +60,9 @@ test('a deposit is pending until the bank settles it, and only then can it be sp
     await page.goto(`/app/transfers/${id}`)
     await expect(statusOf(page)).toHaveText('Completed', BACKGROUND)
     await expect(
-      page.getByText('The money arrived and is in your available balance.')
+      page.getByText(
+        'The money arrived and was added to your available balance.'
+      )
     ).toBeVisible()
     const { usd } = await look()
     expect(usd.available).toBe(before.available + amount)

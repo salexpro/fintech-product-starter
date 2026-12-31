@@ -39,7 +39,7 @@ async function checkOne(page: Page, path: string) {
   if (path === '/ops') await page.clock.setFixedTime(new Date())
   await page.goto(path)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-  // Lists and balances load after the page: check what a person reads,
+  // Some parts of a page ask for themselves: check what a person reads,
   // not the loading placeholders
   await page.waitForLoadState('networkidle')
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
@@ -166,10 +166,13 @@ test('the ledger page with the ledger in TigerBeetle', async ({ signedIn }) => {
     const body = { ...(await response.json()), balanced: false, tigerBeetle }
     await route.fulfill({ response, json: body })
   })
-  await checkAtEachWidth(riley, ['/ops/ledger'])
+  await riley.goto('/ops/ledger')
+  // The page comes with the answer of the server. This one asks from here
+  await riley.getByRole('button', { name: 'Check again' }).click()
   await expect(
     riley.getByRole('heading', { name: 'Only in TigerBeetle: 1 journal' })
   ).toBeVisible()
+  await atEachWidth(riley, 'the ledger page with the ledger in TigerBeetle')
 })
 
 test('records and dialogs, at both widths', async ({ signedIn, browser }) => {

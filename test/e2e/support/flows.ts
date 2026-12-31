@@ -101,7 +101,10 @@ async function newestTransfer(page: Page) {
  */
 async function codeFor(page: Page, title: string, to: string) {
   const dialog = page.getByRole('dialog', { name: title, exact: true })
-  await expect(dialog.getByRole('definition').last()).toContainText(to)
+  // An address is shown with the capitals of its checksum
+  await expect(dialog.getByRole('definition').last()).toContainText(to, {
+    ignoreCase: true,
+  })
   await expect(dialog.getByText('approve this and nothing else')).toBeVisible()
   return dialog
 }

@@ -26,7 +26,7 @@ test('converting dollars to ACUSD: in progress, then done, and both balances are
     // The mock issuer answers seconds later, so the first look always
     // finds it under way
     await expect(statusOf(page)).toHaveText('In progress')
-    const available = page.getByText(/^Available: [\d,.]+ USD/)
+    const available = page.getByText(/^Available [\d,.]+ USD/)
     await expect(async () => {
       expect(units(await available.innerText())).toBe(
         balanceOf(before, 'USD').available - amount
