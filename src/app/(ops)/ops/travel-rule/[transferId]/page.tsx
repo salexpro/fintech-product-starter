@@ -1,9 +1,12 @@
 import { notFound } from 'next/navigation'
 
+import { GET as readRecord } from '~app/api/ops/v1/travel-rule/[transferId]/route'
 import { AreaNotice } from '~components/app/AreaNotice'
+import { OpsData } from '~components/ops/OpsData'
 import { TravelRuleDetail } from '~components/ops/travel-rule/TravelRuleDetail'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
+import { asks } from '~server/pages/ask'
 
 export const metadata = getMeta({
   title: 'Travel Rule record',
@@ -25,5 +28,15 @@ export default async function TravelRuleRecordPage({
   if (!access.permissions.includes('ops:travel-rule:read')) {
     return <AreaNotice kind="no_permission" />
   }
-  return <TravelRuleDetail transferId={transferId} />
+  return (
+    <OpsData
+      seeds={[
+        asks(readRecord, '/api/ops/v1/travel-rule/{transferId}', {
+          params: { path: { transferId } },
+        }),
+      ]}
+    >
+      <TravelRuleDetail transferId={transferId} />
+    </OpsData>
+  )
 }

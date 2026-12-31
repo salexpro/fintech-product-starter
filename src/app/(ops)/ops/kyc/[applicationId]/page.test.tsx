@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The page of one identity review takes an id the API takes, and
@@ -18,6 +19,11 @@ vi.mock('~server/pages/access', () => ({
     session: { user: { id: 'user_1', name: 'Riley Reviewer' } },
     permissions: access.permissions,
   }),
+}))
+// What it reads before it is drawn runs on the server alone
+vi.mock('~server/pages/ask', () => ({ asks: async () => null }))
+vi.mock('~components/ops/OpsData', () => ({
+  OpsData: ({ children }: { children: ReactNode }) => children,
 }))
 // It reads the application from the API on mount
 vi.mock('~components/ops/kyc/KycDetail', () => ({

@@ -140,6 +140,8 @@ const fine: ReconImport = {
   notCovered: 2,
 }
 
+type OpenTotal = { breaks: number; amount: string; net: string }
+let open: OpenTotal
 let role: Role
 let record: ReconBreak
 let importStatus: ReconImport
@@ -155,6 +157,7 @@ const json = (body: unknown) =>
 
 beforeEach(() => {
   fakeBrowser.reset('/ops/reconciliation')
+  open = { breaks: 1, amount: '75.00', net: '75.00' }
   role = 'ops_admin'
   record = unknown
   importStatus = fine
@@ -199,7 +202,7 @@ beforeEach(() => {
     }
     if (pathname.includes('/breaks/')) return json(record)
     if (pathname.endsWith('/breaks')) {
-      return json({ breaks: [unknown], nextCursor: null })
+      return json({ breaks: [unknown], nextCursor: null, open })
     }
     if (pathname.endsWith('/statements')) {
       return json({
@@ -259,6 +262,40 @@ describe('the days', () => {
       await screen.findByRole('link', { name: 'Unknown bank line' })
     ).toHaveAttribute('href', `/ops/reconciliation/breaks/${id(3)}`)
     expect(fakeBrowser.search).toContain('view=breaks')
+  })
+})
+
+describe('the breaks', () => {
+  const toolbar = async (search = 'view=breaks') => {
+    fakeBrowser.reset('/ops/reconciliation', search)
+    show(<ReconciliationView />)
+    await screen.findByRole('link', { name: 'Unknown bank line' })
+    return screen.queryByText(/open breaks?/)?.textContent
+  }
+
+  it.each<[string, OpenTotal, string | undefined]>([
+    [
+      'as the overview does, and as the days add them up',
+      { breaks: 2, amount: '76.00', net: '74.00' },
+      '$76.00 in 2 open breaks, +$74.00 net',
+    ],
+    [
+      'once, when they all go one way',
+      { breaks: 1, amount: '1.00', net: '-1.00' },
+      '$1.00 in 1 open break',
+    ],
+    [
+      'not at all, without any',
+      { breaks: 0, amount: '0.00', net: '0.00' },
+      undefined,
+    ],
+  ])('say what the open ones come to: %s', async (_, total, words) => {
+    open = total
+    expect(await toolbar()).toBe(words)
+  })
+
+  it('say it of all of them, so not over a list that is narrowed', async () => {
+    expect(await toolbar('view=breaks&type=unknown_at_bank')).toBeUndefined()
   })
 })
 

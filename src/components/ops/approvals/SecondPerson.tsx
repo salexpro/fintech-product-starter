@@ -1,8 +1,7 @@
 'use client'
 
+import { AppLink as Link } from '~components/app/AppLink'
 import { formatTime } from '~components/ops/format'
-import Link from 'next/link'
-
 import { Notice } from '~components/ops/record/parts'
 import { TEXT_LINK } from '~components/ops/text-link'
 import type { GateAnswer } from '~domain/ops/gate'

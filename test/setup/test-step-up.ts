@@ -12,7 +12,7 @@ const REQUESTS: Partial<Record<StepUpScope, ApprovedRequest>> = {
   'destination:add': {
     body: {
       label: 'Nobody',
-      address: `0x${'00'.repeat(20)}`,
+      address: `0x${'11'.repeat(20)}`,
       details: { heldBy: 'self_hosted', recipient: 'self' },
     },
   },

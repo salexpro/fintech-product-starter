@@ -41,9 +41,9 @@ const REJECT_OPTIONS = KYB_REJECT_REASON_CODES.map((value) => ({
   })`,
 }))
 
-/** The demo has no way back to a customer a visitor started. */
-const DEMO_DEAD_END =
-  'In the demo it ends there: nobody can go back to the applicant and make the change. Approve or reject to see a decision.'
+/** A business of the visitor's own has them behind it, and the demo's have nobody. */
+const DEMO_WHO_ANSWERS =
+  'In the demo, if you started this business, continue as it from the demo page and make the change. Nobody answers for the others: approve or reject those.'
 
 /**
  * Approve, ask for a change and reject, each closed with the gate's
@@ -138,7 +138,7 @@ export function KybActions({
           confirm: {
             title: 'Ask the applicant for a change?',
             description: `They are told which part to look at, and not who was flagged or why. They have thirty days to send it again.${
-              demo ? ` ${DEMO_DEAD_END}` : ''
+              demo ? ` ${DEMO_WHO_ANSWERS}` : ''
             }`,
             confirmLabel: 'Ask for it',
             note: {

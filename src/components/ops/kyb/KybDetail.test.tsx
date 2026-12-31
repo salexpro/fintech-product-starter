@@ -326,12 +326,14 @@ describe('KybDetail', () => {
   })
 
   it.each([true, false])(
-    'says that asking for a change ends there only in the demo (%s)',
+    'says who can make the change, only in the demo (%s)',
     async (demo) => {
       renderDetail(detailWith(), ['ops_reviewer'], demo)
       await userEvent.click(button('Ask for a change'))
       const dialog = await screen.findByRole('dialog')
-      const words = within(dialog).queryByText(/In the demo it ends there/)
+      const words = within(dialog).queryByText(
+        /In the demo, if you started this business/
+      )
       if (demo) expect(words).toBeVisible()
       else expect(words).toBeNull()
     }

@@ -13,7 +13,7 @@ import { FilterBar } from '~components/data/FilterBar'
 import { RecordTable } from '~components/data/RecordTable'
 import { formatListTime } from '~components/ops/format'
 import { customerHref, RowLink } from '~components/ops/list-parts'
-import { Toolbar } from '~components/ops/ListPage'
+import { Toolbar } from '~components/ops/Toolbar'
 import { CUSTOMER_STATUSES } from '~domain/customers/customer'
 import {
   CUSTOMER_SEARCH_HINT,
@@ -132,7 +132,7 @@ const columns: DataTableColumn<OpsCustomerSummary>[] = [
     onSmall: 'aside',
     cell: ({ status, verifiedAt }) => (
       <>
-        <StatusPill {...CUSTOMER_STATUS_PILLS[status]} />
+        <StatusPill quiet {...CUSTOMER_STATUS_PILLS[status]} />
         {!verifiedAt && (
           <span className="ml-2 hidden text-fg-muted sm:inline">
             Not verified

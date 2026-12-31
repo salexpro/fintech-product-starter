@@ -1,10 +1,10 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
 import { useState } from 'react'
 
 import { Badge, Button, DataTable, type DataTableColumn } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { useMe } from '~components/auth/use-me'
 import { ROLE_LABELS } from '~domain/authz/roles'
 import { errorMessage } from '~lib/api/errors'
@@ -105,6 +105,8 @@ export function UsersTable() {
             <Button
               size="sm"
               variant="ghost"
+              // Its words end where those of the column's head do
+              className="-mr-3"
               aria-label={`Change the roles of ${user.name}`}
               onClick={() => {
                 setSaved(null)
@@ -128,8 +130,8 @@ export function UsersTable() {
           !saved
             ? 'sr-only'
             : saved.approvalId
-              ? 'border-b border-border bg-surface-muted px-4 py-2.5 text-body-sm text-fg'
-              : 'border-b border-border bg-success-10 px-4 py-2.5 text-body-sm text-success-100'
+              ? 'border-b border-border bg-surface-muted px-4 py-3 text-body-sm text-fg'
+              : 'border-b border-border bg-success-10 px-4 py-3 text-body-sm text-success-100'
         }
       >
         {saved &&

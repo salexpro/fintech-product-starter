@@ -1,6 +1,5 @@
-import Link from 'next/link'
-
 import { shortenId, type DataTableLinkProps } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 
 import { formatTime, waitedSince } from './format'
 

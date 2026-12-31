@@ -119,7 +119,7 @@ export function FilterBar<Shape extends UrlShape>({
                 index === selects.length - 1 && index % 2 === 0 && 'col-span-2'
               )}
             >
-              <span className="flex min-w-0 items-baseline gap-1.5">
+              <span className="flex min-w-0 items-baseline gap-2">
                 {!saysItself(chosen?.label ?? '') && (
                   <span className="shrink-0 text-fg-subtle">
                     {filter.label}

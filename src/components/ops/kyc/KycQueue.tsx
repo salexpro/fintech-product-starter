@@ -3,7 +3,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 
-import { Button, StatusPill, type DataTableColumn } from '@acme/ui'
+import { Badge, Button, StatusPill, type DataTableColumn } from '@acme/ui'
+import { Toolbar } from '~components/ops/Toolbar'
 import {
   RESIDENCE_COUNTRY_LABELS,
   type ResidenceCountry,
@@ -12,7 +13,6 @@ import { FilterBar } from '~components/data/FilterBar'
 import { RecordTable } from '~components/data/RecordTable'
 import { formatListTime } from '~components/ops/format'
 import { RowLink, Waited } from '~components/ops/list-parts'
-import { Toolbar } from '~components/ops/ListPage'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import {
@@ -63,7 +63,17 @@ const columnsFor = (queue: boolean): DataTableColumn<KycApplication>[] => [
     id: 'applicant',
     header: 'Applicant',
     width: '14rem',
-    cell: applicantName,
+    cell: (application) =>
+      application.answers.politicallyExposed ? (
+        <span className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+          {applicantName(application)}{' '}
+          <Badge tone="warning" size="sm">
+            Politically exposed
+          </Badge>
+        </span>
+      ) : (
+        applicantName(application)
+      ),
   },
   {
     id: 'country',
@@ -88,7 +98,7 @@ const columnsFor = (queue: boolean): DataTableColumn<KycApplication>[] => [
           header: 'State',
           width: '9rem',
           onSmall: 'aside',
-          cell: ({ state }) => <StatusPill {...KYC_STATE_PILLS[state]} />,
+          cell: ({ state }) => <StatusPill quiet {...KYC_STATE_PILLS[state]} />,
         },
         {
           id: 'outcome',
@@ -111,7 +121,7 @@ const columnsFor = (queue: boolean): DataTableColumn<KycApplication>[] => [
 
 /**
  * The identity applications, a page at a time. By default the queue:
- * the applications the provider could not decide, the longest waiting
+ * the applications that wait for a reviewer, the longest waiting
  * first. The filter bar shows another state or all of them, and finds
  * one application by its id. The filters and the page's cursor are in
  * the query string, so a list is a link and Back returns to the one
@@ -145,8 +155,7 @@ export function KycQueue() {
     : queue
       ? {
           title: 'Nothing waits for a reviewer',
-          description:
-            'An application the provider cannot decide shows up here.',
+          description: 'An application that needs a reviewer shows up here.',
         }
       : {
           title: 'No application is in this state',

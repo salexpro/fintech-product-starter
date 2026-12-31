@@ -1,9 +1,9 @@
 'use client'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import Link from 'next/link'
 
 import { Badge, Button, Card, ContentState, Skeleton } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { opsAction, OpsActions } from '~components/ops/OpsAction'
 import { ALERT_GATE_MESSAGES } from '~domain/alerts/gate'
 import { durationInWords } from '~domain/shared/time-words'

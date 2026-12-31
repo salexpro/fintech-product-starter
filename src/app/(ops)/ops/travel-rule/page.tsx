@@ -1,9 +1,11 @@
+import { GET as readList } from '~app/api/ops/v1/travel-rule/route'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { DemoQueueNote } from '~components/demo/DemoQueueNote'
 import { TravelRuleQueue } from '~components/ops/travel-rule/TravelRuleQueue'
 import { ListPage } from '~components/ops/ListPage'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
+import { asks } from '~server/pages/ask'
 
 export const metadata = getMeta({
   title: 'Travel Rule',
@@ -21,6 +23,12 @@ export default async function TravelRulePage() {
 
   return (
     <ListPage
+      // What the list asks for without a filter, which is how it opens
+      seeds={[
+        asks(readList, '/api/ops/v1/travel-rule', {
+          params: { query: { state: 'in_review' } },
+        }),
+      ]}
       title="Travel Rule"
       about={
         canDecide

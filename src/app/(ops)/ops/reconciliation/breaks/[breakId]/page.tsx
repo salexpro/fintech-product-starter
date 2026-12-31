@@ -1,9 +1,12 @@
 import { notFound } from 'next/navigation'
 
+import { GET as readRecord } from '~app/api/ops/v1/reconciliation/breaks/[breakId]/route'
 import { AreaNotice } from '~components/app/AreaNotice'
+import { OpsData } from '~components/ops/OpsData'
 import { BreakDetail } from '~components/ops/reconciliation/BreakDetail'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
+import { asks } from '~server/pages/ask'
 
 export const metadata = getMeta({
   title: 'Break',
@@ -25,5 +28,15 @@ export default async function BreakPage({
   if (!access.permissions.includes('ops:recon:read')) {
     return <AreaNotice kind="no_permission" />
   }
-  return <BreakDetail breakId={breakId} />
+  return (
+    <OpsData
+      seeds={[
+        asks(readRecord, '/api/ops/v1/reconciliation/breaks/{breakId}', {
+          params: { path: { breakId } },
+        }),
+      ]}
+    >
+      <BreakDetail breakId={breakId} />
+    </OpsData>
+  )
 }

@@ -25,5 +25,8 @@ export default async function CustomerPage({
   if (!access.permissions.includes('ops:customers:read')) {
     return <AreaNotice kind="no_permission" />
   }
+  // Its data does not come with the page. The API writes down who looked at a
+  // customer, and a page is also drawn for somebody who only stops at a link
+  // to it (AppLink). So it is asked for once the page is really open.
   return <CustomerDetail customerId={customerId} />
 }

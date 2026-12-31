@@ -1,9 +1,11 @@
+import { GET as readList } from '~app/api/ops/v1/kyb/applications/route'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { DemoQueueNote } from '~components/demo/DemoQueueNote'
 import { KybQueue } from '~components/ops/kyb/KybQueue'
 import { ListPage } from '~components/ops/ListPage'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
+import { asks } from '~server/pages/ask'
 
 export const metadata = getMeta({
   title: 'Business reviews',
@@ -21,6 +23,21 @@ export default async function BusinessReviewsPage() {
 
   return (
     <ListPage
+      // What the list asks for without a filter, which is how it opens
+      seeds={[
+        asks(
+          readList,
+          '/api/ops/v1/kyb/applications',
+          { params: { query: { state: 'in_review' } } },
+          (data) => ({
+            queryKey: [
+              'listKybApplications',
+              { state: 'in_review', id: null, cursor: null },
+            ],
+            data,
+          })
+        ),
+      ]}
       title="Business reviews"
       about={
         canDecide

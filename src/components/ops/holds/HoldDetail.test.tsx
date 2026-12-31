@@ -32,7 +32,8 @@ import type { Me } from '~lib/api/types'
 import { stepUpStore } from '~lib/auth/step-up-store'
 import { registerStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
 
-import { detailRows, HoldDetail } from './HoldDetail'
+import { detailRows } from './CheckFound'
+import { HoldDetail } from './HoldDetail'
 import {
   holdQueryOptions,
   type Hold,
@@ -90,6 +91,7 @@ const openHold: Hold = {
   version: 1,
   providerReference: 'mock_scr_1',
   details: { provider: { matched: 'magic_amount' } },
+  declared: null,
   customer: {
     id: 'c0ffee00-0000-4000-8000-000000000001',
     userId: 'user_jordan',
@@ -406,12 +408,12 @@ describe('detailRows', () => {
     ])
     expect(detailRows({ provider: { matched: 'magic_amount' } })).toEqual([
       {
-        label: 'Provider matched',
+        label: 'Matched',
         text: 'An amount the mock provider always holds',
       },
     ])
     expect(detailRows({ provider: { matched: 'something_new' } })).toEqual([
-      { label: 'Provider matched', text: 'something_new' },
+      { label: 'Matched', text: 'something_new' },
     ])
   })
 })
@@ -440,30 +442,127 @@ describe('HoldDetail: what the provider said', () => {
         limit: '10000.00',
       },
     })
-    expect(screen.getByText('Provider matched')).toBeVisible()
-    expect(screen.getByText('The other side of the movement')).toBeVisible()
-    expect(screen.getByText('Provider listed as')).toBeVisible()
+    expect(screen.getByText('Matched')).toBeVisible()
+    expect(
+      screen.getByText('The wallet or bank account on the other side')
+    ).toBeVisible()
+    expect(screen.getByText('On the list as')).toBeVisible()
     expect(screen.getByText('Entry C')).toBeVisible()
     expect(screen.getByText('Limit')).toBeVisible()
     expect(document.body.textContent).not.toMatch(/[{}"]/)
   })
 })
 
+const watched: Hold = {
+  ...openHold,
+  reason: 'SCREENING_COUNTERPARTY_WATCHED',
+  reasonLabel: 'Watched counterparty',
+  counterparty: { kind: 'chain_address', reference: '0xbad0...0001' },
+  details: {
+    provider: {
+      matched: 'counterparty',
+      list: 'fraud_reports',
+      listedAs: 'Example Giveaway',
+    },
+  },
+  declared: {
+    heldBy: 'provider',
+    providerName: 'Harbor Demo Exchange',
+    recipient: 'self',
+    recipientName: null,
+  },
+}
+
+describe('HoldDetail: a watch list match', () => {
+  const TRUE_MATCH = /If the match is true, do not reject this hold/
+
+  it('says above the buttons what to do with a true one, and leads to the account', () => {
+    renderDetail(watched)
+    const notice = screen.getByText(TRUE_MATCH)
+    expect(notice).toHaveTextContent(
+      'a rejection gives the money back to the customer. Leave it open, so the money stays locked.'
+    )
+    expect(
+      notice.compareDocumentPosition(rejectButton()) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      within(notice).getByRole('link', { name: "the customer's account" })
+    ).toHaveAttribute('href', `/ops/customers/${watched.customer.id}`)
+  })
+
+  it('puts who is on the list next to whose wallet it is, as the customer said', () => {
+    renderDetail(watched)
+    expect(
+      screen.getByRole('region', { name: 'What the check found' })
+    ).toHaveTextContent(
+      "ListFraud reportsOn the list asExample GiveawayDeclared asJordan Lee's own account at Harbor Demo Exchange"
+    )
+  })
+
+  it('leaves the other side out when the customer never said whose it is', () => {
+    renderDetail({ ...watched, declared: null })
+    expect(screen.queryByText('Declared as')).toBeNull()
+  })
+
+  it.each([
+    ['held for another reason', openHold],
+    [
+      'decided',
+      {
+        ...watched,
+        state: 'rejected',
+        decision: decidedElsewhere.decision,
+        actions: decidedElsewhere.actions,
+      } satisfies Hold,
+    ],
+  ])('says nothing of a true match on one that was %s', (_, hold) => {
+    renderDetail(hold)
+    expect(screen.queryByText(TRUE_MATCH)).toBeNull()
+  })
+})
+
+describe('HoldDetail: whose wallet the money goes to', () => {
+  const own = {
+    heldBy: 'self_hosted',
+    providerName: null,
+    recipient: 'self',
+    recipientName: null,
+  } as const
+  const provider = { ...own, heldBy: 'provider' } as const
+  const other = { ...own, recipient: 'other' } as const
+
+  it.each([
+    ['their own wallet', own, "Jordan Lee's own wallet"],
+    [
+      'their account at a provider without a name',
+      provider,
+      "Jordan Lee's own account at another provider",
+    ],
+    [
+      'the account of somebody named',
+      {
+        ...other,
+        heldBy: 'provider',
+        providerName: 'Harbor Demo Exchange',
+        recipientName: 'Sam Rivers',
+      } as const,
+      "Sam Rivers' account at Harbor Demo Exchange",
+    ],
+    ['the wallet of somebody else', other, "Another person's wallet"],
+  ])('says on any hold: %s', (_, declared, words) => {
+    // Held by its amount: there is no list to compare it with
+    renderDetail({ ...openHold, declared })
+    expect(screen.getByRole('region', { name: 'Transfer' })).toHaveTextContent(
+      `Declared as${words}Held since`
+    )
+    expect(screen.getAllByText('Declared as')).toHaveLength(1)
+  })
+})
+
 describe('HoldDetail: at phone width', () => {
   // The test DOM has no layout, so this checks the classes that keep a
   // 320 px screen from scrolling sideways. The page was 412 px wide.
-  const listedAs = {
-    matched: 'counterparty',
-    listedAs: 'Demo watch list, entry C',
-  }
-  const watched: Hold = {
-    ...openHold,
-    reason: 'SCREENING_COUNTERPARTY_WATCHED',
-    reasonLabel: 'Watched counterparty',
-    counterparty: { kind: 'chain_address', reference: '0xbad0...0001' },
-    details: { provider: listedAs },
-  }
-
   it('breaks the reason code and the values that have no spaces', () => {
     renderDetail(watched)
     // Between its words, where a narrow screen needs a break: never
@@ -473,7 +572,7 @@ describe('HoldDetail: at phone width', () => {
     expect(reason).not.toHaveClass('break-all')
     expect(reason.querySelectorAll('wbr')).toHaveLength(2)
     for (const value of [
-      'Demo watch list, entry C',
+      'Example Giveaway',
       '0xbad0...0001',
       'jordan.lee@example.org',
     ]) {
@@ -636,8 +735,20 @@ describe('HoldDetail: a business refusal', () => {
 
 describe('HoldDetail: a decision that goes through', () => {
   it('shows the decided hold the server sent back', async () => {
-    fetchMock.mockResolvedValueOnce(json(decidedElsewhere))
-    renderDetail(openHold)
+    const declared = {
+      heldBy: 'self_hosted',
+      providerName: null,
+      recipient: 'other',
+      recipientName: 'Sam Rivers',
+    } as const
+    fetchMock.mockResolvedValueOnce(
+      json({
+        ...decidedElsewhere,
+        // The answer of a write is kept, so it has no name of anyone
+        declared: { ...declared, recipientName: null },
+      })
+    )
+    renderDetail({ ...openHold, declared })
 
     await rejectWith('Outside what the policy allows')
 
@@ -645,6 +756,7 @@ describe('HoldDetail: a decision that goes through', () => {
       await screen.findByText('Rejected. The money goes back to the customer.')
     ).toBeVisible()
     expect(rejectButton()).toBeDisabled()
+    expect(screen.getByText("Sam Rivers' wallet")).toBeVisible()
   })
 
   it.each([

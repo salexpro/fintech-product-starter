@@ -302,6 +302,42 @@ describe('KycDetail: what a reviewer reads', () => {
     expect(screen.queryByText(/calls for a closer look/)).toBeNull()
   })
 
+  it('says why it waits: first what they said of themselves, then the provider', () => {
+    const [draft, referred] = waiting.timeline
+    const cameFor = (reason: string, politicallyExposed: boolean) => {
+      const { unmount } = renderDetail({
+        ...waiting,
+        application: {
+          ...waiting.application,
+          answers: { ...waiting.application.answers, politicallyExposed },
+        },
+        timeline: [draft, { ...referred, reason, providerReason: null }],
+      })
+      const standing = screen.getByText(/It has waited since/).textContent
+      const found = screen.getByRole('region', {
+        name: 'What the provider found',
+      }).textContent
+      unmount()
+      return { standing, found }
+    }
+
+    const passed = cameFor('DECLARED_EXPOSED', true)
+    expect(passed.standing).toMatch(
+      /^They say they are politically exposed\. It has waited since/
+    )
+    expect(passed.found).toContain('The check passed.')
+    expect(passed.found).not.toContain('exposed')
+
+    const both = cameFor('FACE_NOT_MATCHED', true)
+    expect(both.standing).toMatch(
+      /^They say they are politically exposed\. The face does not match the photo in the document\. It has/
+    )
+    expect(both.found).toContain('The face does not match')
+
+    const { standing } = cameFor('DOCUMENT_UNREADABLE', false)
+    expect(standing).toMatch(/^The document could not be read\. It has waited/)
+  })
+
   it('tells every move on the timeline, with why and who', () => {
     renderDetail(rejectedElsewhere)
     const timeline = screen.getByRole('region', { name: 'Timeline' })
@@ -376,7 +412,7 @@ describe('KycDetail: actions the gate does not allow', () => {
     )
     expect(
       screen.getByText(
-        /^The provider asked for something this product has no question for\. It has waited since /
+        /^They say they are politically exposed\. The provider asked for something this product has no question for\. It has waited since /
       )
     ).toBeVisible()
     expect(

@@ -2,13 +2,13 @@
 
 import { queryOptions } from '@tanstack/react-query'
 
-import { ASSETS, isAssetCode } from '~domain/money/assets'
 import { $api, api } from '~lib/api/client'
 import { readPolicy } from '~lib/api/query-policy'
 import type { components, paths } from '~lib/api/schema.gen'
 
 export type Hold = components['schemas']['Hold']
 export type HoldSummary = components['schemas']['HoldSummary']
+export type DeclaredWallet = components['schemas']['DeclaredWallet']
 export type HoldState = components['schemas']['HoldState']
 export type HoldRejectNote = components['schemas']['HoldRejectNote']
 export type HoldActionAnswer = components['schemas']['HoldActionAnswer']
@@ -75,26 +75,6 @@ export const holdListQueryOptions = (page: HoldListPage) => {
     },
     ...readPolicy('listHolds'),
   })
-}
-
-/** How to write an amount of an asset: its symbol and its decimals. */
-export function amountDisplayOf(asset: string) {
-  if (!isAssetCode(asset)) return { currency: asset, minDecimals: 0 }
-  const known = ASSETS[asset]
-  return 'symbol' in known
-    ? { symbol: known.symbol, ...known.display }
-    : { currency: asset, ...known.display }
-}
-
-const dateTime = new Intl.DateTimeFormat('en-US', {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-})
-
-/** A time from the API, for people to read. */
-export function formatTime(iso: string): string {
-  const at = new Date(iso)
-  return Number.isNaN(at.getTime()) ? iso : dateTime.format(at)
 }
 
 /** Which way the money moves, in words for ops. */

@@ -1,6 +1,5 @@
-import Link from 'next/link'
-
 import { Badge } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { formatTime } from '~components/ops/format'
 import {
   actionWords,
@@ -91,9 +90,9 @@ function AuditTrailRow({
         </time>
       </div>
       {changes.length > 0 && (
-        <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-caption">
+        <dl className="flex flex-wrap gap-x-4 gap-y-1 text-caption">
           {changes.map((change) => (
-            <div key={change.field} className="flex min-w-0 gap-1.5">
+            <div key={change.field} className="flex min-w-0 gap-2">
               <dt className="shrink-0 text-fg-muted">{change.label}</dt>
               <dd className="min-w-0 [overflow-wrap:anywhere] text-fg">
                 <ChangeInWords

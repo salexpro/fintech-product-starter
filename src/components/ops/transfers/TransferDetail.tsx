@@ -1,10 +1,10 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
 import { useId, useState, type ReactNode } from 'react'
 
 import { AmountDisplay, Button, ShortId, StatusPill, Timeline } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { When } from '~components/app/When'
 import { ActionsSection } from '~components/ops/ActionsSection'
 import { AuditTrail } from '~components/ops/AuditTrail'

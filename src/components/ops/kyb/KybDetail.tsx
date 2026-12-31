@@ -119,7 +119,7 @@ function LookAt({ detail }: { detail: KybApplicationDetail }) {
   ].filter((point): point is string => Boolean(point))
 
   return points.length > 0 ? (
-    <ul className="flex list-disc flex-col gap-2 pl-5 text-body-sm text-fg">
+    <ul className="flex list-disc flex-col gap-2 pl-4 text-body-sm text-fg">
       {points.map((point) => (
         <li key={point}>{point}</li>
       ))}
@@ -173,7 +173,7 @@ function Changes({
   return (
     <Section title="Changed since it was last sent">
       {points.length > 0 ? (
-        <ul className="flex list-disc flex-col gap-2 pl-5 text-body-sm text-fg">
+        <ul className="flex list-disc flex-col gap-2 pl-4 text-body-sm text-fg">
           {points.map((point) => (
             <li key={point}>{point}</li>
           ))}

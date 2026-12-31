@@ -10,12 +10,12 @@ import {
   TabsTrigger,
   type DataTableColumn,
 } from '@acme/ui'
+import { Toolbar } from '~components/ops/Toolbar'
 import { CONVERSION_STATES } from '~domain/conversions/conversion'
 import { FilterBar } from '~components/data/FilterBar'
 import { RecordTable } from '~components/data/RecordTable'
 import { amountDisplayOf, formatListTime } from '~components/ops/format'
 import { CustomerName, RowLink } from '~components/ops/list-parts'
-import { Toolbar } from '~components/ops/ListPage'
 import { STUCK_LABELS } from '~components/ops/orders/record-parts'
 import { useUrlState, type UrlState } from '~lib/url-state'
 
@@ -87,6 +87,7 @@ const columns: DataTableColumn<OpsConversionSummary>[] = [
     cell: ({ state, stuck }) => (
       <>
         <StatusPill
+          quiet
           status={CONVERSION_STATE_PILLS[state]}
           label={CONVERSION_STATE_LABELS[state]}
         />

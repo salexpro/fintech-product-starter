@@ -23,6 +23,7 @@ import {
   RecordLayout,
   RecordPage,
 } from '~components/ops/record/RecordPage'
+import { CheckFound } from '~components/ops/holds/CheckFound'
 import { customerTransfersHref } from '~components/ops/transfers/transfers-query'
 
 import { ApprovalActions } from './ApprovalActions'
@@ -150,6 +151,9 @@ function ApprovalView({ approval }: { approval: Approval }) {
           )}
           {link && <MoreLink href={link.href}>{link.label}</MoreLink>}
         </Section>
+        {approval.hold && (
+          <CheckFound finding={approval.hold} customerName={aboutName} />
+        )}
       </RecordLayout>
     </>
   )

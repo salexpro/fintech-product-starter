@@ -12,6 +12,7 @@ import {
 } from 'vitest'
 
 import { fakeBrowser } from '~test/support/fake-navigation'
+import { rowsOf } from '~test/support/table-rows'
 
 import { HoldsQueue } from './HoldsQueue'
 import type { HoldState, HoldSummary } from './holds-query'
@@ -27,6 +28,8 @@ beforeAll(() => {
   Element.prototype.releasePointerCapture = () => {}
   Element.prototype.scrollIntoView = () => {}
 })
+
+const CUSTOMER = 'c0ffee00-0000-4000-8000-000000000001'
 
 const summary = (
   n: number,
@@ -44,7 +47,8 @@ const summary = (
     type: 'transfer',
     id: `b5d7c1e2-0000-4000-8000-${String(n).padStart(12, '0')}`,
   },
-  customerId: 'c0ffee00-0000-4000-8000-000000000001',
+  customerId: CUSTOMER,
+  customerName: 'Jordan Lee',
   direction: 'out',
   asset: 'USD',
   amount: `${100 + n}.66`,
@@ -117,7 +121,10 @@ beforeEach(() => {
   })
 })
 
-afterEach(() => fakeBrowser.restore())
+afterEach(() => {
+  fakeBrowser.restore()
+  vi.useRealTimers()
+})
 
 function renderQueue() {
   const client = new QueryClient({
@@ -135,6 +142,50 @@ async function choose(label: string, option: string) {
   await userEvent.click(screen.getByRole('combobox', { name: label }))
   await userEvent.click(await screen.findByRole('option', { name: option }))
 }
+
+describe('HoldsQueue: what a row says', () => {
+  beforeEach(() =>
+    vi.useFakeTimers({
+      now: new Date('2026-03-02T12:30:00.000Z'),
+      toFake: ['Date'],
+    })
+  )
+
+  it('says of an open one whose it is, why and for how long, and not that it is open', async () => {
+    renderQueue()
+    await screen.findByRole('link', { name: /101\.66/ })
+    expect(rowsOf(screen.getByRole('table')).slice(0, 2)).toEqual([
+      ['Amount', 'Direction', 'Customer', 'Why', 'Waiting'],
+      [
+        '$101.66',
+        'Going out',
+        'Jordan Lee',
+        'Provider asked for a review',
+        '3 hours',
+      ],
+    ])
+    const [customer] = screen.getAllByRole('link', { name: 'Jordan Lee' })
+    expect(customer).toHaveAttribute('href', `/ops/customers/${CUSTOMER}`)
+  })
+
+  it('says of a decided one how it ended and when', async () => {
+    fakeBrowser.reset('/ops/holds', 'state=decided')
+    renderQueue()
+    await screen.findByRole('link', { name: /104\.66/ })
+    const [headings, ...rows] = rowsOf(screen.getByRole('table'))
+    expect(headings).toEqual([
+      'Amount',
+      'Direction',
+      'Customer',
+      'Why',
+      'State',
+      'Decided',
+    ])
+    expect(rows.map((row) => row[4])).toEqual(['Released', 'Rejected'])
+    // In the time zone of the reader, without the year every row would repeat
+    expect(rows[0][5]).toMatch(/^Mar \d, \d+:00 [AP]M$/)
+  })
+})
 
 describe('HoldsQueue: the filters in the URL', () => {
   it('shows the open holds, the longest waiting first, on the plain path', async () => {

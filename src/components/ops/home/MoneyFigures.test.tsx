@@ -11,7 +11,7 @@ const money: Required<OpsMoney> = {
     days: [],
   },
   held: { now: '75.00', yesterday: '75.00' },
-  difference: { now: '12.34', yesterday: '0.00' },
+  difference: { now: '12.34', yesterday: '0.00', breaks: 2 },
 }
 
 /** Each figure as it reads, by the link that names it. */
@@ -45,7 +45,7 @@ describe('MoneyFigures', () => {
       ],
       ['Held for a person', '/ops/holds', '$75.00', 'Same as yesterday'],
       [
-        'Differences with the bank',
+        '2 differences with the bank',
         '/ops/reconciliation?view=breaks',
         '$12.34',
         '+$12.34 vs yesterday',
@@ -65,7 +65,19 @@ describe('MoneyFigures', () => {
     expect(figures().map(([label]) => label)).toEqual([
       'Money in today',
       'Money out today',
-      'Differences with the bank',
+      '2 differences with the bank',
     ])
+  })
+
+  it.each([
+    [0, 'Differences with the bank'],
+    [1, '1 difference with the bank'],
+  ])('counts the breaks the amount is in: %i', (breaks, label) => {
+    render(
+      <MoneyFigures
+        money={{ difference: { now: '0.00', yesterday: '0.00', breaks } }}
+      />
+    )
+    expect(figures().map(([name]) => name)).toEqual([label])
   })
 })

@@ -239,7 +239,7 @@ export function OutboxSwitches() {
 
   return (
     <div className="flex flex-col gap-6">
-      <Card>
+      <Card padding="none" className="gap-4 p-4">
         <CardHeader>
           <CardTitle as="h3">Emergency stop</CardTitle>
           <CardDescription>

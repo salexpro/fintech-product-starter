@@ -46,7 +46,9 @@ const COLUMNS: DataTableColumn<RecordEvent>[] = [
     header: 'Status',
     width: '7.5rem',
     onSmall: 'aside',
-    cell: (event) => <StatusPill {...OUTBOX_STATUS_PILLS[event.status]} />,
+    cell: (event) => (
+      <StatusPill quiet {...OUTBOX_STATUS_PILLS[event.status]} />
+    ),
   },
   {
     id: 'attempts',
@@ -110,7 +112,7 @@ export function Events({ events }: { events: readonly RecordEvent[] | null }) {
         minHeight={0}
       />
       {earlier > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
           <p className={MUTED}>
             {earlier === 1
               ? 'One earlier event is done.'

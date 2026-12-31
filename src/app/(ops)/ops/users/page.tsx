@@ -1,8 +1,10 @@
+import { GET as readList } from '~app/api/ops/v1/users/route'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { ListPage } from '~components/ops/ListPage'
 import { UsersTable } from '~components/ops/UsersTable'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
+import { asks } from '~server/pages/ask'
 
 export const metadata = getMeta({
   title: 'Users',
@@ -19,6 +21,7 @@ export default async function UsersPage() {
   }
   return (
     <ListPage
+      seeds={[asks(readList, '/api/ops/v1/users')]}
       title="Users"
       about={
         access.permissions.includes('ops:roles:assign')

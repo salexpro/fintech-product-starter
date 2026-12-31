@@ -1,7 +1,8 @@
-import Link from 'next/link'
 import { useId, type ReactNode } from 'react'
+import { Info, TriangleAlert } from 'lucide-react'
 
 import { Card, cn } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { Code } from '~components/ops/Code'
 import { formatTime, waitedSince } from '~components/ops/format'
 
@@ -36,17 +37,25 @@ export function Notice({
   tone?: 'info' | 'warning'
   children: ReactNode
 }) {
+  const Icon = tone === 'warning' ? TriangleAlert : Info
   return (
-    <p
+    // No box: it stands in a card already. The icon marks it.
+    <div
       className={cn(
-        'rounded-control px-4 py-3 text-body-sm',
-        tone === 'warning'
-          ? 'bg-warning-10 text-warning-100'
-          : 'bg-surface-muted text-fg'
+        'flex gap-2 text-body-sm',
+        tone === 'warning' ? 'text-warning-100' : 'text-fg'
       )}
     >
-      {children}
-    </p>
+      <span
+        className={cn(
+          'flex h-lh shrink-0 items-center',
+          tone === 'info' && 'text-fg-muted'
+        )}
+      >
+        <Icon aria-hidden className="size-4" />
+      </span>
+      <p className="min-w-0">{children}</p>
+    </div>
   )
 }
 
@@ -90,7 +99,7 @@ export function Section({
         <h2
           id={id}
           tabIndex={headingId ? -1 : undefined}
-          className="rounded-control text-h4 text-fg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="rounded-control text-h4 text-fg outline-none focus-visible:ring-2 focus-visible:ring-ring in-data-aside:text-label"
         >
           {title}
         </h2>
@@ -118,7 +127,7 @@ export function Facts({
   return (
     <dl
       className={cn(
-        'grid grid-cols-[var(--fact,6.5rem)_minmax(0,1fr)] content-start gap-x-3 gap-y-2.5 text-body-sm',
+        'grid grid-cols-[var(--fact,6.5rem)_minmax(0,1fr)] content-start gap-x-3 gap-y-2 text-body-sm',
         className
       )}
     >
@@ -189,7 +198,10 @@ export function InWords({
       {code && (
         <>
           {' '}
-          <Code className="ml-0.5 text-caption text-fg-subtle">{code}</Code>
+          {/* In one piece, so it goes to the next line before it breaks */}
+          <Code className="inline-block max-w-full text-caption text-fg-subtle">
+            {code}
+          </Code>
         </>
       )}
     </>

@@ -60,7 +60,7 @@ export const CUSTOMER_GATE_MESSAGES = {
   CUSTOMER_FREEZE_NOT_PERMITTED:
     'Your role can look at customers but cannot freeze an account.',
   CUSTOMER_UNFREEZE_NOT_PERMITTED:
-    'Only an admin can ask to let a frozen account go on.',
+    'Only an admin can ask to unfreeze an account.',
   CUSTOMER_OWN_RECORD:
     'This is your own account. Someone else in ops has to decide about it.',
 } as const satisfies Partial<Record<CustomerGateReason, string>>

@@ -1,7 +1,6 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
 
 import {
   AmountDisplay,
@@ -10,6 +9,7 @@ import {
   StatusPill,
   type DataTableColumn,
 } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { amountDisplayOf } from '~components/ops/format'
 import { RowLink } from '~components/ops/list-parts'
 import { MUTED, Section } from '~components/ops/record/parts'
@@ -54,7 +54,7 @@ const breakColumns: DataTableColumn<ReconBreakSummary>[] = [
     header: 'State',
     width: '8rem',
     onSmall: 'aside',
-    cell: (row) => <StatusPill {...BREAK_PILLS[row.state]} />,
+    cell: (row) => <StatusPill quiet {...BREAK_PILLS[row.state]} />,
   },
 ]
 

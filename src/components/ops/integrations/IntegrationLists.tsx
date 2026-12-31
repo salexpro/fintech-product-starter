@@ -31,7 +31,7 @@ const keyColumns: DataTableColumn<ApiKey>[] = [
     header: 'State',
     width: '8rem',
     onSmall: 'aside',
-    cell: (key) => <StatusPill {...KEY_STATE_PILLS[key.state]} />,
+    cell: (key) => <StatusPill quiet {...KEY_STATE_PILLS[key.state]} />,
   },
   {
     id: 'used',
@@ -106,7 +106,7 @@ const endpointColumns: DataTableColumn<WebhookEndpoint>[] = [
     width: '8rem',
     onSmall: 'aside',
     cell: (endpoint) => (
-      <StatusPill {...ENDPOINT_STATUS_PILLS[endpoint.status]} />
+      <StatusPill quiet {...ENDPOINT_STATUS_PILLS[endpoint.status]} />
     ),
   },
   {

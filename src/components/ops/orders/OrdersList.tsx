@@ -10,13 +10,13 @@ import {
   TabsTrigger,
   type DataTableColumn,
 } from '@acme/ui'
+import { Toolbar } from '~components/ops/Toolbar'
 import { INSTRUMENTS } from '~domain/money/assets'
 import { ORDER_STATES } from '~domain/orders/order'
 import { FilterBar } from '~components/data/FilterBar'
 import { RecordTable } from '~components/data/RecordTable'
 import { amountDisplayOf, formatListTime } from '~components/ops/format'
 import { CustomerName, RowLink } from '~components/ops/list-parts'
-import { Toolbar } from '~components/ops/ListPage'
 import { useUrlState, type UrlState } from '~lib/url-state'
 
 import {
@@ -83,6 +83,7 @@ const columns: DataTableColumn<OpsOrderSummary>[] = [
     cell: ({ state, stuck }) => (
       <>
         <StatusPill
+          quiet
           status={ORDER_STATE_PILLS[state]}
           label={ORDER_STATE_LABELS[state]}
         />

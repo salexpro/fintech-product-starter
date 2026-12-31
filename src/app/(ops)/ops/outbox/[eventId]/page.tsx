@@ -1,9 +1,12 @@
 import { notFound } from 'next/navigation'
 
+import { GET as readRecord } from '~app/api/ops/v1/outbox/events/[eventId]/route'
 import { AreaNotice } from '~components/app/AreaNotice'
+import { OpsData } from '~components/ops/OpsData'
 import { OutboxEventDetail } from '~components/ops/outbox/OutboxEventDetail'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
+import { asks } from '~server/pages/ask'
 
 export const metadata = getMeta({
   title: 'Outbox event',
@@ -25,5 +28,15 @@ export default async function OutboxEventPage({
   if (!access.permissions.includes('ops:outbox:read')) {
     return <AreaNotice kind="no_permission" />
   }
-  return <OutboxEventDetail eventId={eventId.toLowerCase()} />
+  return (
+    <OpsData
+      seeds={[
+        asks(readRecord, '/api/ops/v1/outbox/events/{eventId}', {
+          params: { path: { eventId: eventId.toLowerCase() } },
+        }),
+      ]}
+    >
+      <OutboxEventDetail eventId={eventId.toLowerCase()} />
+    </OpsData>
+  )
 }

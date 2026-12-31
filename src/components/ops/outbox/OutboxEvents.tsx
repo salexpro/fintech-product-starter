@@ -4,13 +4,13 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 
 import { ShortId, StatusPill, type DataTableColumn } from '@acme/ui'
+import { Toolbar } from '~components/ops/Toolbar'
 import { isEventType } from '~domain/outbox/events'
 import { eventTypeWords } from '~domain/outbox/words'
 import { FilterBar } from '~components/data/FilterBar'
 import { RecordTable } from '~components/data/RecordTable'
 import { formatListTime } from '~components/ops/format'
 import { RowLink } from '~components/ops/list-parts'
-import { Toolbar } from '~components/ops/ListPage'
 import { InWords } from '~components/ops/record/parts'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
@@ -99,7 +99,9 @@ const columns: DataTableColumn<OutboxEventSummary>[] = [
     header: 'Status',
     width: '8rem',
     onSmall: 'aside',
-    cell: (event) => <StatusPill {...OUTBOX_STATUS_PILLS[event.status]} />,
+    cell: (event) => (
+      <StatusPill quiet {...OUTBOX_STATUS_PILLS[event.status]} />
+    ),
   },
   {
     id: 'attempts',

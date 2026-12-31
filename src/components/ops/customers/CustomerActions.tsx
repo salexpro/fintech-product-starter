@@ -111,25 +111,25 @@ export function CustomerActions({
 
   const unfreeze = opsAction({
     id: 'unfreeze' satisfies CustomerOpsAction,
-    label: 'Ask to let it go on',
+    label: 'Ask to unfreeze',
     description:
-      'Let the account go on. It takes two people: one asks, and someone else approves. No payment goes out by it: what was stopped waits for a decision of its own.',
+      'Unfreezing takes two people: one asks, and someone else approves. It sends nothing: each payment that was stopped waits for a decision of its own.',
     gate: gateWhileAsked(customer.actions.unfreeze, approval),
     operationId: 'unfreezeCustomer',
     confirm: {
-      title: `Ask to let the account of ${customerLabel(customer)} go on?`,
+      title: `Ask to unfreeze the account of ${customerLabel(customer)}?`,
       description: `They could send money out again. What was stopped stays stopped. ${ASK_LINE}`,
       note: {
-        label: 'Why it may go on',
+        label: 'Why it can be unfrozen',
         placeholder: 'Choose a reason',
         options: UNFREEZE_OPTIONS,
-        missing: 'Choose why it may go on.',
+        missing: 'Choose why it can be unfrozen.',
       },
     },
     send: ({ expectedVersion, note }, header) =>
       approving(
         accountApproval(
-          'Ask to let an account go on',
+          'Ask to unfreeze an account',
           customer,
           UNFREEZE_REASON_LABELS[note]
         ),
@@ -147,7 +147,7 @@ export function CustomerActions({
   return (
     <div className="flex flex-col gap-4">
       {approval.pending && (
-        <SecondPersonNotice approval={approval} what="Letting it go on" />
+        <SecondPersonNotice approval={approval} what="Unfreezing the account" />
       )}
       <OpsActions
         record={customer}

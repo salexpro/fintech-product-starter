@@ -1,9 +1,13 @@
 import { notFound } from 'next/navigation'
 
+import { GET as readMore } from '~app/api/ops/v1/webhooks/[endpointId]/deliveries/route'
+import { GET as readRecord } from '~app/api/ops/v1/webhooks/[endpointId]/route'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { WebhookEndpointDetail } from '~components/ops/integrations/WebhookEndpointDetail'
+import { OpsData } from '~components/ops/OpsData'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
+import { asks } from '~server/pages/ask'
 
 export const metadata = getMeta({
   title: 'Webhook endpoint',
@@ -25,5 +29,18 @@ export default async function Page({
   if (!access.permissions.includes('ops:integrations:read')) {
     return <AreaNotice kind="no_permission" />
   }
-  return <WebhookEndpointDetail endpointId={endpointId} />
+  return (
+    <OpsData
+      seeds={[
+        asks(readRecord, '/api/ops/v1/webhooks/{endpointId}', {
+          params: { path: { endpointId } },
+        }),
+        asks(readMore, '/api/ops/v1/webhooks/{endpointId}/deliveries', {
+          params: { path: { endpointId }, query: {} },
+        }),
+      ]}
+    >
+      <WebhookEndpointDetail endpointId={endpointId} />
+    </OpsData>
+  )
 }

@@ -150,7 +150,8 @@ function Attention({ now }: { now?: () => Date }) {
  * The home of the ops console, where a shift starts: how money moves today
  * next to yesterday, and then what needs a person, the most urgent first.
  *
- * The two parts load by themselves, so the list does not wait for the sums.
+ * Both come with the page. After that the two parts ask by themselves, so
+ * the list does not wait for the sums.
  * Nothing about the person who looks is in either (src/server/ops).
  */
 export function OpsHome({ now }: { now?: () => Date } = {}) {

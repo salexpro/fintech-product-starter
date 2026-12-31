@@ -1,7 +1,6 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
 
 import {
   ContentState,
@@ -9,6 +8,7 @@ import {
   Skeleton,
   type DataTableColumn,
 } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { InWords } from '~components/ops/record/parts'
 import { TEXT_LINK } from '~components/ops/text-link'
 import { eventTypeWords } from '~domain/outbox/words'
@@ -107,7 +107,7 @@ export function OutboxOverview() {
             {TILES.map((tile) => (
               <div
                 key={tile.key}
-                className="flex flex-col gap-1 bg-surface px-4 py-3.5 sm:px-5"
+                className="flex flex-col gap-1 bg-surface p-4"
               >
                 <dt className="text-body-sm text-fg-muted">{tile.label}</dt>
                 <dd

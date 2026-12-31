@@ -51,6 +51,13 @@ function Who({ customer }: { customer: OpsCustomer }) {
             </Badge>
           )}
         </Fact>
+        {application?.politicallyExposed && (
+          <Fact label="Politically exposed">
+            <Badge tone="warning" size="sm">
+              Yes
+            </Badge>
+          </Fact>
+        )}
         <Fact label="Second factor">{user.secondFactor ? 'On' : 'Off'}</Fact>
         <Fact label="Since" at={customer.createdAt} />
         <Fact label="Customer id">

@@ -16,13 +16,13 @@ import {
   TabsTrigger,
   type DataTableColumn,
 } from '@acme/ui'
+import { Toolbar } from '~components/ops/Toolbar'
 import { opsListOrderOf, type OpsListOrder } from '~domain/transfers/ops-list'
 import { TRANSFER_STATES, type TransferState } from '~domain/transfers/states'
 import { FilterBar } from '~components/data/FilterBar'
 import { RecordTable } from '~components/data/RecordTable'
 import { amountDisplayOf, formatListTime } from '~components/ops/format'
 import { CustomerName, RowLink, Waited } from '~components/ops/list-parts'
-import { Toolbar } from '~components/ops/ListPage'
 import {
   defineUrlState,
   useUrlState,
@@ -191,7 +191,11 @@ function columnsOf(view: View): Column[] {
       const reason = reasonOf(transfer)
       return (
         <>
-          <StatusPill {...TRANSFER_STATE_PILLS[transfer.state]} />
+          {/* Nothing that is stuck is where it should be, settled or not */}
+          <StatusPill
+            quiet={view !== 'stuck'}
+            {...TRANSFER_STATE_PILLS[transfer.state]}
+          />
           {reason && (
             <span
               title={reason}

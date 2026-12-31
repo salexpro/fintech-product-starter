@@ -1,9 +1,12 @@
 import { notFound } from 'next/navigation'
 
+import { GET as readRecord } from '~app/api/ops/v1/orders/[orderId]/route'
 import { AreaNotice } from '~components/app/AreaNotice'
+import { OpsData } from '~components/ops/OpsData'
 import { OrderDetail } from '~components/ops/orders/OrderDetail'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
+import { asks } from '~server/pages/ask'
 
 export const metadata = getMeta({
   title: 'Order',
@@ -25,5 +28,15 @@ export default async function OrderPage({
   if (!access.permissions.includes('ops:orders:read')) {
     return <AreaNotice kind="no_permission" />
   }
-  return <OrderDetail orderId={orderId} />
+  return (
+    <OpsData
+      seeds={[
+        asks(readRecord, '/api/ops/v1/orders/{orderId}', {
+          params: { path: { orderId } },
+        }),
+      ]}
+    >
+      <OrderDetail orderId={orderId} />
+    </OpsData>
+  )
 }

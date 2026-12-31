@@ -137,11 +137,6 @@ const isGivenUp = (
 ): problem is Extract<Waiting, { subject: GivenUpQueue }> =>
   (GIVEN_UP_QUEUES as readonly string[]).includes(problem.subject)
 
-const list = (values: readonly number[]) =>
-  values.length < 2
-    ? values.join('')
-    : `${values.slice(0, -1).join(', ')} and ${values.at(-1)}`
-
 const since = (at: Date | null) => (at ? ` since ${utcTimeInWords(at)}` : '')
 
 function stoppedWords({ subject, since: at }: Problem): AlertWords {
@@ -266,7 +261,7 @@ function wordsOf(problem: Problem): AlertWords {
       const window = hours === 1 ? 'hour' : `${hours} hours`
       return {
         ...FLOW_WORDS[problem.subject],
-        detail: `Nothing has come through${since(problem.since)}. In the same ${window} of the last ${before.length} weeks, at least ${list(before)} came through.`,
+        detail: `Nothing has come through${since(problem.since)}. In each of the last ${before.length} weeks, at least ${Math.min(...before)} came through in the same ${window}.`,
         todo: 'Ask the provider whether it has a problem. Then look at the newest ones in the list, and see where they stop.',
       }
     }

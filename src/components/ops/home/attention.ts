@@ -160,7 +160,7 @@ export function attentionItems(
     lines.push({
       id: 'travel-rule',
       name: 'Travel Rule reviews',
-      why: 'Who receives these sends has to be looked at.',
+      why: 'Check who receives these payments.',
       count: overview.travelRuleReviews.waiting,
       oldestAt: overview.travelRuleReviews.oldestAt,
       by: 'travel_rule',
@@ -183,7 +183,7 @@ export function attentionItems(
     lines.push({
       id: 'identity-reviews',
       name: 'Identity reviews',
-      why: 'The provider could not decide about these people.',
+      why: 'These people need a reviewer.',
       count: overview.identityReviews.waiting,
       oldestAt: overview.identityReviews.oldestAt,
       by: { always: 'waiting' },

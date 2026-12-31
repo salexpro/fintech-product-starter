@@ -8,7 +8,7 @@ import { FilterBar } from '~components/data/FilterBar'
 import { RecordTable } from '~components/data/RecordTable'
 import { formatListTime } from '~components/ops/format'
 import { RowLink, Waited } from '~components/ops/list-parts'
-import { Toolbar } from '~components/ops/ListPage'
+import { Toolbar } from '~components/ops/Toolbar'
 import { RESIDENCE_COUNTRY_LABELS } from '~domain/onboarding/answers'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
@@ -82,7 +82,7 @@ const columnsFor = (
           header: 'State',
           width: '10rem',
           onSmall: 'aside',
-          cell: ({ state }) => <StatusPill {...KYB_STATE_PILLS[state]} />,
+          cell: ({ state }) => <StatusPill quiet {...KYB_STATE_PILLS[state]} />,
         },
         {
           id: 'applied',

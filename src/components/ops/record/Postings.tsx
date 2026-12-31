@@ -1,6 +1,5 @@
-import Link from 'next/link'
-
 import { AmountDisplay, cn } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { amountDisplayOf } from '~components/ops/format'
 import { journalKindWords } from '~domain/ledger/words'
 import type { components } from '~lib/api/schema.gen'
@@ -30,7 +29,7 @@ function Lines({ posting, first }: { posting: Posting; first: boolean }) {
               scope="col"
               className={cn(
                 'text-caption font-medium text-fg-muted',
-                index === 0 ? 'text-left' : 'w-[26%] text-right sm:w-36',
+                index === 0 ? 'text-left' : 'w-[30%] text-right sm:w-36',
                 first && 'pb-1'
               )}
             >
@@ -47,6 +46,8 @@ function Lines({ posting, first }: { posting: Posting; first: boolean }) {
             <AmountDisplay
               value={entry.amount}
               {...amountDisplayOf(entry.asset)}
+              // On a phone the code goes under a number it has no room behind
+              className="max-sm:whitespace-normal"
             />
           )
           return (

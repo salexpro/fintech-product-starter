@@ -6,7 +6,11 @@ import {
 import { moneyInWords } from '~components/ops/format'
 import type { StepUpApproval } from '~lib/auth/step-up-ui'
 
-import { COUNTERPARTY_KIND_LABELS, type Hold } from './holds-query'
+import {
+  COUNTERPARTY_KIND_LABELS,
+  type DeclaredWallet,
+  type Hold,
+} from './holds-query'
 
 /** The amount of a hold in a sentence: "$6,000.00", "250.00 ACUSD". */
 export const holdMoney = ({ asset, amount }: Pick<Hold, 'asset' | 'amount'>) =>
@@ -21,6 +25,26 @@ const otherSide = ({ counterparty }: Pick<Hold, 'counterparty'>): string =>
   counterparty
     ? `${COUNTERPARTY_KIND_LABELS[counterparty.kind]} ${counterparty.reference}`
     : 'Not named'
+
+const possessive = (name: string) =>
+  name.endsWith('s') ? `${name}'` : `${name}'s`
+
+/**
+ * Whose wallet the money goes to, as the customer said when they added the
+ * address: "Jordan Lee's own account at Harbor Demo Exchange".
+ */
+export function declaredWords(
+  { heldBy, providerName, recipient, recipientName }: DeclaredWallet,
+  customerName: string | null
+): string {
+  const whose =
+    recipient === 'self'
+      ? `${possessive(customerName ?? 'The customer')} own`
+      : possessive(recipientName ?? 'Another person')
+  return heldBy === 'self_hosted'
+    ? `${whose} wallet`
+    : `${whose} account at ${providerName ?? 'another provider'}`
+}
 
 /** Who the money comes from and where it goes, as labelled facts. */
 export function holdFacts(hold: Hold): { label: string; value: string }[] {

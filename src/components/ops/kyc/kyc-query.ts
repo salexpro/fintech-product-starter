@@ -5,6 +5,7 @@ import { queryOptions } from '@tanstack/react-query'
 import {
   DECLINE_REASONS,
   isDeclineReason,
+  REFERRAL_REASONS,
 } from '~domain/onboarding/application'
 import { $api, api } from '~lib/api/client'
 import { readPolicy } from '~lib/api/query-policy'
@@ -97,6 +98,8 @@ export const KYC_STATE_PILLS = {
 
 /** The reason codes the flow and the provider give, in words for staff. */
 const FLOW_REASONS: Record<string, string> = {
+  ...REFERRAL_REASONS,
+  DECLARED_EXPOSED: 'They say they are politically exposed.',
   REFERRED_TO_REVIEW:
     'The provider could not decide, and passed it to a reviewer.',
   INFO_REQUEST_UNKNOWN:

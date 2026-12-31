@@ -56,7 +56,7 @@ function heldWords({ held, unsettled }: CustomerLimits): string[] {
  * How much one customer may move, how far that is used, and the buttons that
  * put them on another level. For the page of a customer in the console.
  *
- * It loads by itself: give it the id, and the name for the window that asks
+ * It asks for itself: give it the id, and the name for the window that asks
  * for a code. A customer who cannot be read here, such as the person's own
  * account, is an error like any other.
  */
@@ -83,9 +83,12 @@ export function LevelCard({
         minHeight="16rem"
         loadingLabel="Loading the limits"
         loading={
-          <div className="flex flex-col gap-4">
-            <Skeleton className="h-5 w-2/3" />
-            <Skeleton className="h-32 w-full" />
+          // As tall as the limits of most customers, so what is under the
+          // card stays where it is
+          <div className="flex h-137 flex-col gap-6 sm:h-77">
+            <Skeleton className="h-11 w-2/3" />
+            <Skeleton className="flex-1" />
+            <Skeleton className="h-10 w-40" />
           </div>
         }
         error={{

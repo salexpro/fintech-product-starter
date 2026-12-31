@@ -1,31 +1,20 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
-import { useId } from 'react'
 import { z } from 'zod'
 
-import {
-  AmountDisplay,
-  Button,
-  Card,
-  DataTable,
-  StatusPill,
-  type DataTableColumn,
-  type DataTableLinkProps,
-} from '@acme/ui'
+import { Button, StatusPill, type DataTableColumn } from '@acme/ui'
+import { FilterBar } from '~components/data/FilterBar'
+import { RecordTable } from '~components/data/RecordTable'
+import { amountDisplayOf, formatListTime } from '~components/ops/format'
+import { CustomerName, RowLink, Waited } from '~components/ops/list-parts'
+import { Toolbar } from '~components/ops/Toolbar'
 import { HOLD_OPS_COPY } from '~domain/compliance/hold-copy'
 import { HOLD_REASONS } from '~domain/compliance/holds'
-import { CursorPager } from '~components/data/CursorPager'
-import { FilterBar } from '~components/data/FilterBar'
-import { errorMessage } from '~lib/api/errors'
-import { showsLoadError } from '~lib/api/polling'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import {
-  amountDisplayOf,
   DIRECTION_LABELS,
-  formatTime,
   HOLD_STATE_PILLS,
   holdListQueryOptions,
   type HoldListFilter,
@@ -81,46 +70,68 @@ function wordsFor(state: HoldListFilter, narrowed: boolean) {
   }
 }
 
-/** A row link that moves on the client, as the app's other links do. */
-function RowLink({ href, children, ...props }: DataTableLinkProps) {
-  return (
-    <Link href={href} {...props}>
-      {children}
-    </Link>
-  )
-}
-
-const columnsFor = (state: HoldListFilter): DataTableColumn<HoldSummary>[] => [
+/** The open ones say how long each has waited, and not that it is open. */
+const columnsFor = (open: boolean): DataTableColumn<HoldSummary>[] => [
   {
     id: 'amount',
     header: 'Amount',
-    cell: (hold) => (
-      <AmountDisplay value={hold.amount} {...amountDisplayOf(hold.asset)} />
-    ),
+    width: '9rem',
+    unit: 'ACUSD',
+    amount: (hold) => ({ value: hold.amount, ...amountDisplayOf(hold.asset) }),
   },
   {
     id: 'direction',
     header: 'Direction',
+    width: '6.5rem',
+    onSmall: 'line',
+    // The decided ones have a column more, and the reason needs the room
+    wideOnly: !open,
     cell: (hold) => DIRECTION_LABELS[hold.direction],
   },
-  { id: 'reason', header: 'Why', cell: (hold) => hold.reasonLabel },
   {
-    id: 'at',
-    header: state === 'open' ? 'Waiting since' : 'Decided',
-    numeric: true,
-    cell: (hold) =>
-      formatTime(
-        state === 'open' ? hold.openedAt : (hold.decidedAt ?? hold.openedAt)
-      ),
+    id: 'customer',
+    header: 'Customer',
+    width: '9rem',
+    onSmall: 'line',
+    cell: ({ customerId, customerName }) => (
+      <CustomerName id={customerId} name={customerName} />
+    ),
   },
   {
-    id: 'state',
-    header: 'State',
-    cell: (hold) => {
-      const pill = HOLD_STATE_PILLS[hold.state]
-      return <StatusPill status={pill.status} label={pill.label} />
-    },
+    id: 'reason',
+    header: 'Why',
+    grow: true,
+    cell: (hold) => hold.reasonLabel,
   },
+  ...(open
+    ? ([
+        {
+          id: 'waiting',
+          header: 'Waiting',
+          numeric: true,
+          width: '7rem',
+          cell: (hold) => <Waited since={hold.openedAt} />,
+        },
+      ] satisfies DataTableColumn<HoldSummary>[])
+    : ([
+        {
+          id: 'state',
+          header: 'State',
+          width: '7.5rem',
+          onSmall: 'aside',
+          cell: (hold) => (
+            <StatusPill quiet {...HOLD_STATE_PILLS[hold.state]} />
+          ),
+        },
+        {
+          id: 'decided',
+          header: 'Decided',
+          numeric: true,
+          width: '8.5rem',
+          onSmall: 'line',
+          cell: (hold) => formatListTime(hold.decidedAt ?? hold.openedAt),
+        },
+      ] satisfies DataTableColumn<HoldSummary>[])),
 ]
 
 /**
@@ -140,67 +151,39 @@ export function HoldsQueue() {
       cursor: filters.cursor,
     })
   )
-  const rows = holds.data?.holds ?? []
   const { caption, empty } = wordsFor(state, reason !== 'any')
-  const tableId = useId()
 
   return (
-    <div className="flex flex-col gap-4">
-      <FilterBar
-        state={filters}
-        label="Filter holds"
-        selects={[
-          { key: 'state', label: 'State', options: STATES },
-          { key: 'reason', label: 'Reason', options: REASONS },
-        ]}
-      />
-      <Card padding="none" className="overflow-hidden">
-        {/* A load that failed with holds on screen keeps them */}
-        {holds.isError && holds.data && (
-          <p className="px-4 pt-4 text-body-sm text-fg-muted">
-            The holds could not be loaded again. These are the ones loaded
-            before.
-          </p>
-        )}
-        <DataTable
-          id={tableId}
-          columns={columnsFor(state)}
-          rows={rows}
-          rowKey={(hold) => hold.id}
-          rowHref={(hold) => `/ops/holds/${hold.id}`}
-          linkAs={RowLink}
-          caption={caption}
-          loading={holds.isPending}
-          error={
-            showsLoadError(holds)
-              ? {
-                  title: 'The holds did not load',
-                  description: errorMessage(
-                    holds.error,
-                    'Try again in a moment.'
-                  ),
-                  onRetry: () => void holds.refetch(),
-                }
-              : null
-          }
-          empty={{
-            ...empty,
-            action: filters.filtered ? (
-              <Button variant="outline" onClick={() => filters.reset()}>
-                Clear filters
-              </Button>
-            ) : undefined,
-          }}
-        />
-        <CursorPager
+    <>
+      <Toolbar>
+        <FilterBar
           state={filters}
-          nextCursor={holds.data?.nextCursor}
-          loading={holds.isPending || holds.isPlaceholderData}
-          focusTarget={tableId}
-          label="Pages of holds"
-          className="border-t border-border p-4"
+          label="Filter holds"
+          selects={[
+            { key: 'state', label: 'State', options: STATES },
+            { key: 'reason', label: 'Reason', options: REASONS },
+          ]}
         />
-      </Card>
-    </div>
+      </Toolbar>
+      <RecordTable
+        what="holds"
+        query={holds}
+        rows={holds.data?.holds}
+        state={filters}
+        columns={columnsFor(state === 'open')}
+        rowKey={(hold) => hold.id}
+        rowHref={(hold) => `/ops/holds/${hold.id}`}
+        linkAs={RowLink}
+        caption={caption}
+        empty={{
+          ...empty,
+          action: filters.filtered ? (
+            <Button variant="outline" onClick={() => filters.reset()}>
+              Clear filters
+            </Button>
+          ) : undefined,
+        }}
+      />
+    </>
   )
 }

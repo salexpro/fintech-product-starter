@@ -258,12 +258,32 @@ describe('an account that is open', () => {
     )
   })
 
+  it('says that they are politically exposed, of nobody who did not say so', () => {
+    const { application, ...customer } = customerFor(admin)
+    const { unmount } = show({ ...customer, application })
+    expect(screen.queryByText('Politically exposed')).toBeNull()
+    unmount()
+    show({
+      ...customer,
+      application: { ...application!, politicallyExposed: true },
+    })
+    expect(card('Customer')).toHaveTextContent(/Politically exposedYes/)
+    expect(within(card('Customer')).getByText('Yes')).toHaveClass(
+      'bg-warning-10'
+    )
+  })
+
   it('names the person who signs in for a business', () => {
     show(
       customerFor(admin, {
         kind: 'business',
         name: 'Example Freight GmbH',
-        application: { type: 'kyb', id: transfer(1).id, state: 'approved' },
+        application: {
+          type: 'kyb',
+          id: transfer(1).id,
+          state: 'approved',
+          politicallyExposed: null,
+        },
       })
     )
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
@@ -533,9 +553,9 @@ describe('letting a frozen account go on', () => {
       within(account)
         .getAllByRole('button')
         .map((button) => button.textContent)
-    ).toEqual(['Ask to let it go on'])
+    ).toEqual(['Ask to unfreeze'])
     expect(account).toHaveTextContent(
-      /It takes two people: one asks, and someone else approves\. No payment goes out by it/
+      /Unfreezing takes two people: one asks, and someone else approves\. It sends nothing/
     )
   })
 
@@ -549,7 +569,7 @@ describe('letting a frozen account go on', () => {
     )
     show(frozen)
     await choose(
-      'Ask to let it go on',
+      'Ask to unfreeze',
       'We reached the customer and know it is them'
     )
     expect(
@@ -566,7 +586,7 @@ describe('letting a frozen account go on', () => {
     ])
     expect(status()).toHaveTextContent('Frozen')
     expect(
-      screen.getByRole('button', { name: 'Ask to let it go on' })
+      screen.getByRole('button', { name: 'Ask to unfreeze' })
     ).toBeDisabled()
     expect(
       screen.getByRole('link', { name: 'Open the request' })
@@ -576,10 +596,10 @@ describe('letting a frozen account go on', () => {
   it('is closed to a reviewer, who may freeze and not ask', () => {
     show(customerFor(reviewer, { status: 'restricted' }), reviewer)
     expect(
-      screen.getByRole('button', { name: 'Ask to let it go on' })
+      screen.getByRole('button', { name: 'Ask to unfreeze' })
     ).toBeDisabled()
     expect(
-      screen.getByText('Only an admin can ask to let a frozen account go on.')
+      screen.getByText('Only an admin can ask to unfreeze an account.')
     ).toBeVisible()
   })
 

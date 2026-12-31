@@ -31,7 +31,7 @@ const REQUEST_LABELS: Record<ApprovalAction, string> = {
   'travel_rule.approve': 'Approve a Travel Rule record',
   'role.grant': 'Give a staff role',
   'level.raise': 'Raise the limits of a customer',
-  'customer.unfreeze': 'Let a frozen account go on',
+  'customer.unfreeze': 'Unfreeze an account',
   'second_factor.remove': 'Take a second factor away',
 }
 

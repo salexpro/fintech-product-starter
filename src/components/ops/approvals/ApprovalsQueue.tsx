@@ -12,7 +12,7 @@ import {
   formatTime,
 } from '~components/ops/format'
 import { CustomerName, RowLink, Waited } from '~components/ops/list-parts'
-import { Toolbar } from '~components/ops/ListPage'
+import { Toolbar } from '~components/ops/Toolbar'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import {
@@ -91,7 +91,7 @@ const columnsFor = (queue: boolean): DataTableColumn<ApprovalSummary>[] => [
           header: 'State',
           width: '7.5rem',
           onSmall: 'aside',
-          cell: ({ state }) => <StatusPill {...APPROVAL_PILLS[state]} />,
+          cell: ({ state }) => <StatusPill quiet {...APPROVAL_PILLS[state]} />,
         },
         {
           id: 'ended',

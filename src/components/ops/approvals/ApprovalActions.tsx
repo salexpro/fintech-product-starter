@@ -71,7 +71,12 @@ export function ApprovalActions({
   const refetch = () =>
     queryClient.refetchQueries({ queryKey: detail.queryKey })
   const afterDecision = (decided: Approval) => {
-    queryClient.setQueryData(detail.queryKey, decided)
+    // A decision answers without the name of another person, which the page
+    // has already
+    queryClient.setQueryData(detail.queryKey, {
+      ...decided,
+      hold: approval.hold,
+    })
   }
   const staleMessage = () => {
     const fresh = queryClient.getQueryData<Approval>(detail.queryKey)

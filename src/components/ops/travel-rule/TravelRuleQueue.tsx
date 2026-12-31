@@ -8,7 +8,7 @@ import { FilterBar } from '~components/data/FilterBar'
 import { RecordTable } from '~components/data/RecordTable'
 import { amountDisplayOf, formatListTime } from '~components/ops/format'
 import { CustomerName, RowLink, Waited } from '~components/ops/list-parts'
-import { Toolbar } from '~components/ops/ListPage'
+import { Toolbar } from '~components/ops/Toolbar'
 import { TRAVEL_RULE_STATE_LABELS } from '~domain/travel-rule/ops-gate'
 import { TRAVEL_RULE_STATES } from '~domain/travel-rule/record'
 import { defineUrlState, useUrlState } from '~lib/url-state'
@@ -91,7 +91,9 @@ const columnsFor = (queue: boolean): Column[] =>
           header: 'State',
           width: '8rem',
           onSmall: 'aside',
-          cell: (record) => <StatusPill {...travelRulePill(record.state)} />,
+          cell: (record) => (
+            <StatusPill quiet {...travelRulePill(record.state)} />
+          ),
         },
         {
           id: 'made',

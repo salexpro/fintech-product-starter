@@ -49,7 +49,7 @@ export function RecordTable<Row>({
   return (
     <>
       {query.isError && query.data && (
-        <p className="border-b border-border px-4 py-2.5 text-body-sm text-fg-muted">
+        <p className="border-b border-border px-4 py-3 text-body-sm text-fg-muted">
           The {what} could not be loaded again. These are the ones loaded
           before.
         </p>
@@ -82,7 +82,7 @@ export function RecordTable<Row>({
         loading={query.isPending || query.isPlaceholderData}
         focusTarget={tableId}
         label={`Pages of ${what}`}
-        className="border-t border-border p-3"
+        className="border-t border-border px-4 py-3"
       />
     </>
   )

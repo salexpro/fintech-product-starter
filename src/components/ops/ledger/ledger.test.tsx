@@ -427,6 +427,13 @@ describe('JournalDetail', () => {
     )
     const table = screen.getByRole('table')
     expect(within(table).getByText('Cash at the partner bank')).toBeVisible()
+    // The test DOM has no layout: these are the classes that would cut it
+    expect(within(table).getByText('Cash at the partner bank')).not.toHaveClass(
+      'sm:truncate'
+    )
+    expect(within(table).getByText('Cash at the partner bank')).not.toHaveClass(
+      'sm:whitespace-nowrap'
+    )
     expect(within(table).getAllByText('$42.50')).toHaveLength(2)
     expect(within(table).getAllByRole('link')[0]).toHaveAttribute(
       'href',

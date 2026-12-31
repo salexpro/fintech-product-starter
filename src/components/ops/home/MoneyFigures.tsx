@@ -1,6 +1,5 @@
-import Link from 'next/link'
-
 import { AmountDisplay, cn } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 
 import { BarOnALine } from './BarOnALine'
 import { changeOf } from './money'
@@ -16,6 +15,12 @@ interface Figure {
   before: string
   href: string
 }
+
+/** How many there are: each counts by its size, whichever way it goes. */
+const differencesOf = (breaks: number) =>
+  breaks === 0
+    ? 'Differences with the bank'
+    : `${breaks} ${breaks === 1 ? 'difference' : 'differences'} with the bank`
 
 /** The figures this person reads, two of today and two of now. */
 function figuresOf({ settled, held, difference }: OpsMoney): Figure[] {
@@ -53,7 +58,7 @@ function figuresOf({ settled, held, difference }: OpsMoney): Figure[] {
       ? [
           {
             id: 'difference',
-            label: 'Differences with the bank',
+            label: differencesOf(difference.breaks),
             now: difference.now,
             before: difference.yesterday,
             href: '/ops/reconciliation?view=breaks',
@@ -78,7 +83,7 @@ function Change({ now, before }: Pick<Figure, 'now' | 'before'>) {
   )
 }
 
-const CELL = 'relative flex flex-col gap-1 bg-surface px-4 py-3.5 sm:px-5'
+const CELL = 'relative flex flex-col gap-1 bg-surface p-4'
 /** The gaps of the grid are its lines. */
 const GRID =
   'grid h-full grid-cols-2 gap-px overflow-hidden rounded-card border border-border bg-border shadow-card'

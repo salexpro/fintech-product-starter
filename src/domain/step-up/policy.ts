@@ -129,7 +129,7 @@ export const STEP_UP_SCOPE_LABELS: Record<StepUpScope, string> = {
   'ops:approval:decide': 'approve what someone else asked for',
   'ops:limits:change': 'change the limits of a customer',
   'ops:customer:freeze': 'freeze an account',
-  'ops:customer:unfreeze': 'ask to let an account go on',
+  'ops:customer:unfreeze': 'ask to unfreeze an account',
   'backup_codes:renew': 'make new backup codes',
   'ops:second-factor:remove': 'ask to take a second factor away',
 }

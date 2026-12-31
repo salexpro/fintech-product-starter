@@ -149,7 +149,7 @@ ${LINK}`
     )!
     expect(say(quiet)).toBe(
       `Now: Withdrawals to banks have stopped.
-Nothing has come through since 23 Dec, 09:12 UTC. In the same 6 hours of the last 4 weeks, at least 17, 15, 19 and 16 came through.
+Nothing has come through since 23 Dec, 09:12 UTC. In each of the last 4 weeks, at least 15 came through in the same 6 hours.
 Ask the provider whether it has a problem. Then look at the newest ones in the list, and see where they stop.
 ${LINK}`
     )
@@ -161,7 +161,7 @@ ${LINK}`
       const others = words
         .replaceAll(/\d+ (hours?|days?|minutes?|weeks)/g, '')
         .replaceAll('23 Dec, 09:12 UTC', '')
-        .replaceAll('17, 15, 19 and 16', '')
+        .replaceAll('at least 15', '')
       expect(others).not.toMatch(/\d/)
     }
   })

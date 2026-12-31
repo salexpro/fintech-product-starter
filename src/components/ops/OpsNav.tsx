@@ -1,11 +1,11 @@
 'use client'
 
 import { Menu, X } from 'lucide-react'
-import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useId, useState } from 'react'
 
 import { cn } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 
 import type { OpsNavGroup } from './ops-nav'
 
@@ -94,10 +94,10 @@ function NavGroup({
       >
         {group.label}
       </p>
-      <ul aria-labelledby={labelId} className="flex flex-col gap-0.5">
+      <ul aria-labelledby={labelId} className="flex flex-col gap-1 lg:gap-0">
         {group.links.map(({ href, label }) => (
           <li key={href}>
-            <NavLink href={href} label={label} pathname={pathname} />
+            <NavLink href={href} label={label} pathname={pathname} inGroup />
           </li>
         ))}
       </ul>
@@ -109,19 +109,24 @@ function NavLink({
   href,
   label,
   pathname,
+  inGroup = false,
 }: {
   href: string
   label: string
   pathname: string
+  /** Stands further in than the name of its group, one level down. */
+  inGroup?: boolean
 }) {
   const here = isCurrent(pathname, href)
   return (
     <Link
+      inMenu
       href={href}
       aria-current={here ? 'page' : undefined}
       className={cn(
         // Low enough for every screen of the console to be in sight
-        'block rounded-control px-3 py-1.5 text-body-sm font-medium outline-none lg:py-1',
+        'block rounded-control py-2 pr-3 text-body-sm font-medium outline-none lg:py-1',
+        inGroup ? 'pl-6' : 'pl-3',
         'transition-colors duration-(--duration-fast) ease-standard',
         'focus-visible:ring-2 focus-visible:ring-ring',
         here

@@ -870,7 +870,7 @@ describe('a flow that went quiet', () => {
       },
     ])
     expect(told[0].text).toMatch(
-      /^Now: Deposits from banks have stopped\.\nNothing has come through since .* UTC\. In the same hour of the last 4 weeks, at least 20, 20, 20 and 20 came through\./
+      /^Now: Deposits from banks have stopped\.\nNothing has come through since .* UTC\. In each of the last 4 weeks, at least 20 came through in the same hour\./
     )
 
     later(5 * MINUTE)

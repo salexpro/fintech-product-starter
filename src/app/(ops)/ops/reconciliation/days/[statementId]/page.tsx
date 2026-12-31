@@ -1,9 +1,12 @@
 import { notFound } from 'next/navigation'
 
+import { GET as readRecord } from '~app/api/ops/v1/reconciliation/statements/[statementId]/route'
 import { AreaNotice } from '~components/app/AreaNotice'
+import { OpsData } from '~components/ops/OpsData'
 import { DayDetail } from '~components/ops/reconciliation/DayDetail'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
+import { asks } from '~server/pages/ask'
 
 export const metadata = getMeta({
   title: 'Bank statement',
@@ -25,5 +28,17 @@ export default async function StatementPage({
   if (!access.permissions.includes('ops:recon:read')) {
     return <AreaNotice kind="no_permission" />
   }
-  return <DayDetail statementId={statementId} />
+  return (
+    <OpsData
+      seeds={[
+        asks(
+          readRecord,
+          '/api/ops/v1/reconciliation/statements/{statementId}',
+          { params: { path: { statementId } } }
+        ),
+      ]}
+    >
+      <DayDetail statementId={statementId} />
+    </OpsData>
+  )
 }

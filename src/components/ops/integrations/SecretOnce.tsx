@@ -23,14 +23,14 @@ export function SecretOnce({
 }) {
   if (secret === null) {
     return (
-      <p className="rounded-control border border-border-strong bg-surface-muted px-4 py-3 text-body-sm text-fg">
+      <p className="rounded-control bg-surface-muted px-4 py-3 text-body-sm text-fg">
         This was done, but its secret is shown only once and this answer came
         back without it. Rotate the secret to get a new one.
       </p>
     )
   }
   return (
-    <div className="flex flex-col gap-3 rounded-control border border-warning-100 bg-warning-10 p-4">
+    <div className="flex flex-col gap-3 rounded-control bg-warning-10 p-4">
       <CopyableField
         label={label}
         value={secret}

@@ -190,7 +190,12 @@ export function customerFor(
         },
       ],
     },
-    application: { type: 'kyc', id: id(90), state: 'approved' },
+    application: {
+      type: 'kyc',
+      id: id(90),
+      state: 'approved',
+      politicallyExposed: false,
+    },
     underWay: {
       transfers: [
         { transfer: gone, freeze: outcomeFor(gone, isFrozen) },

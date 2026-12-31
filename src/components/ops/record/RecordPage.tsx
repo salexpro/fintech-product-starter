@@ -1,10 +1,9 @@
 'use client'
 
-import { ArrowLeft } from 'lucide-react'
-import Link from 'next/link'
 import type { ReactNode } from 'react'
 
 import { ContentState, Skeleton, Typography } from '@acme/ui'
+import { BackLink } from '~components/app/BackLink'
 import { CustomerName } from '~components/ops/list-parts'
 import { errorMessage, isApiError } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
@@ -27,7 +26,7 @@ interface RecordQuery<Data> {
 /** The shape of the page, so nothing jumps when the record comes. */
 function Placeholder() {
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <Skeleton className="h-8 w-2/3 max-w-md" />
         <Skeleton className="h-5 w-full max-w-xl" />
@@ -67,13 +66,7 @@ export function RecordPage<Data>({
   const missing = isApiError(query.error) && query.error.status === 404
   return (
     <div className="flex flex-col gap-3">
-      <Link
-        href={back.href}
-        className="inline-flex items-center gap-1.5 self-start rounded-control text-body-sm text-fg-muted underline-offset-4 outline-none hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <ArrowLeft aria-hidden className="size-4" />
-        {back.label}
-      </Link>
+      <BackLink {...back} />
       {query.isError && query.data && (
         <Typography variant="body-sm" tone="muted">
           This {noun} could not be loaded again. It is shown as it was when it
@@ -102,7 +95,7 @@ export function RecordPage<Data>({
         }}
       >
         {query.data !== undefined && (
-          <div className="flex flex-col gap-5">{children(query.data)}</div>
+          <div className="flex flex-col gap-6">{children(query.data)}</div>
         )}
       </ContentState>
     </div>
@@ -133,7 +126,7 @@ export function RecordHeader({
   children?: ReactNode
 }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Typography
           variant="h2"
@@ -180,14 +173,19 @@ export function RecordLayout({
   past?: ReactNode
 }) {
   return (
-    <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_21rem] xl:grid-rows-[auto_1fr]">
-      <div className="flex min-w-0 flex-col gap-5 empty:hidden sm:[--fact:9.5rem]">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_21rem] xl:grid-rows-[auto_1fr]">
+      <div className="flex min-w-0 flex-col gap-4 empty:hidden sm:[--fact:9.5rem]">
         {children}
       </div>
-      <div className="grid min-w-0 content-start gap-5 [--fact:6.5rem] sm:max-xl:grid-cols-2 xl:col-start-2 xl:row-span-2 xl:row-start-1">
+      {/* The facts are there to look something up in: flat cards with small
+          titles, so the eye goes to what can be done first */}
+      <div
+        data-aside=""
+        className="grid min-w-0 content-start gap-4 [--fact:6.5rem] *:bg-transparent *:shadow-none sm:max-xl:grid-cols-2 xl:col-start-2 xl:row-span-2 xl:row-start-1"
+      >
         {aside}
       </div>
-      {past && <div className="flex min-w-0 flex-col gap-5">{past}</div>}
+      {past && <div className="flex min-w-0 flex-col gap-4">{past}</div>}
     </div>
   )
 }

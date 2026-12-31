@@ -40,7 +40,7 @@ const columns: DataTableColumn<WatchedRow>[] = [
     header: 'Status',
     width: '7.5rem',
     onSmall: 'aside',
-    cell: (row) => <StatusPill {...WATCHED_PILLS[row.status]} />,
+    cell: (row) => <StatusPill quiet {...WATCHED_PILLS[row.status]} />,
   },
   {
     id: 'now',

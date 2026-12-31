@@ -10,8 +10,8 @@ import { z } from 'zod'
 
 import { StatusPill, type DataTableColumn } from '@acme/ui'
 import { amountDisplayOf, formatListTime } from '~components/ops/format'
-import { Toolbar } from '~components/ops/ListPage'
 import { RowLink } from '~components/ops/list-parts'
+import { Toolbar } from '~components/ops/Toolbar'
 import {
   API_KEY_OVERLAPS,
   SECRET_OVERLAP_LABELS,
@@ -215,7 +215,7 @@ const deliveryColumns: DataTableColumn<WebhookDeliverySummary>[] = [
     width: '8rem',
     onSmall: 'aside',
     cell: (delivery) => (
-      <StatusPill {...DELIVERY_STATE_PILLS[delivery.state]} />
+      <StatusPill quiet {...DELIVERY_STATE_PILLS[delivery.state]} />
     ),
   },
   {

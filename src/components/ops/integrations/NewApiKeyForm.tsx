@@ -210,7 +210,7 @@ export function NewApiKeyForm({
             disabled={busy}
             className="m-0 flex flex-wrap gap-4 border-0 p-0"
           >
-            <legend className="mb-1.5 text-body-sm font-medium text-fg">
+            <legend className="mb-2 text-body-sm font-medium text-fg">
               What it may read
             </legend>
             {API_KEY_SCOPES.map((each) => (

@@ -1,8 +1,8 @@
-import Link from 'next/link'
 import { ShieldOff } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { Button } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { Shell } from '~components/app/Shell'
 import { opsNavFor } from '~components/ops/ops-nav'

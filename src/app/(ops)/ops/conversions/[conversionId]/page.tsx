@@ -1,9 +1,12 @@
 import { notFound } from 'next/navigation'
 
+import { GET as readRecord } from '~app/api/ops/v1/conversions/[conversionId]/route'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { ConversionDetail } from '~components/ops/conversions/ConversionDetail'
+import { OpsData } from '~components/ops/OpsData'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
+import { asks } from '~server/pages/ask'
 
 export const metadata = getMeta({
   title: 'Conversion',
@@ -25,5 +28,15 @@ export default async function ConversionPage({
   if (!access.permissions.includes('ops:orders:read')) {
     return <AreaNotice kind="no_permission" />
   }
-  return <ConversionDetail conversionId={conversionId} />
+  return (
+    <OpsData
+      seeds={[
+        asks(readRecord, '/api/ops/v1/conversions/{conversionId}', {
+          params: { path: { conversionId } },
+        }),
+      ]}
+    >
+      <ConversionDetail conversionId={conversionId} />
+    </OpsData>
+  )
 }

@@ -106,7 +106,7 @@ function Terms({ order }: { order: OpsOrder }) {
   const buy = order.side === 'buy'
   return (
     <Section title="Order">
-      <div className="grid gap-x-8 gap-y-2.5 sm:grid-cols-2">
+      <div className="grid gap-x-8 gap-y-2 sm:grid-cols-2">
         <Facts className="sm:[--fact:4rem]">
           <Fact label="Type">{TYPE_LABELS[order.type]}</Fact>
           <Fact label="Filled">

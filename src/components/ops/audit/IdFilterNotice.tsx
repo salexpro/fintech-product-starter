@@ -22,7 +22,7 @@ export function IdFilterNotice({
   clearLabel: string
 }) {
   return (
-    <p className="flex flex-wrap items-center gap-2 rounded-control border border-border bg-surface-muted px-3 py-2 text-body-sm text-fg">
+    <p className="flex flex-wrap items-center gap-2 rounded-control bg-surface-muted px-3 py-2 text-body-sm text-fg">
       <span className="min-w-0 [overflow-wrap:anywhere]">
         {label}: <code>{value}</code>
       </span>

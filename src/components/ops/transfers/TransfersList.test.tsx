@@ -366,6 +366,19 @@ describe('TransfersList: the stuck view', () => {
     // No reason is an empty place, and not a word such as "None"
     expect(other[4]).toBe('')
   })
+
+  it('does not let one that settled look finished, since it waits for a person too', async () => {
+    fakeBrowser.reset('/ops/transfers', 'view=stuck')
+    pages['view=stuck'] = {
+      transfers: [
+        summary(1, { state: 'settled', reason: null, reasonLabel: null }),
+      ],
+      nextCursor: null,
+    }
+    renderList()
+    const [pill] = await screen.findAllByText('Settled')
+    expect(pill.className).toMatch(/bg-/)
+  })
 })
 
 describe('listQueryOf', () => {

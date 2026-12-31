@@ -11,6 +11,7 @@ import {
   TabsTrigger,
   type DataTableColumn,
 } from '@acme/ui'
+import { Toolbar } from '~components/ops/Toolbar'
 import {
   BREAK_STATES,
   BREAK_TYPE_LABELS,
@@ -20,10 +21,9 @@ import {
 import { FilterBar } from '~components/data/FilterBar'
 import { RecordTable } from '~components/data/RecordTable'
 import { RowLink, Waited } from '~components/ops/list-parts'
-import { Toolbar } from '~components/ops/ListPage'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
-import { ImportNotice, usdAmount } from './parts'
+import { ImportNotice, Usd, usdAmount } from './parts'
 import {
   BREAK_PILLS,
   breaksQueryOptions,
@@ -64,7 +64,7 @@ const dayColumns: DataTableColumn<ReconStatementSummary>[] = [
     header: 'Outcome',
     grow: true,
     onSmall: 'aside',
-    cell: (row) => <StatusPill {...dayPill(row)} />,
+    cell: (row) => <StatusPill quiet {...dayPill(row)} />,
   },
   {
     id: 'bank',
@@ -148,7 +148,7 @@ function Covered() {
   if (!status) return null
   const { coveredTo, notCovered } = status
   return (
-    <p className="text-body-sm text-fg-muted sm:py-2.5 sm:text-right">
+    <p className="text-body-sm text-fg-muted sm:text-right sm:leading-10">
       {coveredTo
         ? `Statements until ${formatUtc(coveredTo)}.`
         : 'No statement has come yet. The first one covers the first full day.'}
@@ -231,7 +231,8 @@ function BreakFilters() {
   )
 }
 
-function Breaks() {
+/** The page of breaks in the URL. What they come to is said above it. */
+function useBreaks() {
   const filters = useUrlState(breakFilters)
   const { state, type } = filters.values
   const query = useQuery({
@@ -242,6 +243,35 @@ function Breaks() {
     }),
     placeholderData: keepPreviousData,
   })
+  return { filters, query }
+}
+
+/**
+ * What the open breaks come to, as the overview says it. When some are above
+ * zero and some below, also with their signs, as the days add them up.
+ */
+function OpenBreaks() {
+  const { filters, query } = useBreaks()
+  const open = query.data?.open
+  if (filters.filtered || !open || open.breaks === 0) return null
+  const { breaks, amount, net } = open
+  const oneWay = net.replace('-', '') === amount
+  return (
+    <p className="text-body-sm text-fg-muted">
+      <Usd value={amount} /> in {breaks} open{' '}
+      {breaks === 1 ? 'break' : 'breaks'}
+      {!oneWay && (
+        <>
+          , <Usd value={net} plus /> net
+        </>
+      )}
+    </p>
+  )
+}
+
+function Breaks() {
+  const { filters, query } = useBreaks()
+  const { state, type } = filters.values
   return (
     <RecordTable
       what="breaks"
@@ -288,7 +318,7 @@ export function ReconciliationView() {
             ))}
           </TabsList>
         }
-        below={view === 'days' && <ImportProblem />}
+        below={view === 'days' ? <ImportProblem /> : <OpenBreaks />}
       >
         {view === 'days' ? <Covered /> : <BreakFilters />}
       </Toolbar>

@@ -1,16 +1,20 @@
-import Link from 'next/link'
 import { Suspense } from 'react'
 
-import { Card, Skeleton, Typography } from '@acme/ui'
+import { Card, Typography } from '@acme/ui'
+import { GET as readAlerts } from '~app/api/ops/v1/alerts/route'
+import { GET as readWatch } from '~app/api/ops/v1/alerts/watch/route'
+import { AppLink as Link } from '~components/app/AppLink'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { OpenAlerts } from '~components/ops/alerts/OpenAlerts'
 import { PastAlerts } from '~components/ops/alerts/PastAlerts'
 import { Watched } from '~components/ops/alerts/Watched'
+import { OpsData } from '~components/ops/OpsData'
 import { PageHeader } from '~components/ops/PageHeader'
 import { TEXT_LINK } from '~components/ops/text-link'
 import { getMeta } from '~lib/metadata'
 import { demoMode } from '~server/demo/mode'
 import { getPageAccess } from '~server/pages/access'
+import { asks } from '~server/pages/ask'
 
 export const metadata = getMeta({
   title: 'Alerts',
@@ -43,31 +47,52 @@ export default async function AlertsPage() {
         )}
       </PageHeader>
 
-      <section aria-labelledby="alerts-open" className="flex flex-col gap-3">
-        <Typography variant="h4" as="h2" id="alerts-open">
-          Open alerts
-        </Typography>
-        <OpenAlerts />
-      </section>
+      <OpsData
+        seeds={[
+          asks(readAlerts, '/api/ops/v1/alerts'),
+          asks(readWatch, '/api/ops/v1/alerts/watch'),
+          asks(readAlerts, '/api/ops/v1/alerts', {
+            params: { query: { view: 'past' } },
+          }),
+        ]}
+      >
+        <div className="flex flex-col gap-8">
+          <section
+            aria-labelledby="alerts-open"
+            className="flex flex-col gap-3"
+          >
+            <Typography variant="h4" as="h2" id="alerts-open">
+              Open alerts
+            </Typography>
+            <OpenAlerts />
+          </section>
 
-      <section aria-labelledby="alerts-watched" className="flex flex-col gap-3">
-        <Typography variant="h4" as="h2" id="alerts-watched">
-          What is watched
-        </Typography>
-        <Watched isDemo={demoMode()} />
-      </section>
+          <section
+            aria-labelledby="alerts-watched"
+            className="flex flex-col gap-3"
+          >
+            <Typography variant="h4" as="h2" id="alerts-watched">
+              What is watched
+            </Typography>
+            <Watched isDemo={demoMode()} />
+          </section>
 
-      <section aria-labelledby="alerts-past" className="flex flex-col gap-3">
-        <Typography variant="h4" as="h2" id="alerts-past">
-          Past alerts
-        </Typography>
-        <Card padding="none" className="overflow-hidden">
-          {/* The page of the list is in the URL */}
-          <Suspense fallback={<Skeleton className="m-4 h-40" />}>
-            <PastAlerts />
-          </Suspense>
-        </Card>
-      </section>
+          <section
+            aria-labelledby="alerts-past"
+            className="flex flex-col gap-3"
+          >
+            <Typography variant="h4" as="h2" id="alerts-past">
+              Past alerts
+            </Typography>
+            <Card padding="none" className="overflow-hidden">
+              {/* The page of the list is in the URL */}
+              <Suspense>
+                <PastAlerts />
+              </Suspense>
+            </Card>
+          </section>
+        </div>
+      </OpsData>
     </div>
   )
 }

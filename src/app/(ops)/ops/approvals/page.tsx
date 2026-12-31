@@ -1,9 +1,11 @@
+import { GET as readList } from '~app/api/ops/v1/approvals/route'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { DemoQueueNote } from '~components/demo/DemoQueueNote'
 import { ApprovalsQueue } from '~components/ops/approvals/ApprovalsQueue'
 import { ListPage } from '~components/ops/ListPage'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
+import { asks } from '~server/pages/ask'
 
 export const metadata = getMeta({
   title: 'Approvals',
@@ -21,6 +23,12 @@ export default async function ApprovalsPage() {
 
   return (
     <ListPage
+      // What the list asks for without a filter, which is how it opens
+      seeds={[
+        asks(readList, '/api/ops/v1/approvals', {
+          params: { query: { state: 'pending' } },
+        }),
+      ]}
       title="Approvals"
       about={
         canDecide

@@ -31,6 +31,7 @@ import {
   type SourceOfFunds,
 } from '~domain/onboarding/answers'
 import {
+  APPLICATION_REASONS,
   DECLINE_REASONS,
   isDeclineReason,
 } from '~domain/onboarding/application'
@@ -102,8 +103,19 @@ const lastMoveTo = (moves: readonly KycApplicationMove[], state: string) =>
 function standingOf({ application, timeline }: KycApplicationDetail): string {
   if (application.state === 'in_review') {
     const came = lastMoveTo(timeline, 'in_review')
+    // First what they said of themselves, whatever the provider found
+    const reasons = new Set([
+      application.answers.politicallyExposed &&
+        APPLICATION_REASONS.declared_exposed,
+      came?.reason,
+    ])
     return [
-      came?.reason && reasonWords(came.reason),
+      ...[...reasons].map((reason) =>
+        reason === APPLICATION_REASONS.declared_exposed &&
+        !application.answers.politicallyExposed
+          ? 'They first said that they are politically exposed, and later that they are not.'
+          : reason && reasonWords(reason)
+      ),
       `It has waited since ${formatTime(came?.at ?? application.updatedAt)}.`,
     ]
       .filter(Boolean)
@@ -203,11 +215,15 @@ function Findings({ detail }: { detail: KycApplicationDetail }) {
   return (
     <Section title="What the provider found">
       <Facts>
-        <Fact label="Why it is here">
-          {referred?.reason
-            ? reasonWords(referred.reason)
-            : 'It did not come to a reviewer.'}
-        </Fact>
+        {referred?.reason === APPLICATION_REASONS.declared_exposed ? (
+          <Fact label="Result">The check passed.</Fact>
+        ) : (
+          <Fact label="Why it is here">
+            {referred?.reason
+              ? reasonWords(referred.reason)
+              : 'It did not come to a reviewer.'}
+          </Fact>
+        )}
         <Fact label="In its own words">{referred?.providerReason}</Fact>
         {application.outcomeReason && (
           <Fact label="Outcome">{reasonWords(application.outcomeReason)}</Fact>

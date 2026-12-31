@@ -104,12 +104,12 @@ export function approvalCopy(ask: ApprovalAsk): ApprovalCopy {
     }
     case 'customer.unfreeze':
       return {
-        title: 'Let a frozen account go on',
+        title: 'Unfreeze an account',
         effect:
           'The account is active again, and the customer can send money out. What was stopped stays stopped: each payment waits for a decision of its own.',
         note: UNFREEZE_REASON_LABELS[ask.payload.reason],
         warning: isTakeover(ask.payload.frozenFor)
-          ? 'It was frozen because somebody else may have been in it. Ask how it is sure that only the customer can sign in now.'
+          ? 'It was frozen because someone else may have been in it. Ask how we know that only the customer can sign in now.'
           : null,
         because: null,
       }
@@ -120,7 +120,7 @@ export function approvalCopy(ask: ApprovalAsk): ApprovalCopy {
           'The authenticator app, the passkeys and the backup codes of the customer stop working, and every session ends. They sign in with their password alone and set up a new app. Nothing leaves the account for a while after that.',
         note: IDENTITY_RECHECK_LABELS[ask.payload.checked],
         warning:
-          'Whoever has the password can then get in. Ask how it is sure that this is the customer.',
+          'Whoever has the password can then get in. Ask how we know that this is the customer.',
         because: null,
       }
   }

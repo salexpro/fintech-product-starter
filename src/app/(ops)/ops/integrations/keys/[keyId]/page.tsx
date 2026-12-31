@@ -1,9 +1,12 @@
 import { notFound } from 'next/navigation'
 
+import { GET as readRecord } from '~app/api/ops/v1/api-keys/[keyId]/route'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { ApiKeyDetail } from '~components/ops/integrations/ApiKeyDetail'
+import { OpsData } from '~components/ops/OpsData'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
+import { asks } from '~server/pages/ask'
 
 export const metadata = getMeta({
   title: 'API key',
@@ -25,5 +28,15 @@ export default async function Page({
   if (!access.permissions.includes('ops:integrations:read')) {
     return <AreaNotice kind="no_permission" />
   }
-  return <ApiKeyDetail keyId={keyId} />
+  return (
+    <OpsData
+      seeds={[
+        asks(readRecord, '/api/ops/v1/api-keys/{keyId}', {
+          params: { path: { keyId } },
+        }),
+      ]}
+    >
+      <ApiKeyDetail keyId={keyId} />
+    </OpsData>
+  )
 }

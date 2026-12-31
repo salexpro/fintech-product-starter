@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 
 import { ShortId, type DataTableAmount, type DataTableColumn } from '@acme/ui'
+import { Toolbar } from '~components/ops/Toolbar'
 import { isAccountCode } from '~domain/ledger/accounts'
 import { journalKindWords } from '~domain/ledger/words'
 import { FilterBar } from '~components/data/FilterBar'
@@ -11,7 +12,6 @@ import { RecordTable } from '~components/data/RecordTable'
 import { IdFilterNotice } from '~components/ops/audit/IdFilterNotice'
 import { amountDisplayOf, formatListTime } from '~components/ops/format'
 import { RowLink } from '~components/ops/list-parts'
-import { Toolbar } from '~components/ops/ListPage'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import {

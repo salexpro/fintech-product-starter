@@ -146,7 +146,7 @@ export function NewWebhookEndpointForm({
             disabled={busy}
             className="m-0 flex flex-wrap gap-4 border-0 p-0"
           >
-            <legend className="mb-1.5 text-body-sm font-medium text-fg">
+            <legend className="mb-2 text-body-sm font-medium text-fg">
               Events to send
             </legend>
             {WEBHOOK_EVENT_TYPES.map((type) => (

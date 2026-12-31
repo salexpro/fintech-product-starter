@@ -157,6 +157,25 @@ describe('KycQueue: the filters in the URL', () => {
     expect(fakeBrowser.search).toBe('')
   })
 
+  it('marks who says they are politically exposed, and nobody else', async () => {
+    const { applications } = PAGES['in_review::']
+    const exposed = structuredClone(applications)
+    exposed[1].answers.politicallyExposed = true
+    PAGES['in_review::'].applications = exposed
+    try {
+      renderQueue()
+      const link = await screen.findByRole('link', {
+        name: 'Applicant 2 Politically exposed',
+      })
+      expect(within(link).getByText('Politically exposed')).toHaveClass(
+        'bg-warning-10'
+      )
+      expect(screen.getAllByText('Politically exposed')).toHaveLength(1)
+    } finally {
+      PAGES['in_review::'].applications = applications
+    }
+  })
+
   it('shows every state with All, keeps it in the URL, and goes back with Back', async () => {
     renderQueue()
     await screen.findByRole('link', { name: 'Applicant 1' })

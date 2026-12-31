@@ -21,7 +21,7 @@ const money: Required<OpsMoney> = {
     })),
   },
   held: { now: '75.00', yesterday: '0.00' },
-  difference: { now: '0.00', yesterday: '0.00' },
+  difference: { now: '0.00', yesterday: '0.00', breaks: 0 },
 }
 
 const overview: OpsOverview = {

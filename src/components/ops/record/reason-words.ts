@@ -1,10 +1,7 @@
 import { kybReasonWords } from '~components/ops/kyb/kyb-query'
 import { reasonWords as kycReasonWords } from '~components/ops/kyc/kyc-query'
 import type { ApprovalLapseReason } from '~domain/approvals/request'
-import {
-  HOLD_REJECT_NOTE_LABELS,
-  HOLD_RELEASE_NOTE_LABELS,
-} from '~domain/compliance/holds'
+import { HOLD_NOTE_LABELS } from '~domain/compliance/holds'
 import type { ConversionReason } from '~domain/conversions/conversion'
 import { CONVERSION_POLL_NOTE_LABELS } from '~domain/conversions/ops-gate'
 import {
@@ -65,8 +62,7 @@ const LABELS: Readonly<Record<string, string>> = {
   ...LAPSE_LABELS,
   ...OUTBOX_REQUEUE_NOTE_LABELS,
   ...OUTBOX_SWITCH_NOTE_LABELS,
-  ...HOLD_REJECT_NOTE_LABELS,
-  ...HOLD_RELEASE_NOTE_LABELS,
+  ...HOLD_NOTE_LABELS,
   ...ORDER_CANCEL_NOTE_LABELS,
   ...CONVERSION_POLL_NOTE_LABELS,
   ...RESOLVE_REASON_LABELS,

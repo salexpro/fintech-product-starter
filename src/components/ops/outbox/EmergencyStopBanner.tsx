@@ -2,7 +2,8 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { OctagonPause } from 'lucide-react'
-import Link from 'next/link'
+
+import { AppLink as Link } from '~components/app/AppLink'
 
 import { emergencyStopQueryOptions } from './outbox-query'
 

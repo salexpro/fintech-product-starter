@@ -31,6 +31,7 @@ const pending: Approval = {
   effect: 'Mark it failed and give the money back. The lock is undone.',
   noteLabel: 'Confirmed with the provider',
   because: null,
+  hold: null,
   warning: PROVIDER_MAY_HAVE_WARNING,
   asset: 'ACUSD',
   amount: '120.170000',
@@ -130,6 +131,82 @@ describe('ApprovalDetail', () => {
     expect(
       await screen.findByText('Riley Chen approved it, and it is done.')
     ).toBeVisible()
+  })
+
+  it('says why the payment was held that a release would let go, as its own page does', () => {
+    renderAs('riley', ['ops_reviewer'], {
+      ...pending,
+      action: 'hold.release',
+      title: 'Release a hold',
+      noteLabel: 'False match',
+      warning: null,
+      subject: { type: 'screening_hold', id: pending.subject.id },
+      hold: {
+        reason: 'SCREENING_COUNTERPARTY_WATCHED',
+        reasonLabel: 'Watched counterparty',
+        details: {
+          provider: { list: 'fraud_reports', listedAs: 'Example Giveaway' },
+        },
+        declared: {
+          heldBy: 'self_hosted',
+          providerName: null,
+          recipient: 'self',
+          recipientName: null,
+        },
+      },
+    })
+    expect(
+      screen.getByRole('region', { name: 'What the check found' })
+    ).toHaveTextContent(
+      "ReasonWatched counterparty SCREENING_COUNTERPARTY_WATCHEDListFraud reportsOn the list asExample GiveawayDeclared asKofi Mensah's own wallet"
+    )
+  })
+
+  it('keeps what it says of the hold once the request is approved', async () => {
+    const hold = {
+      reason: 'SCREENING_COUNTERPARTY_WATCHED',
+      reasonLabel: 'Watched counterparty',
+      details: {},
+      declared: {
+        heldBy: 'self_hosted',
+        providerName: null,
+        recipient: 'other',
+        recipientName: 'Sam Rivers',
+      },
+    } as const
+    renderAs('riley', ['ops_reviewer'], { ...pending, hold })
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ...pending,
+          state: 'approved',
+          version: 2,
+          closedAt: '2026-03-02T10:00:00.000Z',
+          closedBy: { id: 'riley', name: 'Riley Chen' },
+          // The answer of a write is kept, so it has no name of anyone
+          hold: {
+            ...hold,
+            declared: { ...hold.declared, recipientName: null },
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Approve',
+      })
+    )
+    await screen.findByText('Riley Chen approved it, and it is done.')
+    expect(screen.getByText("Sam Rivers' wallet")).toBeVisible()
+  })
+
+  it('says nothing of a check for any other request', () => {
+    renderAs('riley', ['ops_reviewer'], pending)
+    expect(
+      screen.queryByRole('region', { name: 'What the check found' })
+    ).toBeNull()
   })
 
   it('goes by the name of a business, with the person who applied beside it', () => {

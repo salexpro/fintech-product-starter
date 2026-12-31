@@ -41,13 +41,14 @@ const entryColumns: DataTableColumn<Entry>[] = [
   {
     id: 'account',
     header: 'Account',
-    grow: true,
+    width: '12rem',
+    nowrap: false,
     cell: (entry) => entry.account.name,
   },
   {
     id: 'code',
     header: 'Code',
-    width: '14rem',
+    width: '9.5rem',
     cell: ({ account }) => (
       <ShortId value={account.code} label="account code" />
     ),

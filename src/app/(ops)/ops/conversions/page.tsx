@@ -1,8 +1,10 @@
+import { GET as readList } from '~app/api/ops/v1/conversions/route'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { ConversionsList } from '~components/ops/conversions/ConversionsList'
 import { ListPage } from '~components/ops/ListPage'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
+import { asks } from '~server/pages/ask'
 
 export const metadata = getMeta({
   title: 'Conversions',
@@ -21,6 +23,12 @@ export default async function ConversionsPage() {
 
   return (
     <ListPage
+      // What the list asks for without a filter, which is how it opens
+      seeds={[
+        asks(readList, '/api/ops/v1/conversions', {
+          params: { query: { view: 'stuck' } },
+        }),
+      ]}
       title="Conversions"
       about={
         canPoll

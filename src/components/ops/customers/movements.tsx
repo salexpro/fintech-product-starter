@@ -100,7 +100,7 @@ const STATE: DataTableColumn<Movement> = {
   id: 'state',
   header: 'State',
   onSmall: 'aside',
-  cell: ({ pill }) => <StatusPill {...pill} />,
+  cell: ({ pill }) => <StatusPill quiet {...pill} />,
 }
 
 const PAST_COLUMNS: DataTableColumn<Movement>[] = [

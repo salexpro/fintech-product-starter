@@ -100,7 +100,12 @@ export function HoldActions({
   const refetch = () =>
     queryClient.refetchQueries({ queryKey: detail.queryKey })
   const afterDecision = (decided: Hold) => {
-    queryClient.setQueryData(detail.queryKey, decided)
+    // A decision answers without the name of another person, which the page
+    // has already
+    queryClient.setQueryData(detail.queryKey, {
+      ...decided,
+      declared: hold.declared,
+    })
   }
   const staleMessage = () => {
     // Loaded again before this is asked, so this is the fresh copy

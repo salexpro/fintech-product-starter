@@ -1,5 +1,3 @@
-import Link from 'next/link'
-
 import {
   Badge,
   Card,
@@ -11,6 +9,7 @@ import {
   Typography,
   type DataTableColumn,
 } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { formatTime } from '~components/ops/format'
 import { journalKindWords } from '~domain/ledger/words'
 

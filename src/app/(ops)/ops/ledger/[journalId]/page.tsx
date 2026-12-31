@@ -1,9 +1,12 @@
 import { notFound } from 'next/navigation'
 
+import { GET as readRecord } from '~app/api/ops/v1/ledger/journals/[journalId]/route'
 import { AreaNotice } from '~components/app/AreaNotice'
 import { JournalDetail } from '~components/ops/ledger/JournalDetail'
+import { OpsData } from '~components/ops/OpsData'
 import { getMeta } from '~lib/metadata'
 import { getPageAccess } from '~server/pages/access'
+import { asks } from '~server/pages/ask'
 
 export const metadata = getMeta({
   title: 'Journal',
@@ -25,5 +28,15 @@ export default async function JournalPage({
   if (!access.permissions.includes('ops:ledger:read')) {
     return <AreaNotice kind="no_permission" />
   }
-  return <JournalDetail journalId={journalId.toLowerCase()} />
+  return (
+    <OpsData
+      seeds={[
+        asks(readRecord, '/api/ops/v1/ledger/journals/{journalId}', {
+          params: { path: { journalId: journalId.toLowerCase() } },
+        }),
+      ]}
+    >
+      <JournalDetail journalId={journalId.toLowerCase()} />
+    </OpsData>
+  )
 }

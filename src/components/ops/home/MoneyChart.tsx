@@ -8,7 +8,7 @@ const write = (amount: string) =>
   `$${formatAmount(amount, { minDecimals: 2 })?.digits ?? amount}`
 
 const TITLE = 'Money in and out'
-const CARD = 'h-full gap-1 px-4 pt-4 pb-3 sm:px-5'
+const CARD = 'h-full gap-1 p-4'
 
 /** What came in and went out on each of the last days, today at the end. */
 export function MoneyChart({

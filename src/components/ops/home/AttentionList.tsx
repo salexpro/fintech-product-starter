@@ -1,7 +1,7 @@
 import { ChevronRight, CircleCheck } from 'lucide-react'
-import Link from 'next/link'
 
 import { Badge, cn, EmptyState } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { waitedSince } from '~components/ops/format'
 import type { Urgency } from '~domain/ops/attention'
 
@@ -15,7 +15,7 @@ const BADGES = {
 } as const satisfies Record<Urgency, { tone: string; label: string } | null>
 
 /** The room of a line, and of the bars that stand where one will be. */
-const LINE = 'flex flex-col gap-0.5 px-4 py-3 pr-10 sm:h-11 sm:py-0 sm:pr-4'
+const LINE = 'flex flex-col gap-1 px-4 py-3 pr-12 sm:h-11 sm:py-0 sm:pr-4'
 
 /** The same columns for the heading and every line, from sm up. */
 const COLUMNS =

@@ -1,7 +1,6 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
 
 import {
   Button,
@@ -12,6 +11,7 @@ import {
   Skeleton,
   type DataTableColumn,
 } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { amountDisplayOf } from '~components/ops/format'
 import { TEXT_LINK } from '~components/ops/text-link'
 import { errorMessage } from '~lib/api/errors'
@@ -89,7 +89,7 @@ export function LedgerHealthPanel() {
       }
       minHeight="5rem"
       loadingLabel="Checking the ledger"
-      loading={<Skeleton className="h-20 w-full" />}
+      loading={<Skeleton className="h-36 w-full sm:h-20" />}
       error={{
         title: 'The ledger could not be checked',
         description: errorMessage(health.error, 'Try again in a moment.'),

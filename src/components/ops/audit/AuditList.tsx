@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { z } from 'zod'
 
 import { Badge, ShortId, type DataTableColumn } from '@acme/ui'
+import { Toolbar } from '~components/ops/Toolbar'
 import {
   AUDIT_ACTIONS,
   AUDIT_ENTITY_TYPES,
@@ -15,7 +16,6 @@ import { FilterBar } from '~components/data/FilterBar'
 import { RecordTable } from '~components/data/RecordTable'
 import { formatListTime } from '~components/ops/format'
 import { RowLink } from '~components/ops/list-parts'
-import { Toolbar } from '~components/ops/ListPage'
 import { defineUrlState, useUrlState } from '~lib/url-state'
 
 import {

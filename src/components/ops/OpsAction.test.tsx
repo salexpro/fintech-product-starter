@@ -1008,7 +1008,7 @@ describe('OpsAction: step-up enforced', () => {
 
     expect(
       await within(dialog).findByText(
-        'Nothing was done. Verify it is you to go on.'
+        'Nothing was done. Verify it is you to continue.'
       )
     ).toBeVisible()
     expect(send).toHaveBeenCalledOnce()

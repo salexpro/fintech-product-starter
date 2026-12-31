@@ -200,6 +200,41 @@ describe('CustomerCard', () => {
 })
 
 describe('the past of a record', () => {
+  it('lets an amount wrap on a phone, where its column is narrower than it', () => {
+    const line = {
+      account: {
+        code: 'cust:c-1',
+        name: 'Customer',
+        kind: 'customer',
+        customerId: 'c-1',
+      },
+      bucket: { code: 'available', name: 'Available' },
+      asset: 'ACUSD',
+      amount: '100.000000',
+      side: 'debit',
+    } as const
+    render(
+      <Postings
+        postings={[
+          {
+            id: 'j-1',
+            kind: 'withdrawal.locked',
+            reference: 't-1',
+            postedAt: '2026-03-02T09:00:00.000Z',
+            memo: null,
+            reversesJournalId: null,
+            entries: [line],
+          },
+        ]}
+      />
+    )
+    // The test DOM has no layout, so this checks the class. The amounts
+    // stood 15 px past their headings at 375 px
+    expect(screen.getByText('100.00 ACUSD')).toHaveClass(
+      'max-sm:whitespace-normal'
+    )
+  })
+
   it('says why there are no postings: nothing moved, or the role does not see them', () => {
     const { rerender } = render(<Postings postings={[]} />)
     expect(

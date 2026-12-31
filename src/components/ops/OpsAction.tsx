@@ -347,7 +347,7 @@ export function OpsActions({
           {actions.map((action) => (
             <li
               key={action.id}
-              className="flex flex-col gap-3 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
+              className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
             >
               <div
                 id={`${words}-${action.id}`}
@@ -499,7 +499,7 @@ function OpsActionControl({
       setVerifying(false)
       if (isStepUpCancelled(error)) {
         if (action.confirm) {
-          setDialogError('Nothing was done. Verify it is you to go on.')
+          setDialogError('Nothing was done. Verify it is you to continue.')
           throw error
         }
         return

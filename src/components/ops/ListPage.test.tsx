@@ -1,8 +1,13 @@
 import { render, screen } from '@testing-library/react'
-import { use } from 'react'
-import { describe, expect, it } from 'vitest'
+import { use, type ReactNode } from 'react'
+import { describe, expect, it, vi } from 'vitest'
 
-import { ListPage, Toolbar } from './ListPage'
+import { ListPage } from './ListPage'
+
+// It runs on the server alone, and the pages test what it reads
+vi.mock('./OpsData', () => ({
+  OpsData: ({ children }: { children: ReactNode }) => children,
+}))
 
 describe('ListPage', () => {
   it('says what the list is and what it is for, and has its note below it', () => {
@@ -10,6 +15,7 @@ describe('ListPage', () => {
       <ListPage
         title="Orders"
         about="Each order and where it stands."
+        seeds={[]}
         note={<p>Something for a visitor</p>}
       >
         <p>The rows</p>
@@ -26,30 +32,18 @@ describe('ListPage', () => {
     )
   })
 
-  it('has its name on screen while the list still waits', () => {
+  it('has its name on screen before the list is there', () => {
     const never = new Promise<string>(() => {})
     const Rows = () => use(never)
     render(
-      <ListPage title="Orders" about="Each order and where it stands.">
+      <ListPage
+        title="Orders"
+        about="Each order and where it stands."
+        seeds={[]}
+      >
         <Rows />
       </ListPage>
     )
     expect(screen.getByRole('heading', { name: 'Orders' })).toBeVisible()
-  })
-})
-
-describe('Toolbar', () => {
-  it('has a place only for what the list has', () => {
-    const { container, rerender } = render(<Toolbar tabs={<p>Views</p>} />)
-    const [line] = container.firstElementChild!.children
-    expect(line.children).toHaveLength(1)
-
-    rerender(
-      <Toolbar tabs={<p>Views</p>} below={<p>Of one customer</p>}>
-        <p>Filters</p>
-      </Toolbar>
-    )
-    expect(line.children).toHaveLength(2)
-    expect(line.nextElementSibling).toHaveTextContent('Of one customer')
   })
 })
