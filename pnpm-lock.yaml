@@ -142,6 +142,9 @@ importers:
       '@better-auth/utils':
         specifier: 0.5.1
         version: 0.5.1
+      '@noble/hashes':
+        specifier: ^2.4.0
+        version: 2.4.0
       '@simplewebauthn/browser':
         specifier: ^13.3.0
         version: 13.3.0

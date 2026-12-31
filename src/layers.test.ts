@@ -70,14 +70,15 @@ describe('layer boundaries', () => {
     ).toContain('src/domain/shared/sha256')
   })
 
-  it('src/domain imports only itself and zod', () => {
+  it('src/domain imports only itself, zod and the hash of a chain address', () => {
     expect(
       violations(
         'domain',
         (target) =>
           target.startsWith('src/domain/') ||
           target === 'zod' ||
-          target.startsWith('zod/')
+          target.startsWith('zod/') ||
+          target.startsWith('@noble/hashes/')
       )
     ).toEqual([])
   })

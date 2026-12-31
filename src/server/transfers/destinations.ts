@@ -5,6 +5,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm'
 import {
   checkAddress,
   checkLabel,
+  checksumAddress,
   destinationUseAt,
   usableAfter,
   type DestinationUse,
@@ -370,7 +371,7 @@ export function destinationView(
     id: destination.id,
     kind: destination.kind,
     label: destination.label,
-    address: destination.address,
+    address: checksumAddress(destination.address),
     usableAfter: destination.usableAfter.toISOString(),
     usable:
       destination.heldBy !== null &&

@@ -40,7 +40,7 @@ maintainer runs the scan on the branch before it merges.
 | `scripts`                         | What runs behind `pnpm <script>`                                                                                              |
 | `test`                            | Shared setup for the tests, and the end-to-end specs in `test/e2e`. Unit and integration tests sit next to the code they test |
 
-Imports go one way. `src/domain` imports itself and zod, `src/lib` may
+Imports go one way. `src/domain` imports itself, zod and `@noble/hashes`, `src/lib` may
 import `src/domain`, and `src/server` may import both. Code that runs in
 the browser never reaches `src/server`. ESLint,
 [`src/layers.test.ts`](src/layers.test.ts) and a test of every client
@@ -103,7 +103,7 @@ Each of these has a guide already. Follow it rather than a copy here.
   migration that has run, and follow expand and contract
   ([ADR 0002](docs/adr/0002-drizzle-and-postgres.md)).
 - **A decision.** A new record in `docs/adr`, numbered after the last,
-  with its status, the context, the decision and its consequences.
+  with its status, the date, the context, the decision and its consequences.
 
 ## Commits
 

@@ -17,7 +17,8 @@ import { fileURLToPath } from 'node:url'
 
 // Layer boundaries (see docs/adr/0001 and the README):
 //
-//   src/domain  pure TypeScript. It imports itself and zod, nothing else.
+//   src/domain  pure TypeScript. It imports itself, zod and @noble/hashes,
+//               nothing else.
 //   src/lib     code that may run in the browser. It never imports
 //               src/server.
 //   src/server  may import both.
