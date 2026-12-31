@@ -24,6 +24,7 @@ import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
 
+import { GET as listReconBreaks } from '../../reconciliation/breaks/route'
 import { GET as getOpsMoney } from './route'
 
 // The figures of money on the console's home, against records written
@@ -261,7 +262,11 @@ describe('GET /api/ops/v1/overview/money: what each figure says', () => {
       yesterday: { in: '40.00', out: '0.00' },
     })
     expect(own.held).toEqual({ now: '350.00', yesterday: '380.00' })
-    expect(own.difference).toEqual({ now: '76.00', yesterday: '95.00' })
+    expect(own.difference).toEqual({
+      now: '76.00',
+      yesterday: '95.00',
+      breaks: 2,
+    })
 
     // Everyone else sees theirs as well
     const others = await moneyOf(riley)
@@ -270,7 +275,37 @@ describe('GET /api/ops/v1/overview/money: what each figure says', () => {
       yesterday: { in: '40.00', out: '2.00' },
     })
     expect(others.held).toEqual({ now: '353.00', yesterday: '383.00' })
-    expect(others.difference).toEqual({ now: '80.00', yesterday: '99.00' })
+    expect(others.difference).toEqual({
+      now: '80.00',
+      yesterday: '99.00',
+      breaks: 3,
+    })
+  })
+
+  it('says of the open breaks what the page of breaks says of them', async () => {
+    const totalOf = async (caller: Caller, search = '') => {
+      const headers = new Headers(caller.headers)
+      headers.set('origin', ORIGIN)
+      const response = await listReconBreaks(
+        new Request(`${ORIGIN}/api/ops/v1/reconciliation/breaks${search}`, {
+          headers,
+        }),
+        { params: Promise.resolve({}) } satisfies RouteContext
+      )
+      expect(response.status).toBe(200)
+      return ((await response.json()) as { open: object }).open
+    }
+    // 75.00 above and 1.00 below: by size, and with their signs
+    const own = { breaks: 2, amount: '76.00', net: '74.00' }
+    expect(await totalOf(staffCustomer)).toEqual(own)
+    // Of all of them, whatever the list is narrowed to
+    expect(await totalOf(staffCustomer, '?limit=1')).toEqual(own)
+    expect(await totalOf(staffCustomer, '?state=cleared')).toEqual(own)
+    expect(await totalOf(riley)).toEqual({
+      breaks: 3,
+      amount: '80.00',
+      net: '78.00',
+    })
   })
 
   it('has every day once, the oldest first, and nothing from before', async () => {

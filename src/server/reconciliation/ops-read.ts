@@ -546,6 +546,9 @@ export function breakVisible(viewerId: string): SQL {
 const differenceOf = (row: Break) =>
   (row.bankAmount ?? 0n) - (row.ledgerAmount ?? 0n)
 
+/** The same in a query. */
+export const breakDifference = sql`(coalesce(${reconBreaks.bankAmount}, 0) - coalesce(${reconBreaks.ledgerAmount}, 0))`
+
 /**
  * The journal a line stands for that its break does not hold: matched
  * with another line, or in a break of its own. A transfer and a fill
@@ -683,6 +686,21 @@ export async function countOpenBreaks(db: Executor, viewerId: string) {
     .from(reconBreaks)
     .where(and(eq(reconBreaks.state, 'open'), breakVisible(viewerId)))
   return row
+}
+
+/** What the open breaks this person may see come to, for their list. */
+export async function openBreaksTotal(db: Executor, viewerId: string) {
+  const sumOf = (cents: SQL) =>
+    sql<bigint>`coalesce(sum(${cents}), 0)`.mapWith(reconBreaks.bankAmount)
+  const [row] = await db
+    .select({
+      breaks: count(),
+      amount: sumOf(sql`abs(${breakDifference})`),
+      net: sumOf(breakDifference),
+    })
+    .from(reconBreaks)
+    .where(and(eq(reconBreaks.state, 'open'), breakVisible(viewerId)))
+  return { breaks: row.breaks, amount: usd(row.amount), net: usd(row.net) }
 }
 
 export interface BreakViewer {

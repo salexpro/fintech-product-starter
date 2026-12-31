@@ -264,10 +264,17 @@ const opsMoneySchema = z
       description:
         'With `ops:holds:read`. What the open screening holds stop, in dollars.',
     }),
-    difference: levelSchema.optional().meta({
-      description:
-        'With `ops:recon:read`. What the open differences with the bank come to, each by its size.',
-    }),
+    difference: levelSchema
+      .extend({
+        breaks: z.int().min(0).meta({
+          description: 'How many open breaks `now` is in.',
+        }),
+      })
+      .optional()
+      .meta({
+        description:
+          'With `ops:recon:read`. What the open differences with the bank come to, each by its size.',
+      }),
   })
   .meta({ id: 'OpsMoney' })
 

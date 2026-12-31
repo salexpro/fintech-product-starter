@@ -6,6 +6,7 @@ import {
   BREAK_PAGE_SIZE,
   decodeBreakCursor,
   listBreaks,
+  openBreaksTotal,
 } from '~server/reconciliation/ops-read'
 
 export const GET = defineRoute(listReconBreaksContract)(async ({
@@ -32,12 +33,15 @@ export const GET = defineRoute(listReconBreaksContract)(async ({
   }
   return {
     status: 200,
-    body: await listBreaks(db, {
-      state: query.state,
-      type: query.type,
-      cursor,
-      limit: query.limit ?? BREAK_PAGE_SIZE,
-      viewerId: session.user.id,
-    }),
+    body: {
+      ...(await listBreaks(db, {
+        state: query.state,
+        type: query.type,
+        cursor,
+        limit: query.limit ?? BREAK_PAGE_SIZE,
+        viewerId: session.user.id,
+      })),
+      open: await openBreaksTotal(db, session.user.id),
+    },
   }
 })

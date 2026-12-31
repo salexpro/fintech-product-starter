@@ -408,7 +408,25 @@ export const listReconBreaksContract = defineContract({
   responses: {
     200: {
       description: 'One page of breaks.',
-      body: z.object({ breaks: z.array(reconBreakSummarySchema), nextCursor }),
+      body: z.object({
+        breaks: z.array(reconBreakSummarySchema),
+        nextCursor,
+        open: z
+          .object({
+            breaks: z.int().min(0),
+            amount: decimalAmountSchema.meta({
+              description:
+                'Each by its size, so that one above zero and one below do not cancel out. The figure of `getOpsMoney`.',
+            }),
+            net: signed().meta({
+              description: 'With their signs, as the sums of a day have them.',
+            }),
+          })
+          .meta({
+            description:
+              'What all the open breaks come to, whatever the filter and the page.',
+          }),
+      }),
     },
   },
 })

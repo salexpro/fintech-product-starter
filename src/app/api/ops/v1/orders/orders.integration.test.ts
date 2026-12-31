@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import {
   afterAll,
   beforeAll,
@@ -463,6 +463,29 @@ describe('POST /api/ops/v1/orders/{orderId}/cancel-at-broker', () => {
         )
       )
     expect(events.map((event) => event.type)).toEqual(['order.created'])
+  })
+
+  it('asks the broker for nothing while the customer is busy, so "nothing was done" is true', async () => {
+    const admin = await person(['ops_admin'])
+    const order = await stuckOrder()
+    let letGo = () => {}
+    const held = new Promise<void>((resolve) => (letGo = resolve))
+    let isHeld = () => {}
+    const locked = new Promise<void>((resolve) => (isHeld = resolve))
+    const handOver = withTx(t.db, async (tx) => {
+      await tx.execute(
+        sql`SELECT 1 FROM customers WHERE id = ${order.customerId} FOR UPDATE`
+      )
+      isHeld()
+      await held
+    })
+    await locked
+    const response = await cancel(admin, order)
+    letGo()
+    await handOver
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ code: 'RECORD_BUSY' })
+    expect(cancels).toEqual([])
   })
 
   it('applies the fill of an order the broker already filled, and does not cancel it', async () => {

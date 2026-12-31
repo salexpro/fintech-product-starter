@@ -21,7 +21,7 @@ import { holdsPermission } from '~domain/ops/gate'
 import { inCents, moneyWindow, type MoneyWindow } from '~domain/ops/money-days'
 import type { Executor } from '~server/db/client'
 import { reconBreaks, screeningHolds, transfers } from '~server/db/schema'
-import { breakVisible } from '~server/reconciliation/ops-read'
+import { breakDifference, breakVisible } from '~server/reconciliation/ops-read'
 
 import { notOwnedBy } from './own-records'
 
@@ -72,7 +72,7 @@ export interface OpsMoney {
     days: (InAndOut & { day: string })[]
   }
   held?: Level
-  difference?: Level
+  difference?: Level & { breaks: number }
 }
 
 const dollars = (cents: bigint) => formatDecimal(cents, ASSETS.USD.scale)
@@ -205,11 +205,10 @@ async function openDifference(
   db: Executor,
   viewerId: string,
   now: Date
-): Promise<Level> {
+): Promise<NonNullable<OpsMoney['difference']>> {
   const t = reconBreaks
-  const size = sql`abs(coalesce(${t.bankAmount}, 0) - coalesce(${t.ledgerAmount}, 0))`
   const total = (where: SQL) =>
-    sql<bigint>`coalesce(sum(${size}) filter (where ${where}), 0)`.mapWith(
+    sql<bigint>`coalesce(sum(abs(${breakDifference})) filter (where ${where}), 0)`.mapWith(
       transfers.amount
     )
   const { thisTimeYesterday } = moneyWindow(now)
@@ -217,6 +216,10 @@ async function openDifference(
     .select({
       now: total(eq(t.state, 'open')),
       yesterday: total(thereAt(t.openedAt, t.endedAt, thisTimeYesterday)),
+      breaks:
+        sql<number>`count(*) filter (where ${eq(t.state, 'open')})`.mapWith(
+          Number
+        ),
     })
     .from(t)
     .where(
@@ -226,7 +229,11 @@ async function openDifference(
       )
     )
   // The bank's account is in dollars, so its cents are the sum's
-  return { now: dollars(row.now), yesterday: dollars(row.yesterday) }
+  return {
+    now: dollars(row.now),
+    yesterday: dollars(row.yesterday),
+    breaks: row.breaks,
+  }
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   kybApplications,
   kybSendings,
   orders,
+  screeningHolds,
   transfers,
 } from '~server/db/schema'
 import type { RouteContext } from '~server/http/define-route'
@@ -21,6 +22,7 @@ import { createMemoryAuth, type MemoryAuth } from '~test/support/memory-auth'
 
 import { GET as listApprovals } from './approvals/route'
 import { GET as listConversions } from './conversions/route'
+import { GET as listHolds } from './holds/route'
 import { GET as listOrders } from './orders/route'
 import { GET as listTransfers } from './transfers/route'
 
@@ -74,6 +76,15 @@ async function records(customerId: string, userId: string) {
     usdAmount: 50_00n,
     state: 'locked',
   })
+  await t.db.insert(screeningHolds).values({
+    subjectType: 'transfer',
+    subjectId: crypto.randomUUID(),
+    customerId,
+    reason: 'SCREENING_AMOUNT_LIMIT',
+    direction: 'out',
+    asset: 'USD',
+    amount: 25_00n,
+  })
   await t.db.insert(approvalRequests).values({
     action: 'hold.release',
     subjectType: 'screening_hold',
@@ -94,6 +105,7 @@ const LISTS = {
   transfers: [listTransfers, 'transfers', 'customerName'],
   orders: [listOrders, 'orders', 'customerName'],
   conversions: [listConversions, 'conversions', 'customerName'],
+  holds: [listHolds, 'holds', 'customerName'],
   approvals: [listApprovals, 'approvals', 'aboutName'],
 } as const
 
