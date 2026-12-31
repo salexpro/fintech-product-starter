@@ -41,7 +41,21 @@ describe('a link to a part of the same page', () => {
     expect(behavior()).toBe('')
     fireEvent.click(screen.getByText('What it handles'))
     expect(behavior()).toBe('smooth')
-    vi.advanceTimersByTime(100)
+    // The browser starts the scroll at the end of this frame
+    vi.advanceTimersToNextFrame()
+    expect(behavior()).toBe('smooth')
+    vi.advanceTimersToNextFrame()
+    expect(behavior()).toBe('')
+  })
+
+  it('glides for a second click while the first still scrolls', () => {
+    page()
+    fireEvent.click(screen.getByText('What it handles'))
+    vi.advanceTimersToNextFrame()
+    fireEvent.click(screen.getByText('What it handles'))
+    vi.advanceTimersToNextFrame()
+    expect(behavior()).toBe('smooth')
+    vi.advanceTimersToNextFrame()
     expect(behavior()).toBe('')
   })
 

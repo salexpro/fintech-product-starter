@@ -37,7 +37,7 @@ test.beforeEach(async ({ page }) => {
 
 test('a menu link glides to its part of the page', async ({ page }) => {
   const seen = await positionsAfter(page, 'menu link')
-  expect(seen.length).toBeGreaterThan(5)
+  expect(seen.length, `it was at ${seen.join(', ')}`).toBeGreaterThan(5)
   expect(seen.at(-1)).toBeGreaterThan(1000)
 })
 

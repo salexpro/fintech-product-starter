@@ -2,9 +2,6 @@
 
 import { useEffect } from 'react'
 
-/** Long enough for the scroll of the click to start. It then runs to its end. */
-const STARTED_MS = 100
-
 /**
  * Makes a link to a part of the same page glide there.
  *
@@ -13,14 +10,19 @@ const STARTED_MS = 100
  * only: `scroll-behavior: smooth` in the CSS would also glide through
  * the whole page when someone presses Back. Someone who asked their
  * device for less motion gets the jump.
+ *
+ * Chrome starts the scroll while it draws the next frame, not in the
+ * click, and reads the setting only then. So the setting stays until the
+ * frame after that one, however long a slow device takes to draw it. A
+ * scroll that has started runs to its end without it.
  */
 export function GlideLinks() {
   useEffect(() => {
     const { style } = document.documentElement
-    let timer: ReturnType<typeof setTimeout> | undefined
+    let frame = 0
     // Not on popstate: a click on a link within the page fires that too
     const stop = () => {
-      clearTimeout(timer)
+      cancelAnimationFrame(frame)
       style.scrollBehavior = ''
     }
     const onClick = (event: MouseEvent) => {
@@ -29,7 +31,9 @@ export function GlideLinks() {
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
       stop()
       style.scrollBehavior = 'smooth'
-      timer = setTimeout(stop, STARTED_MS)
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(stop)
+      })
     }
     document.addEventListener('click', onClick)
     return () => {
