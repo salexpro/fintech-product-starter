@@ -6,6 +6,7 @@ import { CircleAlert } from 'lucide-react'
 import { Button } from '../Button'
 import { EmptyState } from '../EmptyState'
 import { cn } from '../lib/cn'
+import { useKeptHeight } from '../lib/kept-height'
 import { LoadingSpinner } from '../LoadingSpinner'
 
 export type ContentStateStatus = 'loading' | 'empty' | 'error' | 'ready'
@@ -13,8 +14,9 @@ export type ContentStateStatus = 'loading' | 'empty' | 'error' | 'ready'
 export interface ContentStateProps {
   status: ContentStateStatus
   /**
-   * Smallest height in every state, so the layout does not jump when
-   * data arrives. Match it to the content you expect.
+   * Smallest height, so the layout does not jump when data arrives. Match
+   * it to the content you expect. While content loads again, the height it
+   * had before holds instead.
    */
   minHeight?: CSSProperties['minHeight']
   /** Placeholder while loading, usually Skeletons shaped like the content. */
@@ -39,7 +41,7 @@ export interface ContentStateProps {
 
 /**
  * One container for the four states of loaded content: loading, empty,
- * error and ready. It keeps the same minimum height in each, so the page
+ * error and ready. It keeps its height from one to the next, so the page
  * does not shift as the state changes.
  */
 export function ContentState({
@@ -52,6 +54,7 @@ export function ContentState({
   className,
   children,
 }: ContentStateProps) {
+  const box = useKeptHeight(status === 'loading', minHeight)
   const centred = 'flex flex-col items-center justify-center'
 
   let body: ReactNode
@@ -62,7 +65,7 @@ export function ContentState({
         <span className="sr-only">{loadingLabel}</span>
       </>
     ) : (
-      <div className={cn(centred, 'flex-1 text-fg-subtle')}>
+      <div className={cn(centred, 'flex-1 animate-appear-late text-fg-subtle')}>
         <LoadingSpinner label={null} />
         <span className="sr-only">{loadingLabel}</span>
       </div>
@@ -102,6 +105,7 @@ export function ContentState({
 
   return (
     <div
+      ref={box}
       data-status={status}
       aria-busy={status === 'loading' || undefined}
       aria-live={status === 'loading' ? 'polite' : undefined}

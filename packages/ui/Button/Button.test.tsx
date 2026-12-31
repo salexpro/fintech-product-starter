@@ -13,8 +13,8 @@ describe('Button', () => {
     )
     // Half opacity alone leaves a bordered button looking pressable
     expect(screen.getByRole('button', { name: 'Add address' })).toHaveClass(
-      'disabled:border-border',
-      'disabled:text-fg-disabled'
+      'closed:border-border',
+      'closed:text-fg-disabled'
     )
   })
 

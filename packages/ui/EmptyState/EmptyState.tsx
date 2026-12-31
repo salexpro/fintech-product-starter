@@ -32,10 +32,7 @@ export function EmptyState({
       {...props}
     >
       {shownIcon && (
-        <span
-          aria-hidden
-          className="grid size-10 place-items-center rounded-pill bg-surface-muted text-fg-subtle [&_svg]:size-5"
-        >
+        <span aria-hidden className="text-fg-subtle [&_svg]:size-6">
           {shownIcon}
         </span>
       )}

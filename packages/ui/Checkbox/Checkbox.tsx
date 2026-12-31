@@ -43,7 +43,7 @@ export function Checkbox({
         'transition-colors duration-(--duration-fast) ease-standard',
         'outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
         'data-[state=checked]:border-brand data-[state=checked]:bg-brand data-[state=indeterminate]:border-brand data-[state=indeterminate]:bg-brand',
-        'disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger-100',
+        'aria-invalid:border-danger-100 closed:cursor-not-allowed closed:opacity-50',
         !label && className
       )}
       {...props}
@@ -68,9 +68,9 @@ export function Checkbox({
   // The label is not a sibling of the box, so it cannot use peer-*.
   // The wrapper is a named group that knows when the box is disabled.
   return (
-    <div className={cn('group/checkbox flex items-start gap-2.5', className)}>
+    <div className={cn('group/checkbox flex items-start gap-2', className)}>
       {box}
-      <div className="flex flex-col gap-0.5">
+      <div className="flex flex-col gap-1">
         <label
           htmlFor={checkboxId}
           className="cursor-pointer text-body-sm text-fg group-has-disabled/checkbox:cursor-not-allowed group-has-disabled/checkbox:text-fg-disabled"

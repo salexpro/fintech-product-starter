@@ -373,7 +373,7 @@ function PlaceholderRows<Row>({
           {Array.from({ length: rows }, (_, index) => (
             <tr
               key={index}
-              className="flex flex-col gap-2 border-b border-border px-4 py-3.5 last:border-b-0 sm:table-row"
+              className="flex flex-col gap-2 border-b border-border px-4 py-3 last:border-b-0 sm:table-row"
             >
               {columns.map((column, at) => (
                 <td
@@ -600,7 +600,7 @@ function TableRow<Row>({
           : undefined
       }
       className={cn(
-        'relative flex flex-wrap items-baseline gap-x-1.5 gap-y-1 border-b border-border px-4 py-3 last:border-b-0 sm:table-row sm:p-0',
+        'relative flex flex-wrap items-baseline gap-x-2 gap-y-1 border-b border-border px-4 py-3 last:border-b-0 sm:table-row sm:p-0',
         href &&
           'cursor-pointer transition-colors duration-(--duration-fast) ease-standard hover:bg-surface-hover'
       )}
@@ -661,7 +661,7 @@ function TableRow<Row>({
             )}
             {!nothing && valueIn(column, content)}
             {place === 'line' && !nothing && column !== lastOnLine?.column && (
-              <span aria-hidden className="ml-1.5 sm:hidden">
+              <span aria-hidden className="ml-2 sm:hidden">
                 ·
               </span>
             )}

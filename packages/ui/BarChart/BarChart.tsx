@@ -145,7 +145,7 @@ function ReadingLine({
       <span className="text-fg-muted">{label}</span>
       <span className="flex flex-wrap gap-x-4 gap-y-1">
         {(['up', 'down'] as const).map((side) => (
-          <span key={side} className="inline-flex items-baseline gap-1.5">
+          <span key={side} className="inline-flex items-baseline gap-2">
             <span
               className={cn(
                 'size-2 rounded-[2px]',

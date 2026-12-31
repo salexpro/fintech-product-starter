@@ -1,7 +1,9 @@
 /*
- * Entry and exit animations for overlays, plus a shake for rejected input.
- * Components apply them with the motion-safe: variant, so people who ask
- * for reduced motion do not get them.
+ * Entry and exit animations for overlays, a shake for rejected input, and
+ * four for what is still on its way. Components apply the first ones with
+ * the motion-safe: variant, so people who ask for reduced motion do not get
+ * them. The last four only fade, or wait before they show, but for the line
+ * at the top of a page, which fades in for these people instead of growing.
  */
 @theme static {
   --animate-fade-in: fade-in var(--duration-base) var(--ease-enter);
@@ -10,10 +12,42 @@
   --animate-zoom-out: zoom-out var(--duration-fast) var(--ease-exit);
   --animate-slide-up: slide-up var(--duration-base) var(--ease-enter);
   --animate-shake: shake 400ms var(--ease-standard);
+  /* Waiting. It shows after a moment only: a short wait should show nothing */
+  --animate-appear-late: fade-in var(--duration-base) var(--ease-enter) 400ms
+    backwards;
+  --animate-placeholder:
+    fade-in var(--duration-base) var(--ease-enter) 300ms backwards,
+    breathe 2s cubic-bezier(0.4, 0, 0.6, 1) 1s infinite;
+  --animate-on-its-way: on-its-way 8s cubic-bezier(0, 0.7, 0.2, 1) 150ms both;
+
+  --animate-closed-late: closed-late var(--duration-base) var(--ease-enter) 2s
+    forwards;
 
   @keyframes fade-in {
     from {
       opacity: 0;
+    }
+  }
+
+  @keyframes closed-late {
+    to {
+      opacity: 0.5;
+    }
+  }
+
+  @keyframes breathe {
+    50% {
+      opacity: 0.5;
+    }
+  }
+
+  /* It never gets to the end by itself: the page that comes takes it away */
+  @keyframes on-its-way {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(0.95);
     }
   }
 

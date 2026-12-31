@@ -48,4 +48,12 @@ describe('StatusPill', () => {
     expect(screen.getByText('Settled').className).toContain('text-success-100')
     expect(screen.getByText('Failed').className).toContain('text-danger-100')
   })
+
+  it('says in plain words, in a list, that something is where it should be', () => {
+    const { rerender } = render(<StatusPill quiet status="settled" />)
+    expect(screen.getByText('Settled').className).not.toMatch(/bg-/)
+    // What needs a look keeps its colour
+    rerender(<StatusPill quiet status="failed" />)
+    expect(screen.getByText('Failed')).toHaveClass('bg-danger-10')
+  })
 })

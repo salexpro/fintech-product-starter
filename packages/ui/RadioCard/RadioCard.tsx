@@ -41,11 +41,11 @@ export function RadioCard({
   return (
     <RadioGroupPrimitive.Item
       className={cn(
-        'group flex w-full cursor-pointer items-start gap-3 rounded-card border border-border bg-surface p-4 text-left',
+        'group flex w-full cursor-pointer items-start gap-3 rounded-control border border-border bg-surface p-4 text-left',
         'transition-[border-color,background-color,box-shadow] duration-(--duration-fast) ease-standard',
         'outline-none hover:border-border-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
         'data-[state=checked]:border-brand data-[state=checked]:bg-brand-subtle data-[state=checked]:shadow-[inset_0_0_0_1px_var(--color-brand)]',
-        'disabled:cursor-not-allowed disabled:opacity-50',
+        'closed:cursor-not-allowed closed:opacity-50',
         className
       )}
       {...props}
@@ -55,7 +55,7 @@ export function RadioCard({
           {icon}
         </span>
       )}
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="text-label text-fg">{title}</span>
         {description && (
           <span className="text-body-sm text-fg-muted">{description}</span>
@@ -68,7 +68,7 @@ export function RadioCard({
         aria-hidden
         className="mt-0.5 grid size-4.5 shrink-0 place-items-center rounded-pill border border-border-strong bg-surface group-data-[state=checked]:border-brand"
       >
-        <RadioGroupPrimitive.Indicator className="size-2.5 rounded-pill bg-brand" />
+        <RadioGroupPrimitive.Indicator className="size-2.5 rounded-pill bg-brand forced-colors:bg-[CanvasText]" />
       </span>
     </RadioGroupPrimitive.Item>
   )

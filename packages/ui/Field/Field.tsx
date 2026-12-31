@@ -97,7 +97,7 @@ export function Field({
         disabled,
       }}
     >
-      <div className={cn('flex flex-col gap-1.5', className)} {...props}>
+      <div className={cn('flex flex-col gap-2', className)} {...props}>
         {label && (
           <Label
             htmlFor={id}

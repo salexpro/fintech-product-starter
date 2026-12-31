@@ -36,3 +36,18 @@ export const AllStatuses: Story = {
 export const CustomLabel: Story = {
   args: { status: 'failed', label: 'Returned' },
 }
+
+/** In a list: what is where it should be is plain words, the rest stands out. */
+export const QuietInAList: Story = {
+  render: () => (
+    <ul className="flex flex-col gap-3">
+      {(['settled', 'settled', 'failed', 'settled'] as const).map(
+        (status, index) => (
+          <li key={index} className="flex">
+            <StatusPill quiet status={status} />
+          </li>
+        )
+      )}
+    </ul>
+  ),
+}

@@ -195,7 +195,7 @@ export function LineChart({
         onBlur={() => setReading(null)}
         className={cn(
           // A finger that moves up or down still scrolls the page
-          'relative h-56 cursor-crosshair touch-pan-y rounded-control pt-7 outline-none select-none',
+          'relative h-56 cursor-crosshair touch-pan-y rounded-control pt-8 outline-none select-none',
           'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-surface',
           plotClassName
         )}
@@ -266,7 +266,7 @@ export function LineChart({
             <span
               aria-hidden
               data-slot="reading"
-              className="absolute bottom-full flex items-baseline gap-2 pb-1.5 text-caption whitespace-nowrap text-fg-muted"
+              className="absolute bottom-full flex items-baseline gap-2 pb-2 text-caption whitespace-nowrap text-fg-muted"
               // Moved by as much of its own width as it is along the
               // plot, so it is over the point and never past an edge
               style={{
@@ -282,7 +282,7 @@ export function LineChart({
           )}
         </div>
       </div>
-      <div aria-hidden className="relative mt-7 min-w-10 shrink-0">
+      <div aria-hidden className="relative mt-8 min-w-10 shrink-0">
         {/* Wide enough for the widest label, and the same on the server */}
         <span className="invisible block h-0 text-caption tabular-nums">
           {tickValues

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type ComponentProps } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { SegmentedControl } from './SegmentedControl'
 
@@ -96,5 +96,59 @@ describe('SegmentedControl', () => {
     await userEvent.click(radio('1W, 1 week'))
     expect(onPick).not.toHaveBeenCalled()
     expect(radio('1W, 1 week')).toBeDisabled()
+  })
+
+  describe('the raised part', () => {
+    const indicator = () =>
+      screen
+        .getByRole('radiogroup')
+        .querySelector<HTMLElement>('[data-slot="segmented-indicator"]')
+
+    /** Choices of 40 pixels in a row, as a browser would lay them out. */
+    const stubLayout = () => {
+      const at = (element: HTMLElement) =>
+        [...element.parentElement!.querySelectorAll('[role="radio"]')].indexOf(
+          element
+        )
+      const stub = (
+        name: 'offsetLeft' | 'offsetTop' | 'offsetWidth' | 'offsetHeight',
+        read: (element: HTMLElement) => number
+      ) =>
+        vi
+          .spyOn(HTMLElement.prototype, name, 'get')
+          .mockImplementation(function (this: HTMLElement) {
+            return read(this)
+          })
+      stub('offsetLeft', (element) => 4 + at(element) * 44)
+      stub('offsetTop', () => 4)
+      stub('offsetWidth', () => 40)
+      stub('offsetHeight', () => 24)
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('slides to the choice that is picked, as in Tabs', async () => {
+      stubLayout()
+      render(<Range />)
+      expect(indicator()).toHaveStyle({ width: '40px', translate: '48px 4px' })
+      const same = indicator()
+      await userEvent.click(radio('All'))
+      await waitFor(() =>
+        expect(indicator()).toHaveStyle({ translate: '92px 4px' })
+      )
+      // One part that moves, not a new one in the other place
+      expect(indicator()).toBe(same)
+      expect(indicator()).toHaveAttribute('aria-hidden', 'true')
+    })
+
+    it('is drawn by the choice itself until the choices are measured', () => {
+      // No layout: the same as the server's page before it is live
+      render(<Range />)
+      expect(indicator()).toBeNull()
+      expect(radio('1M, 1 month').className).toMatch(/\bshadow-card\b/)
+      expect(radio('All').className).not.toMatch(/\bshadow-card\b/)
+    })
   })
 })

@@ -13,7 +13,7 @@ export const cardVariants = cva('flex flex-col rounded-card text-fg', {
     padding: {
       none: '',
       sm: 'gap-3 p-4',
-      md: 'gap-4 p-6',
+      md: 'gap-4 p-4 sm:p-6',
     },
   },
   defaultVariants: {

@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react'
 import { cva } from 'class-variance-authority'
-import { Check, TriangleAlert, X } from 'lucide-react'
+import { Circle, CircleCheck, CircleX, TriangleAlert } from 'lucide-react'
 
 import { cn } from '../lib/cn'
 import { TimelineTime } from './TimelineTime'
@@ -42,15 +42,15 @@ const TONE_LABELS: Record<TimelineTone, string> = {
 }
 
 export const timelineMarkerVariants = cva(
-  'relative z-10 grid size-6 shrink-0 place-items-center rounded-pill [&_svg]:size-3.5',
+  'relative grid size-6 shrink-0 place-items-center [&_svg]:size-5',
   {
     variants: {
       tone: {
-        done: 'bg-success-10 text-success-100',
-        current: 'border-2 border-brand bg-surface text-brand',
-        upcoming: 'border border-border-strong bg-surface text-fg-subtle',
-        failed: 'bg-danger-10 text-danger-100',
-        attention: 'bg-warning-10 text-warning-100',
+        done: 'text-success-100',
+        current: 'text-brand-fg',
+        upcoming: 'text-border-strong',
+        failed: 'text-danger-100',
+        attention: 'text-warning-100',
       },
     },
   }
@@ -59,17 +59,20 @@ export const timelineMarkerVariants = cva(
 function Mark({ tone }: { tone: TimelineTone }) {
   switch (tone) {
     case 'done':
-      return <Check />
+      return <CircleCheck />
     case 'failed':
-      return <X />
+      return <CircleX />
     case 'attention':
       return <TriangleAlert />
     case 'current':
       return (
-        <span className="size-2 rounded-pill bg-current motion-safe:animate-pulse" />
+        <>
+          <Circle />
+          <span className="absolute size-2 rounded-pill bg-current motion-safe:animate-pulse" />
+        </>
       )
     case 'upcoming':
-      return null
+      return <Circle />
   }
 }
 
@@ -156,7 +159,7 @@ export function Timeline({
             >
               <Mark tone={step.tone} />
             </span>
-            <div className="flex min-w-0 flex-col gap-0.5 pt-0.5">
+            <div className="flex min-w-0 flex-col gap-1 pt-0.5">
               <p
                 className={cn(
                   // A long word, such as a chain address, breaks

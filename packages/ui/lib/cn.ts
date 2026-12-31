@@ -18,7 +18,7 @@ const twMerge = extendTailwindMerge({
         'label',
         'caption',
       ],
-      radius: ['control', 'card', 'overlay', 'pill'],
+      radius: ['tag', 'control', 'card', 'overlay', 'pill'],
       shadow: ['card', 'raised', 'overlay'],
       ease: ['standard', 'enter', 'exit'],
     },

@@ -27,7 +27,7 @@ export function TooltipContent({
       <TooltipPrimitive.Content
         sideOffset={sideOffset}
         className={cn(
-          'z-50 max-w-64 rounded-control bg-surface-inverse px-2.5 py-1.5 text-caption text-fg-inverse shadow-raised',
+          'z-50 max-w-64 rounded-control bg-surface-inverse px-3 py-2 text-caption text-fg-inverse shadow-raised',
           'data-[state=closed]:motion-safe:animate-fade-out data-[state=delayed-open]:motion-safe:animate-fade-in',
           className
         )}

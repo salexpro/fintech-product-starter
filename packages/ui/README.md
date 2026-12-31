@@ -34,7 +34,11 @@ would build Storybook with the app's `vercel.json` from the repo root.
 - **Icons from `lucide-react`.**
 - **Accessible by default.** Icon-only buttons require `aria-label`; form
   controls inside `Field` get their label, hint and error wired through
-  `id` and `aria-describedby`; motion uses the `motion-safe:` variant.
+  `id` and `aria-describedby`; what moves stays still for
+  people who ask for reduced motion, and what only fades may fade.
+- **`closed:`, not `disabled:`, for how a closed control looks.** It also
+  covers a control that a fieldset closes, and leaves out one that only
+  waits for the page to go live.
 - **Stories are required.** Every component has stories for each variant
   and state (default, hover-free states such as disabled, loading, error,
   empty). Storybook's accessibility panel fails on violations, and Percy

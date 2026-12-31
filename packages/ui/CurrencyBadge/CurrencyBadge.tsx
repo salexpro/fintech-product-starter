@@ -4,12 +4,12 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '../lib/cn'
 
 export const currencyBadgeVariants = cva(
-  'inline-flex shrink-0 items-center rounded-pill border border-border bg-surface-muted font-medium whitespace-nowrap text-fg',
+  'inline-flex shrink-0 items-center rounded-tag bg-surface-muted font-medium whitespace-nowrap text-fg',
   {
     variants: {
       size: {
-        sm: 'gap-1.5 py-0.5 pr-2.5 pl-0.5 text-caption',
-        md: 'gap-2 py-1 pr-3 pl-1 text-body-sm',
+        sm: 'gap-1 p-1 pr-2 text-caption',
+        md: 'gap-2 p-1 pr-2 text-body-sm',
       },
     },
     defaultVariants: {

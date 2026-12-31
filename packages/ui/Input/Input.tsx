@@ -11,20 +11,19 @@ export const inputVariants = cva(
     'flex w-full items-center gap-2 rounded-control border border-border-strong bg-surface text-fg',
     'transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard',
     'focus-within:border-brand focus-within:ring-3 focus-within:ring-ring/25',
+    // Also when a fieldset closes it, which no prop tells
+    'closed:cursor-not-allowed closed:bg-surface-muted closed:text-fg-disabled',
     '[&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-fg-subtle',
   ],
   {
     variants: {
       size: {
-        sm: 'h-8 px-2.5 text-body-sm',
+        sm: 'h-8 px-3 text-body-sm',
         md: 'h-10 px-3 text-body-sm',
         lg: 'h-12 px-4 text-body',
       },
       invalid: {
         true: 'border-danger-100 focus-within:border-danger-100 focus-within:ring-danger-100/25',
-      },
-      disabled: {
-        true: 'cursor-not-allowed bg-surface-muted text-fg-disabled',
       },
     },
     defaultVariants: {
@@ -36,7 +35,7 @@ export const inputVariants = cva(
 export interface InputProps
   extends
     Omit<ComponentProps<'input'>, 'size'>,
-    Omit<VariantProps<typeof inputVariants>, 'invalid' | 'disabled'> {
+    Omit<VariantProps<typeof inputVariants>, 'invalid'> {
   /** Content before the value: an icon or a prefix such as a currency. */
   leading?: ReactNode
   /** Content after the value: an icon, a unit or a button. */
@@ -58,12 +57,7 @@ export function Input({
     props['aria-invalid'] === true || props['aria-invalid'] === 'true'
 
   return (
-    <div
-      className={cn(
-        inputVariants({ size, invalid, disabled: props.disabled }),
-        wrapperClassName
-      )}
-    >
+    <div className={cn(inputVariants({ size, invalid }), wrapperClassName)}>
       {leading}
       <input
         className={cn(

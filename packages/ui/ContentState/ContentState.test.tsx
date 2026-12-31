@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../Tabs'
 import { ContentState, type ContentStateStatus } from './ContentState'
 
 const renderState = (
@@ -60,5 +61,51 @@ describe('ContentState', () => {
     const { container } = renderState('ready')
     expect(screen.getByText('Transfer list')).toBeInTheDocument()
     expect(container.firstElementChild).not.toHaveAttribute('aria-busy')
+  })
+
+  it('keeps its height while the next content loads, and lets go of it after', () => {
+    const height = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockReturnValue(264)
+    const { container, rerender } = render(
+      <ContentState status="ready">Six rows</ContentState>
+    )
+    const box = container.firstElementChild as HTMLElement
+    expect(box.style.height).toBe('')
+    rerender(<ContentState status="loading" loading={<p>Placeholder</p>} />)
+    expect(box.style.height).toBe('264px')
+    rerender(<ContentState status="ready">Two rows</ContentState>)
+    expect(box.style.height).toBe('')
+    height.mockRestore()
+  })
+
+  it('knows the height of the tab before, although it is a new panel', async () => {
+    const height = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockReturnValue(85)
+    render(
+      <Tabs defaultValue="parked">
+        <TabsList aria-label="View">
+          <TabsTrigger value="parked">Parked</TabsTrigger>
+          <TabsTrigger value="all">All</TabsTrigger>
+        </TabsList>
+        <TabsContent value="parked">
+          <ContentState status="ready">One row</ContentState>
+        </TabsContent>
+        <TabsContent value="all">
+          <ContentState status="loading" />
+        </TabsContent>
+      </Tabs>
+    )
+    await userEvent.click(screen.getByRole('tab', { name: 'All' }))
+    const box = screen.getByRole('tabpanel').firstElementChild as HTMLElement
+    // Less than the smallest height, which is for a first look
+    expect(box).toHaveStyle({ height: '85px', minHeight: '0px' })
+    height.mockRestore()
+  })
+
+  it('has nothing to keep the first time', () => {
+    const { container } = render(<ContentState status="loading" />)
+    expect((container.firstElementChild as HTMLElement).style.height).toBe('')
   })
 })

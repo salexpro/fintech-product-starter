@@ -20,6 +20,14 @@
  * the two blocks in sync.
  */
 
+/*
+ * How a control looks that cannot be used, and the box around an input that
+ * cannot. A form in a fieldset that is aria-busy is closed for a moment only,
+ * until the page is live. It keeps its looks, so that nothing on the page
+ * fades in as it opens.
+ */
+@custom-variant closed (&:is(:disabled, :has(> input:disabled)):not(fieldset[aria-busy='true'] *));
+
 @custom-variant dark {
   &:where([data-theme='dark'], [data-theme='dark'] *) {
     @slot;
@@ -319,7 +327,8 @@
   --text-caption: 0.75rem;
   --text-caption--line-height: 1rem;
 
-  /* Radius */
+  /* Radius: the smaller the part, the smaller its corner */
+  --radius-tag: 0.375rem;
   --radius-control: 0.625rem;
   --radius-card: 1rem;
   --radius-overlay: 1.25rem;

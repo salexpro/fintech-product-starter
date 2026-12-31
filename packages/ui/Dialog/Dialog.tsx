@@ -143,7 +143,7 @@ export function DialogContent({
 export function DialogHeader({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
-      className={cn('flex flex-col gap-1.5 px-6 pt-6 pr-14', className)}
+      className={cn('flex flex-col gap-2 px-6 pt-6 pr-12', className)}
       {...props}
     />
   )

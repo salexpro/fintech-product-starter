@@ -1,20 +1,24 @@
 'use client'
 
-import {
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentProps,
-  type RefObject,
-} from 'react'
+import { useMemo, useRef, type ComponentProps } from 'react'
 import * as TabsPrimitive from '@radix-ui/react-tabs'
 import { cva, type VariantProps } from 'class-variance-authority'
 
 import { cn } from '../lib/cn'
+import { LastHeight } from '../lib/kept-height'
 import { mergeRefs } from '../lib/merge-refs'
+import { raised } from '../lib/raised'
+import { usePickedBox } from '../lib/use-picked-box'
 
-export const Tabs = TabsPrimitive.Root
+/** The tabs and their panels. A panel that loads is as high as the last one. */
+export function Tabs(props: ComponentProps<typeof TabsPrimitive.Root>) {
+  const lastHeight = useRef(0)
+  return (
+    <LastHeight value={lastHeight}>
+      <TabsPrimitive.Root {...props} />
+    </LastHeight>
+  )
+}
 
 export const tabsListVariants = cva(
   'group/tabs relative isolate inline-flex items-center',
@@ -31,85 +35,10 @@ export const tabsListVariants = cva(
   }
 )
 
-/** The active tab's box, in pixels from the list's top left corner. */
-interface TabBox {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
-function measureActiveTab(list: HTMLElement): TabBox | null {
-  const tab = list.querySelector<HTMLElement>(
-    '[role="tab"][data-state="active"]'
-  )
-  // A tab with no width is not laid out yet, for example inside a
-  // closed dialog.
-  if (!tab || tab.offsetWidth === 0) return null
-  return {
-    x: tab.offsetLeft,
-    y: tab.offsetTop,
-    width: tab.offsetWidth,
-    height: tab.offsetHeight,
-  }
-}
-
-function sameBox(a: TabBox | null, b: TabBox | null) {
-  if (a === null || b === null) return a === b
-  return (
-    a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
-  )
-}
-
-/**
- * Follows the active tab's position, so one indicator can slide between
- * tabs. Radix marks the active tab with data-state, and watching that
- * attribute works the same for controlled and uncontrolled tabs.
- */
-function useActiveTabBox(listRef: RefObject<HTMLElement | null>) {
-  const [box, setBox] = useState<TabBox | null>(null)
-
-  useLayoutEffect(() => {
-    const list = listRef.current
-    if (!list) return
-
-    const update = () => {
-      const next = measureActiveTab(list)
-      setBox((current) => (sameBox(current, next) ? current : next))
-    }
-
-    // Tabs move when a label changes, a font loads or the list resizes
-    const resizes =
-      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
-    const watchSizes = () => {
-      if (!resizes) return
-      resizes.observe(list)
-      for (const tab of list.querySelectorAll('[role="tab"]')) {
-        resizes.observe(tab)
-      }
-    }
-
-    const changes = new MutationObserver((records) => {
-      if (records.some((record) => record.type === 'childList')) watchSizes()
-      update()
-    })
-    changes.observe(list, {
-      attributes: true,
-      attributeFilter: ['data-state'],
-      childList: true,
-      subtree: true,
-    })
-
-    watchSizes()
-    update()
-
-    return () => {
-      changes.disconnect()
-      resizes?.disconnect()
-    }
-  }, [listRef])
-
-  return box
+/** What the indicator follows. */
+const TABS = {
+  every: '[role="tab"]',
+  picked: '[role="tab"][data-state="active"]',
 }
 
 /**
@@ -130,7 +59,7 @@ export function TabsList({
 }: TabsListProps) {
   const listRef = useRef<HTMLDivElement>(null)
   const mergedRef = useMemo(() => mergeRefs(listRef, ref), [ref])
-  const box = useActiveTabBox(listRef)
+  const box = usePickedBox(listRef, TABS)
   const shape = variant ?? 'segmented'
 
   return (
@@ -153,8 +82,10 @@ export function TabsList({
           className={cn(
             'pointer-events-none absolute top-0 left-0 -z-10',
             'transition-[translate,width,height] duration-(--duration-base) ease-standard motion-reduce:transition-none',
-            shape === 'segmented' &&
-              'rounded-[calc(var(--radius-control)-0.25rem)] bg-surface shadow-card',
+            shape === 'segmented' && [
+              'rounded-[calc(var(--radius-control)-0.25rem)]',
+              raised,
+            ],
             shape === 'underline' && 'border-b-2 border-brand'
           )}
           style={{
@@ -182,10 +113,10 @@ export function TabsTrigger({
         // Segmented: a raised pill behind the active tab
         'group-data-[variant=segmented]/tabs:h-8 group-data-[variant=segmented]/tabs:rounded-[calc(var(--radius-control)-0.25rem)] group-data-[variant=segmented]/tabs:px-3',
         // Underline: a bar under the active tab
-        'group-data-[variant=underline]/tabs:-mb-px group-data-[variant=underline]/tabs:border-b-2 group-data-[variant=underline]/tabs:border-transparent group-data-[variant=underline]/tabs:pb-2.5',
+        'group-data-[variant=underline]/tabs:-mb-px group-data-[variant=underline]/tabs:border-b-2 group-data-[variant=underline]/tabs:border-transparent group-data-[variant=underline]/tabs:pb-2',
         // The list's indicator draws the pill and the bar. Until it is
         // measured, the active tab draws them itself.
-        'group-data-[indicator=static]/tabs:group-data-[variant=segmented]/tabs:data-[state=active]:bg-surface group-data-[indicator=static]/tabs:group-data-[variant=segmented]/tabs:data-[state=active]:shadow-card',
+        'group-data-[indicator=static]/tabs:group-data-[variant=segmented]/tabs:data-[state=active]:bg-surface group-data-[indicator=static]/tabs:group-data-[variant=segmented]/tabs:data-[state=active]:shadow-card dark:group-data-[indicator=static]/tabs:group-data-[variant=segmented]/tabs:data-[state=active]:bg-surface-hover dark:group-data-[indicator=static]/tabs:group-data-[variant=segmented]/tabs:data-[state=active]:shadow-none',
         'group-data-[indicator=static]/tabs:group-data-[variant=underline]/tabs:data-[state=active]:border-brand',
         className
       )}

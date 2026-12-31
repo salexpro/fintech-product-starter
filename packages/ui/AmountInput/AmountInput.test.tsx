@@ -108,6 +108,18 @@ describe('AmountInput', () => {
     expect(field()).toHaveFocus()
   })
 
+  it.each([
+    ['1950.000000', '1,950.00'],
+    ['1950.100000', '1,950.10'],
+    ['1950.123400', '1,950.1234'],
+    ['1950.000001', '1,950.000001'],
+    ['1000', '1,000'],
+  ])('writes a balance of %s as the line under it does', async (has, shown) => {
+    render(<Harness currency="ACUSD" maxDecimals={6} available={has} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Max' }))
+    expect(field()).toHaveValue(shown)
+  })
+
   it('fills in less than the balance where not all of it may move now', async () => {
     render(<Harness available="2500.00" maxAmount="942.745" />)
     expect(screen.getByText('2,500.00 USD')).toBeInTheDocument()

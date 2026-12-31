@@ -239,10 +239,7 @@ export function StepUpDialog({
       >
         <form onSubmit={submit} noValidate className="flex min-h-0 flex-col">
           <DialogHeader>
-            <span
-              aria-hidden
-              className="mb-2 grid size-10 place-items-center rounded-control bg-brand-subtle text-brand-fg [&_svg]:size-5"
-            >
+            <span aria-hidden className="mb-2 text-brand-fg [&_svg]:size-6">
               <ShieldCheck />
             </span>
             <DialogTitle>{title}</DialogTitle>
@@ -250,8 +247,8 @@ export function StepUpDialog({
               <DialogDescription asChild>
                 {/* As wide as the code field: the header leaves room for
                     the close button, which is above this */}
-                <div className="-mr-8 flex flex-col gap-3">
-                  <div className="mt-1.5 border-y border-border py-3">
+                <div className="-mr-6 flex flex-col gap-3">
+                  <div className="mt-2 border-y border-border py-3">
                     {details}
                   </div>
                   <p>{description}</p>

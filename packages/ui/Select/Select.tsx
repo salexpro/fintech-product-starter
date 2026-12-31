@@ -44,14 +44,14 @@ export const selectTriggerVariants = cva(
     'flex w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-border-strong bg-surface text-left text-fg',
     'transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard',
     'outline-none focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-ring/25',
-    'disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-fg-disabled',
+    'closed:cursor-not-allowed closed:bg-surface-muted closed:text-fg-disabled',
     'aria-invalid:border-danger-100 data-placeholder:text-fg-subtle',
     '[&>span]:truncate',
   ],
   {
     variants: {
       size: {
-        sm: 'h-8 px-2.5 text-body-sm',
+        sm: 'h-8 px-3 text-body-sm',
         md: 'h-10 px-3 text-body-sm',
         lg: 'h-12 px-4 text-body',
       },
@@ -142,7 +142,7 @@ export function SelectItem({
   return (
     <SelectPrimitive.Item
       className={cn(
-        'relative flex w-full cursor-pointer items-center rounded-[calc(var(--radius-control)-0.25rem)] py-2 pr-8 pl-2.5 text-body-sm outline-none select-none',
+        'relative flex w-full cursor-pointer items-center rounded-[calc(var(--radius-control)-0.25rem)] py-2 pr-8 pl-2 text-body-sm outline-none select-none',
         'data-disabled:pointer-events-none data-disabled:text-fg-disabled data-highlighted:bg-surface-hover',
         className
       )}
@@ -162,7 +162,7 @@ export function SelectLabel({
 }: ComponentProps<typeof SelectPrimitive.Label>) {
   return (
     <SelectPrimitive.Label
-      className={cn('px-2.5 py-1.5 text-caption text-fg-subtle', className)}
+      className={cn('px-2 py-1 text-caption text-fg-subtle', className)}
       {...props}
     />
   )

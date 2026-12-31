@@ -12,7 +12,7 @@ export const buttonVariants = cva(
     'relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-control font-medium whitespace-nowrap',
     'transition-[background-color,box-shadow,color] duration-(--duration-fast) ease-standard',
     'outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
-    'disabled:pointer-events-none disabled:opacity-50 aria-disabled:cursor-not-allowed',
+    'disabled:pointer-events-none aria-disabled:cursor-not-allowed closed:opacity-50',
     '[&_svg]:pointer-events-none [&_svg]:shrink-0',
   ],
   {
@@ -22,7 +22,7 @@ export const buttonVariants = cva(
         secondary:
           'bg-brand-subtle text-brand-fg hover:shadow-[inset_0_0_0_100vmax_var(--color-surface-hover)]',
         outline:
-          'border border-border-strong bg-surface text-fg hover:bg-surface-hover disabled:border-border disabled:text-fg-disabled',
+          'border border-border-strong bg-surface text-fg hover:bg-surface-hover closed:border-border closed:text-fg-disabled',
         ghost: 'text-fg hover:bg-surface-hover',
         danger: 'bg-danger-100 text-fg-on-danger hover:bg-danger-100/90',
         link: 'h-auto! px-0! text-brand-fg underline-offset-4 hover:underline',

@@ -70,7 +70,7 @@ export function InfoCard({
             {shownIcon}
           </span>
         )}
-        <div className="flex min-w-0 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-col gap-1">
           {title && <p className="text-label text-fg">{title}</p>}
           {children && (
             <div className="text-body-sm text-fg-muted">{children}</div>

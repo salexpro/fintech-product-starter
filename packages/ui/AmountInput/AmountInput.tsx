@@ -38,18 +38,17 @@ export const amountInputVariants = cva(
     'flex w-full items-center gap-3 rounded-control border border-border-strong bg-surface text-fg',
     'transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard',
     'focus-within:border-brand focus-within:ring-3 focus-within:ring-ring/25',
+    // Also when a fieldset closes it, which no prop tells
+    'closed:cursor-not-allowed closed:bg-surface-muted closed:text-fg-disabled',
   ],
   {
     variants: {
       size: {
         md: 'h-12 px-3 text-body-lg',
-        lg: 'h-16 px-4 text-h3',
+        lg: 'h-16 px-3 text-h3',
       },
       invalid: {
         true: 'border-danger-100 focus-within:border-danger-100 focus-within:ring-danger-100/25 motion-safe:animate-shake',
-      },
-      disabled: {
-        true: 'cursor-not-allowed bg-surface-muted text-fg-disabled',
       },
     },
     defaultVariants: {
@@ -141,6 +140,13 @@ function countSignificant(text: string, length: number, decimal: string) {
   }
   return count
 }
+
+/**
+ * A balance comes with every decimal of its asset, "1950.000000". Max writes
+ * it as the line under the field does: "1950.00", and "1950.1234" in full.
+ */
+const withoutSpareZeros = (value: string) =>
+  value.replace(/(\.\d{2}\d*?)0+$/, '$1')
 
 interface Edit {
   /** The text the edit put in. Empty for a deletion. */
@@ -364,7 +370,7 @@ export function AmountInput({
   currencyKind,
   available,
   maxAmount = available,
-  availableLabel = 'Available:',
+  availableLabel = 'Available',
   size,
   className,
   wrapperClassName,
@@ -501,12 +507,8 @@ export function AmountInput({
   const most = maxAmount === undefined ? null : formatAmount(maxAmount)
 
   return (
-    <div className={cn('flex flex-col gap-1.5', wrapperClassName)}>
-      <div
-        className={cn(
-          amountInputVariants({ size, invalid, disabled: props.disabled })
-        )}
-      >
+    <div className={cn('flex flex-col gap-2', wrapperClassName)}>
+      <div className={cn(amountInputVariants({ size, invalid }))}>
         <input
           {...props}
           aria-describedby={
@@ -565,11 +567,13 @@ export function AmountInput({
             type="button"
             disabled={props.disabled || !most || most.sign <= 0}
             onClick={() => {
-              onValueChange(truncateDecimals(maxAmount, maxDecimals))
+              onValueChange(
+                withoutSpareZeros(truncateDecimals(maxAmount, maxDecimals))
+              )
               inputRef.current?.focus()
             }}
             // The padding makes it 24 px high, and moves nothing
-            className="-m-1 cursor-pointer rounded-sm p-1 font-medium text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:text-fg-disabled disabled:no-underline"
+            className="-m-1 cursor-pointer rounded-sm p-1 font-medium text-brand-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring closed:cursor-not-allowed closed:text-fg-disabled closed:no-underline"
           >
             Max
           </button>

@@ -33,7 +33,7 @@ const statusConfig: Record<
 }
 
 export const statusPillVariants = cva(
-  'inline-flex shrink-0 items-center gap-1.5 rounded-pill px-2.5 py-0.5 text-caption font-medium whitespace-nowrap',
+  'inline-flex h-5 shrink-0 items-center gap-1 rounded-tag px-2 text-caption font-medium whitespace-nowrap',
   {
     variants: {
       tone: {
@@ -54,6 +54,11 @@ export interface StatusPillProps extends Omit<
   status: StatusPillStatus
   /** Replaces the default label, for example "Returned" for a failed deposit. */
   label?: ReactNode
+  /**
+   * For the rows of a list. Most of them are where they should be, and that
+   * is then said in plain words, so the ones that need a look stand out.
+   */
+  quiet?: boolean
 }
 
 /**
@@ -63,10 +68,25 @@ export interface StatusPillProps extends Omit<
 export function StatusPill({
   status,
   label,
+  quiet = false,
   className,
   ...props
 }: StatusPillProps) {
   const config = statusConfig[status]
+  if (quiet && status === 'settled') {
+    return (
+      <span
+        data-status={status}
+        className={cn(
+          'inline-flex h-5 shrink-0 items-center text-caption whitespace-nowrap text-fg-muted',
+          className
+        )}
+        {...props}
+      >
+        {label ?? config.label}
+      </span>
+    )
+  }
 
   return (
     <span
