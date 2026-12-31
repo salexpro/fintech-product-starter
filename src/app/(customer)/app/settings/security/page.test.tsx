@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -10,9 +11,19 @@ const state = vi.hoisted(() => ({
   passkeys: {} as object | null,
   recovered: false,
   removed: false,
+  asked: [] as string[],
 }))
 
 vi.mock('~server/demo/mode', () => ({ demoMode: () => state.demo }))
+vi.mock('~server/pages/ask', () => ({
+  asks: async (_route: unknown, path: string) => {
+    state.asked.push(path)
+    return null
+  },
+}))
+// The page only hands them on
+vi.mock('~app/api/v1/me/backup-codes/route', () => ({ GET: null }))
+vi.mock('~app/api/v1/me/passkeys/route', () => ({ GET: null }))
 vi.mock('~server/pages/access', () => ({
   getPageAccess: async () => ({
     status: 'ready',
@@ -50,6 +61,11 @@ vi.mock('~components/settings/Passkeys', () => ({
     </p>
   ),
 }))
+vi.mock('~components/settings/AuthenticatorBadge', () => ({
+  AuthenticatorBadge: (props: { enrolled: boolean }) => (
+    <p>the app is {props.enrolled ? 'on' : 'off'}</p>
+  ),
+}))
 vi.mock('~components/settings/AuthenticatorSetup', () => ({
   AuthenticatorSetupFlow: () => <p>the setup with a password</p>,
 }))
@@ -77,28 +93,36 @@ beforeEach(() => {
   state.passkeys = {}
   state.recovered = false
   state.removed = false
+  state.asked = []
 })
+
+const show = async () =>
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      {await SecurityPage()}
+    </QueryClientProvider>
+  )
 
 describe('the security page, without an authenticator app', () => {
   it('asks for the password first, as anywhere', async () => {
-    render((await SecurityPage())!)
+    await show()
     expect(screen.getByText('the setup with a password')).toBeVisible()
   })
 
   it('says that the money waits again, after staff took the last one away', async () => {
     const cost = /For 24 hours after this nothing can leave your account/
-    const { unmount } = render((await SecurityPage())!)
+    const { unmount } = await show()
     expect(screen.queryByText(cost)).toBeNull()
     unmount()
     state.removed = true
-    render((await SecurityPage())!)
+    await show()
     expect(screen.getByText(cost)).toBeVisible()
   })
 
   it('starts it without a password for a new customer of the demo', async () => {
     state.demo = true
     state.userId = 'visitor_0000000000000001'
-    render((await SecurityPage())!)
+    await show()
     expect(screen.getByText('the setup without a password')).toBeVisible()
     expect(screen.queryByText('the setup with a password')).toBeNull()
   })
@@ -106,7 +130,7 @@ describe('the security page, without an authenticator app', () => {
   it('sends a demo person to a new customer, as their sign-in stays as it is', async () => {
     state.demo = true
     state.userId = sam.id
-    render((await SecurityPage())!)
+    await show()
     expect(
       screen.getByText(/To try setting up an authenticator, start as a new/)
     ).toBeVisible()
@@ -116,11 +140,11 @@ describe('the security page, without an authenticator app', () => {
 
 describe('the passkeys on the security page', () => {
   it('can be added once there is an authenticator app', async () => {
-    const { unmount } = render((await SecurityPage())!)
+    const { unmount } = await show()
     expect(screen.getByText(/passkeys, cannot add, names typed/)).toBeVisible()
     unmount()
     state.enrolled = true
-    render((await SecurityPage())!)
+    await show()
     expect(screen.getByText(/passkeys, can add, names typed/)).toBeVisible()
   })
 
@@ -128,7 +152,7 @@ describe('the passkeys on the security page', () => {
     state.demo = true
     state.enrolled = true
     state.userId = 'visitor_0000000000000001'
-    render((await SecurityPage())!)
+    await show()
     expect(screen.getByText(/can add, names from a list/)).toBeVisible()
     expect(
       screen.getByText(/The demo forgets this passkey tonight\. Your device/)
@@ -139,25 +163,25 @@ describe('the passkeys on the security page', () => {
     state.demo = true
     state.enrolled = true
     state.userId = sam.id
-    render((await SecurityPage())!)
+    await show()
     expect(screen.queryByText(/^passkeys,/)).toBeNull()
     expect(screen.getByText(/none of them has a passkey/)).toBeVisible()
   })
 
   it('have no card with a provider that keeps them itself', async () => {
     state.passkeys = null
-    render((await SecurityPage())!)
+    await show()
     expect(screen.queryByRole('heading', { name: 'Passkeys' })).toBeNull()
   })
 })
 
 describe('the backup codes on the security page', () => {
   it('are there once there is an authenticator app', async () => {
-    const { unmount } = render((await SecurityPage())!)
+    const { unmount } = await show()
     expect(screen.queryByText('the backup codes')).toBeNull()
     unmount()
     state.enrolled = true
-    render((await SecurityPage())!)
+    await show()
     expect(screen.getByRole('heading', { name: 'Backup codes' })).toBeVisible()
     expect(screen.getByText('the backup codes')).toBeVisible()
     expect(screen.queryByText('the setup of another app')).toBeNull()
@@ -166,7 +190,7 @@ describe('the backup codes on the security page', () => {
   it('offer another app to somebody who came in with one', async () => {
     state.enrolled = true
     state.recovered = true
-    render((await SecurityPage())!)
+    await show()
     expect(screen.getByText('the setup of another app')).toBeVisible()
     expect(screen.getByText(/Until then the old one still works/)).toBeVisible()
   })
@@ -175,13 +199,35 @@ describe('the backup codes on the security page', () => {
     state.demo = true
     state.enrolled = true
     state.userId = 'visitor_0000000000000001'
-    const { unmount } = render((await SecurityPage())!)
+    const { unmount } = await show()
     expect(screen.getByText('the backup codes')).toBeVisible()
     expect(screen.getByText(/there is nowhere to use one here/)).toBeVisible()
     unmount()
     state.userId = sam.id
-    render((await SecurityPage())!)
+    await show()
     expect(screen.queryByText('the backup codes')).toBeNull()
     expect(screen.getByText(/none of them has backup codes/)).toBeVisible()
+  })
+})
+
+describe('what the security page brings', () => {
+  const codes = '/api/v1/me/backup-codes'
+  const passkeys = '/api/v1/me/passkeys'
+
+  it('is what the person has, so nothing on it loads', async () => {
+    state.enrolled = true
+    await show()
+    expect(state.asked).toEqual([codes, passkeys])
+  })
+
+  it('leaves out what is not on it', async () => {
+    await show()
+    expect(state.asked).toEqual([passkeys])
+  })
+
+  it('is nothing for a demo person, who has neither', async () => {
+    Object.assign(state, { demo: true, enrolled: true, userId: sam.id })
+    await show()
+    expect(state.asked).toEqual([])
   })
 })

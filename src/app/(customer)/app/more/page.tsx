@@ -5,9 +5,9 @@ import {
   ShieldCheck,
   Wrench,
 } from 'lucide-react'
-import Link from 'next/link'
 
 import { Avatar, Card, Typography } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { SignOutButton } from '~components/app/SignOutButton'
 import { DEMO_PATH } from '~lib/auth/paths'
 import { getMeta } from '~lib/metadata'

@@ -5,12 +5,13 @@ import { coversOneRequest, type StepUpScope } from '~domain/step-up/policy'
 import { authClient } from '~lib/auth/auth-client'
 
 import { createSessionRefreshFetch } from './session-refresh-fetch'
-import { apiErrorFrom, stepUpScopeOf } from './errors'
+import { apiErrorFrom, NoAnswerError, stepUpScopeOf } from './errors'
 import { IDEMPOTENCY_KEY_HEADER } from './idempotency'
 import { offlineWriteMiddleware } from './offline'
 import { operations } from './operations.gen'
 import type { paths } from './schema.gen'
 import { stepUpRoutes } from './step-up-routes.gen'
+import { movesMoney, writesMiddleware } from './writes'
 
 /**
  * The typed client for this app's own API.
@@ -28,6 +29,7 @@ import { stepUpRoutes } from './step-up-routes.gen'
  * - A 401 is retried once after a session refresh.
  * - An idempotent operation never leaves without an Idempotency-Key.
  * - A write is not sent while the browser is offline (offline.ts).
+ * - After a write, pages of before it are not shown (writes.ts).
  */
 
 const idempotentRoutes = new Set<string>(
@@ -82,9 +84,18 @@ export const throwProblemsMiddleware: Middleware = {
     }
     return undefined
   },
-  async onResponse({ request, response, params }) {
+  async onResponse({ request, response, params, schemaPath }) {
     if (response.ok) return undefined
     const error = await apiErrorFrom(response)
+    // Not the API's own words, so from something before it, such as a gateway
+    // that stopped waiting
+    if (
+      response.status >= 500 &&
+      error.problem === null &&
+      movesMoney(request, schemaPath)
+    ) {
+      throw new NoAnswerError()
+    }
     const sent = sentCopies.get(request)
     if (sent && stepUpScopeOf(error)) {
       const body = await sent.text()
@@ -126,7 +137,9 @@ export function createApiClient(options: ApiClientOptions = {}) {
   client.use(
     offlineWriteMiddleware,
     idempotencyKeyMiddleware,
-    throwProblemsMiddleware
+    throwProblemsMiddleware,
+    // Last, so it sees an answer before one that is a problem is thrown
+    writesMiddleware
   )
   return client
 }

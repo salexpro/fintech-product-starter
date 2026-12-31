@@ -58,6 +58,8 @@ export interface StepUpForm<Result> {
   fieldErrors: Readonly<Record<string, string>>
   /** A problem with the request as a whole. */
   formError: string | null
+  /** What was thrown for it, for a form that says more than the words. */
+  failure: unknown
   reset(): void
 }
 
@@ -83,7 +85,8 @@ export function useStepUpForm<Schema extends z.ZodType, Result>(
 ): StepUpForm<Result> {
   const [status, setStatus] = useState<StepUpFormStatus>('idle')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
-  const [formError, setFormError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<unknown>(null)
+  const formError = failure === null ? null : errorMessage(failure)
 
   // The latest options, without making `submit` change on every render
   const latest = useRef(options)
@@ -115,14 +118,14 @@ export function useStepUpForm<Schema extends z.ZodType, Result>(
         if (!(path in errors)) errors[path] = issue.message
       }
       setFieldErrors(errors)
-      setFormError(null)
+      setFailure(null)
       setStatus('idle')
       return undefined
     }
 
     running.current = true
     setFieldErrors({})
-    setFormError(null)
+    setFailure(null)
     try {
       const subject = asksFor?.(parsed.data) ?? {}
       if (enforced) {
@@ -145,7 +148,7 @@ export function useStepUpForm<Schema extends z.ZodType, Result>(
       if (isStepUpCancelled(error)) return undefined
       if (isApiError(error)) setFieldErrors({ ...error.fieldErrors })
       if (!isApiError(error) || Object.keys(error.fieldErrors).length === 0) {
-        setFormError(errorMessage(error))
+        setFailure(error)
       }
       return undefined
     } finally {
@@ -156,8 +159,8 @@ export function useStepUpForm<Schema extends z.ZodType, Result>(
   const reset = useCallback(() => {
     setStatus('idle')
     setFieldErrors({})
-    setFormError(null)
+    setFailure(null)
   }, [])
 
-  return { submit, status, fieldErrors, formError, reset }
+  return { submit, status, fieldErrors, formError, failure, reset }
 }

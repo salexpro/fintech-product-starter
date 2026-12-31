@@ -1,7 +1,7 @@
-import Link from 'next/link'
 import type { ReactNode } from 'react'
 
 import { Avatar, Badge, cn } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import AcmeMark from '~icons/acme-mark.svg'
 import { DEMO_PATH } from '~lib/auth/paths'
 import { siteConfig } from '~lib/site'
@@ -75,13 +75,15 @@ export function Shell({
           {tabs ? (
             <ShellNav links={links} className="max-md:hidden" />
           ) : (
-            <div className="order-last w-full sm:order-none sm:w-auto">
+            // The words of the first link start where the page does
+            <div className="order-last -ml-3 w-full sm:order-none sm:ml-0 sm:w-auto">
               <ShellNav links={links} />
             </div>
           )}
           <div
             className={cn(
-              'ml-auto flex items-center gap-2',
+              // Its last button has room around its words, so they end where the page does
+              '-mr-3 ml-auto flex items-center gap-2',
               tabs && 'max-md:hidden'
             )}
           >
@@ -101,7 +103,7 @@ export function Shell({
         </div>
       </header>
       {sidebar ? (
-        <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-10 lg:py-8">
+        <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-8 lg:py-8">
           <div className="mb-6 lg:mb-0">{sidebar}</div>
           <main id="main" className="min-w-0">
             {children}

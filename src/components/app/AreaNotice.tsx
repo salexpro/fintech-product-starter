@@ -1,8 +1,8 @@
-import Link from 'next/link'
 import { DatabaseZap, PlugZap, ShieldX } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { Button, EmptyState } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 
 const notices = {
   /** This deployment has no database, or its auth provider is a stub. */

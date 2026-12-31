@@ -1,8 +1,12 @@
-import { ShieldAlert, ShieldCheck } from 'lucide-react'
+import { HydrationBoundary } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
 
-import { Badge, Card, CardDescription, CardHeader, CardTitle } from '@acme/ui'
+import { Card, CardDescription, CardHeader, CardTitle } from '@acme/ui'
+import { GET as readBackupCodes } from '~app/api/v1/me/backup-codes/route'
+import { GET as readPasskeys } from '~app/api/v1/me/passkeys/route'
 import { PageHeader } from '~components/app/PageHeader'
 import { DemoAuthenticatorSetup } from '~components/demo/DemoAuthenticatorSetup'
+import { AuthenticatorBadge } from '~components/settings/AuthenticatorBadge'
 import { AuthenticatorSetupFlow } from '~components/settings/AuthenticatorSetup'
 import { BackupCodes } from '~components/settings/BackupCodes'
 import { OtherAppSetup } from '~components/settings/OtherAppSetup'
@@ -18,6 +22,8 @@ import { getMeta } from '~lib/metadata'
 import { demoMode } from '~server/demo/mode'
 import { getRouteRuntime } from '~server/http/runtime'
 import { getPageAccess } from '~server/pages/access'
+import { asks } from '~server/pages/ask'
+import { seededState } from '~server/pages/seed'
 import { wasSecondFactorRemoved } from '~server/recovery/authenticator'
 
 export const metadata = getMeta({
@@ -43,84 +49,96 @@ export default async function SecurityPage() {
   // The next app is in the place of the one that staff took away
   const startsHold = !enrolled && (await wasSecondFactorRemoved(db, userId))
 
+  // A demo person is shared by every visitor and has neither
+  const isOwn = !(demoMode() && isDemoPersonaId(userId))
+  const state = await seededState([
+    isOwn && enrolled && auth.recovery
+      ? asks(readBackupCodes, '/api/v1/me/backup-codes')
+      : null,
+    isOwn && auth.passkeys ? asks(readPasskeys, '/api/v1/me/passkeys') : null,
+  ])
+
   return (
-    <div className="flex max-w-2xl flex-col gap-4 sm:gap-6">
-      <div className="max-sm:mb-2">
-        <PageHeader
-          title="Security"
-          description="How you prove it is you, and where you are signed in."
-        />
-      </div>
+    <HydrationBoundary state={state}>
+      <div className="flex max-w-2xl flex-col gap-4 sm:gap-6">
+        <div className="max-sm:mb-2">
+          <PageHeader
+            title="Security"
+            description="How you prove it is you, and where you are signed in."
+          />
+        </div>
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between gap-3">
-            <CardTitle as="h2">Authenticator app</CardTitle>
-            {enrolled ? (
-              <Badge tone="success">
-                <ShieldCheck aria-hidden />
-                On
-              </Badge>
-            ) : (
-              <Badge tone="warning">
-                <ShieldAlert aria-hidden />
-                Off
-              </Badge>
+        <Card padding="none" className="divide-y divide-border">
+          <Part>
+            <CardHeader>
+              <div className="flex items-center justify-between gap-3">
+                <CardTitle as="h2">Authenticator app</CardTitle>
+                <AuthenticatorBadge enrolled={enrolled} />
+              </div>
+              <CardDescription>
+                {enrolled
+                  ? 'We ask for a code from your app when you sign in with your password, and again before a sensitive action, even if you are already signed in. For a new phone, sign in with a backup code, and you can set up the app there.'
+                  : 'An app on your phone that shows a new 6-digit code every 30 seconds. With it, your password alone is not enough to get in.'}
+              </CardDescription>
+            </CardHeader>
+            {startsHold && (
+              <p className="text-body-sm">
+                {recoveryHoldNote(recoveryHoldHours)}
+              </p>
             )}
-          </div>
-          <CardDescription>
-            {enrolled
-              ? 'We ask for a code from your app when you sign in with your password, and again before a sensitive action, even if you are already signed in. For a new phone, sign in with a backup code, and you can set up the app there.'
-              : 'An app on your phone that shows a new 6-digit code every 30 seconds. With it, your password alone is not enough to get in.'}
-          </CardDescription>
-        </CardHeader>
-        {startsHold && (
-          <p className="text-body-sm">{recoveryHoldNote(recoveryHoldHours)}</p>
-        )}
-        {!enrolled && <SetUpAuthenticator userId={userId} />}
-        {isWithoutApp && <SetUpOtherApp />}
-      </Card>
+            {!enrolled && <SetUpAuthenticator userId={userId} />}
+            {isWithoutApp && <SetUpOtherApp />}
+          </Part>
 
-      {enrolled && auth.recovery && (
-        <Card>
-          <CardHeader>
-            <CardTitle as="h2">Backup codes</CardTitle>
-            <CardDescription>
-              For when you lose your phone. Each one signs you in once, with
-              your password, in place of the code from your app. It approves
-              nothing, and nothing leaves your account for a while after it.
-            </CardDescription>
-          </CardHeader>
-          <YourBackupCodes userId={userId} />
+          {enrolled && auth.recovery && (
+            <Part>
+              <CardHeader>
+                <CardTitle as="h2">Backup codes</CardTitle>
+                <CardDescription>
+                  For when you lose your phone. Each one signs you in once, with
+                  your password, in place of the code from your app. It approves
+                  nothing, and nothing leaves your account for a while after it.
+                </CardDescription>
+              </CardHeader>
+              <YourBackupCodes userId={userId} />
+            </Part>
+          )}
+
+          {auth.passkeys && (
+            <Part>
+              <CardHeader>
+                <CardTitle as="h2">Passkeys</CardTitle>
+                <CardDescription>
+                  Sign in with your fingerprint, your face or your device&apos;s
+                  PIN. A passkey takes the place of your password and a code,
+                  and it only works on this site.
+                </CardDescription>
+              </CardHeader>
+              <YourPasskeys userId={userId} canAdd={enrolled} />
+            </Part>
+          )}
+
+          <Part>
+            <CardHeader>
+              <CardTitle as="h2">Other sessions</CardTitle>
+              <CardDescription>
+                Sign out everywhere except here. Use it if you lost a device, or
+                signed in on a computer that is not yours. We check that it is
+                you first.
+              </CardDescription>
+            </CardHeader>
+            <OtherSessions />
+          </Part>
         </Card>
-      )}
+      </div>
+    </HydrationBoundary>
+  )
+}
 
-      {auth.passkeys && (
-        <Card>
-          <CardHeader>
-            <CardTitle as="h2">Passkeys</CardTitle>
-            <CardDescription>
-              Sign in with your fingerprint, your face or your device&apos;s
-              PIN. A passkey takes the place of your password and a code, and it
-              only works on this site.
-            </CardDescription>
-          </CardHeader>
-          <YourPasskeys userId={userId} canAdd={enrolled} />
-        </Card>
-      )}
-
-      <Card>
-        <CardHeader>
-          <CardTitle as="h2">Other sessions</CardTitle>
-          <CardDescription>
-            Sign out everywhere except here. Use it if you lost a device, or
-            signed in on a computer that is not yours. We check that it is you
-            first.
-          </CardDescription>
-        </CardHeader>
-        <OtherSessions />
-      </Card>
-    </div>
+/** One way to prove who you are, or one place you are signed in. */
+function Part({ children }: { children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-4 p-4 sm:p-6">{children}</section>
   )
 }
 

@@ -78,6 +78,20 @@ export async function apiErrorFrom(response: Response): Promise<ApiError> {
   )
 }
 
+/**
+ * Money was asked to move, and no answer came. The server may have done it:
+ * nobody knows until they look. Pressing the button again is safe, since the
+ * same content goes out under the same key (createIdempotencyKeys).
+ */
+export class NoAnswerError extends Error {
+  override name = 'NoAnswerError'
+  constructor() {
+    super(
+      'We got no answer. It may have gone through, so check your list before you try again.'
+    )
+  }
+}
+
 export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError
 }
@@ -123,6 +137,7 @@ export function errorMessage(
   }
   // A write refused before it left: nothing reached the server
   if (isOfflineError(error)) return error.message
+  if (error instanceof NoAnswerError) return error.message
   // fetch rejects with a TypeError when the network is down
   if (error instanceof TypeError) {
     return 'No connection. Check your network and try again.'

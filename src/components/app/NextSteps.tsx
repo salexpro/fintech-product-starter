@@ -18,7 +18,7 @@ export function NextSteps({
   facts: readonly { label: string; value: string }[]
 }) {
   return (
-    <Card padding="none" className="gap-5 p-5 sm:p-6">
+    <Card padding="none" className="gap-4 p-4 sm:p-6">
       <CardTitle as="h2">What happens next</CardTitle>
       <Timeline
         steps={steps.map((step, index) => ({
@@ -28,7 +28,7 @@ export function NextSteps({
           tone: 'upcoming',
         }))}
       />
-      <InfoList className="border-t border-border pt-5">
+      <InfoList className="border-t border-border pt-4">
         {facts.map(({ label, value }) => (
           <InfoRow key={label} label={label} value={value} numeric />
         ))}

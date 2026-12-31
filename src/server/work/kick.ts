@@ -5,6 +5,7 @@ import { after } from 'next/server'
 import { describeError, stackFrames } from '~server/describe-error'
 import { getRouteRuntime } from '~server/http/runtime'
 
+import { isQuiet } from './quiet'
 import { newWorkerId, runBackgroundWork } from './run'
 
 /** How long a kick may work. Short: it shares its function with a request. */
@@ -105,6 +106,7 @@ async function runKick(budgetMs: number, run: () => Promise<void>) {
  * - outside a request, as in a unit test, an integration test that
  *   calls a service directly, the seed or a script
  * - on a deployment without a database
+ * - while a page is drawn, which asks the same routes (quiet.ts)
  *
  * A run that fails is logged. It cannot fail the request, which has
  * been answered by then.
@@ -121,6 +123,7 @@ async function runKick(budgetMs: number, run: () => Promise<void>) {
 export function kickBackgroundWork(options: KickOptions = {}): boolean {
   const { budgetMs = KICK_BUDGET_MS, run = runBackgroundWork } = options
   const schedule = options.schedule ?? after
+  if (isQuiet()) return false
 
   try {
     if (!getRouteRuntime().databaseConfigured) return false

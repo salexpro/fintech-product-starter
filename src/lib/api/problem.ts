@@ -66,6 +66,11 @@ export const API_ERROR_CODES = {
    * make the earlier decision again if it still does not show.
    */
   ledger_ahead: 'LEDGER_AHEAD',
+  /**
+   * Another request or a payment on its way holds what this one needs, and
+   * did not let go in time. Nothing was changed. Send it again.
+   */
+  record_busy: 'RECORD_BUSY',
   /** The request body is not JSON. */
   invalid_json: 'INVALID_JSON',
   unsupported_media_type: 'UNSUPPORTED_MEDIA_TYPE',

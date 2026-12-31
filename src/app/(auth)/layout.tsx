@@ -15,7 +15,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
       <header>
         <Link
           href="/"
-          className="flex items-center gap-2.5 rounded-control text-h3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex items-center gap-2 rounded-control text-h3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <AcmeMark width={32} height={32} className="text-brand" aria-hidden />
           {siteConfig.brand}

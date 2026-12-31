@@ -58,6 +58,12 @@ const nextConfig: NextConfig = {
   // bundle would break. Loaded only when the ledger is in TigerBeetle
   // (src/server/ledger/tigerbeetle/client.ts).
   serverExternalPackages: ['tigerbeetle-node'],
+  experimental: {
+    // A page of the app that was read ahead, or seen a moment ago, opens at
+    // once for this many seconds. Its queries go on asking by themselves, and
+    // a link opens none from before a write of the tab (src/lib/after-write.ts).
+    staleTimes: { dynamic: 30, static: 30 },
+  },
   images: {
     formats: ['image/avif', 'image/webp'],
   },

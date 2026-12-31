@@ -39,8 +39,22 @@ vi.mock('~server/pages/home', () => ({ homeState: read }))
 vi.mock('~server/pages/trade', () => ({ tradeState: read }))
 vi.mock('~server/pages/share', () => ({ shareState: read }))
 vi.mock('~server/pages/forms', () => ({ formState: read }))
+vi.mock('~server/pages/ask', () => ({
+  asks: async () => {
+    await read()
+    return null
+  },
+  firstPage: () => () => null,
+}))
+// A page hands them to what is mocked above
+vi.mock('~app/api/v1/orders/route', () => ({ GET: read }))
+vi.mock('~app/api/v1/transfers/route', () => ({ GET: read }))
 vi.mock('~server/orders', () => ({ orderDetail: async () => null }))
-vi.mock('~server/transfers', () => ({ transferDetail: async () => null }))
+vi.mock('~server/transfers', () => ({
+  transferDetail: async () => null,
+  listDestinations: async () => [],
+  coolOffHours: () => 24,
+}))
 vi.mock('~server/eligibility', () => ({
   capabilitiesOf: async () =>
     Object.fromEntries(

@@ -17,12 +17,9 @@ import {
 import { WithdrawForm } from '~components/transfers/WithdrawForm'
 import {
   DEMO_DESTINATION_LABELS,
-  DEMO_MAX_WITHDRAWAL,
   DEMO_RECIPIENT_NAMES,
 } from '~domain/demo/limits'
-import { formatMoney } from '~domain/money/format'
 import { withinWords } from '~domain/transfers/arrival'
-import { TRANSFER_LIMITS } from '~domain/transfers/limits'
 import { getMeta } from '~lib/metadata'
 import { getDb } from '~server/db/client'
 import { demoMode } from '~server/demo/mode'
@@ -30,6 +27,7 @@ import { capabilitiesOf } from '~server/eligibility'
 import { getPageAccess } from '~server/pages/access'
 import { getPageCustomer } from '~server/pages/customer'
 import { formState } from '~server/pages/forms'
+import { coolOffHours, listDestinations } from '~server/transfers'
 import { usualSeconds } from '~server/transfers/arrival'
 
 export const metadata = getMeta({
@@ -62,18 +60,17 @@ export default async function WithdrawPage() {
       </div>
     )
   }
-  const [state, may] = await Promise.all([
+  const asked = capabilitiesOf(getDb(), access.session)
+  const [state, may, destinations] = await Promise.all([
     formState(getDb(), customer.id, {
+      may: asked,
       latest: LATEST,
       limits: { headers: await headers() },
     }),
-    capabilitiesOf(getDb(), access.session),
+    asked,
+    listDestinations(getDb(), customer.id),
   ])
   const demo = demoMode()
-  const limits = TRANSFER_LIMITS.withdrawal
-  const most = demo
-    ? DEMO_MAX_WITHDRAWAL
-    : { USD: limits.USD.max, ACUSD: limits.ACUSD.max }
 
   return (
     <HydrationBoundary state={state}>
@@ -94,17 +91,7 @@ export default async function WithdrawPage() {
                   },
                   { title: 'The money is sent', description: arrivalNote() },
                 ]}
-                facts={[
-                  {
-                    label: 'Largest to a bank',
-                    value: formatMoney(most.USD, 'USD'),
-                  },
-                  {
-                    label: 'Largest to an address',
-                    value: formatMoney(most.ACUSD, 'ACUSD'),
-                  },
-                  { label: 'Fee', value: 'None' },
-                ]}
+                facts={[{ label: 'Fee', value: 'None' }]}
               />
               <LimitsCard kind="withdrawal" />
               <LatestTransfers />
@@ -112,12 +99,14 @@ export default async function WithdrawPage() {
           }
         >
           <GateNotice capability={may.withdraw} kind={customer.kind} />
-          <Card padding="none" className="gap-6 p-5 sm:p-6">
+          <Card padding="none" className="gap-6 p-4 sm:p-6">
             <WithdrawForm />
             <DemoMoneyNote sendsToAddresses />
           </Card>
           {/* The demo's people are shared: a name is chosen, not typed */}
           <DestinationsCard
+            count={destinations.length}
+            coolOffHours={coolOffHours()}
             labelChoices={demo ? DEMO_DESTINATION_LABELS : null}
             recipientChoices={demo ? DEMO_RECIPIENT_NAMES : null}
           />

@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import { HydrationBoundary } from '@tanstack/react-query'
 import {
   ArrowDownToLine,
@@ -11,6 +10,7 @@ import {
 import { Button, cn, Typography } from '@acme/ui'
 import { LATEST } from '~components/activity/latest'
 import { LatestActivity } from '~components/activity/LatestActivity'
+import { AppLink as Link } from '~components/app/AppLink'
 import { PageHeader } from '~components/app/PageHeader'
 import { HoldingsCard } from '~components/balances/HoldingsCard'
 import { FIRST_RANGE } from '~components/balances/total-chart'
@@ -43,17 +43,24 @@ const ACTIONS = [
  * The four things to do with money, one of them in the brand colour. On
  * a phone they are four tiles, each as wide as a thumb needs.
  */
-function Actions({ className }: { className?: string }) {
+function Actions({
+  isOpen,
+  className,
+}: {
+  /** Whether money can move. Until then the next step is in the setup card. */
+  isOpen: boolean
+  className?: string
+}) {
   return (
     <div className={cn('grid grid-cols-4 gap-2 sm:flex', className)}>
       {ACTIONS.map(({ href, label, icon: Icon }, index) => (
         <Button
           key={href}
           asChild
-          variant={index === 0 ? 'primary' : 'outline'}
-          className="max-sm:h-16 max-sm:flex-col max-sm:gap-1.5 max-sm:px-1 max-sm:text-caption max-sm:font-medium max-sm:[&_svg]:size-5"
+          variant={isOpen && index === 0 ? 'primary' : 'outline'}
+          className="max-sm:h-16 max-sm:flex-col max-sm:gap-2 max-sm:px-1 max-sm:text-caption max-sm:font-medium max-sm:[&_svg]:size-5"
         >
-          <Link href={href}>
+          <Link href={href} inMenu>
             <Icon aria-hidden />
             {label}
           </Link>
@@ -117,7 +124,7 @@ export default async function HomePage() {
             {hello}
           </Typography>
           {/* On a phone the total comes first, and what to do after it */}
-          <Actions className="max-sm:order-1" />
+          <Actions isOpen={!setup} className="max-sm:order-1" />
         </div>
         {setup && <SetupCard status={setup} kind={customer.kind} />}
         <TotalCard />

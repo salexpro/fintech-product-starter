@@ -7,15 +7,8 @@ import { NextSteps } from '~components/app/NextSteps'
 import { PageHeader } from '~components/app/PageHeader'
 import { ConvertPanel } from '~components/convert/ConvertPanel'
 import { NoCustomerAccount } from '~components/transfers/TransferPageParts'
-import {
-  MAX_CONVERSION_CENTS,
-  MIN_CONVERSION_CENTS,
-} from '~domain/conversions/conversion'
-import { DEMO_MAX_CONVERSION } from '~domain/demo/limits'
-import { formatMoney } from '~domain/money/format'
 import { getMeta } from '~lib/metadata'
 import { getDb } from '~server/db/client'
-import { demoMode } from '~server/demo/mode'
 import { capabilitiesOf } from '~server/eligibility'
 import { getPageAccess } from '~server/pages/access'
 import { getPageCustomer } from '~server/pages/customer'
@@ -48,9 +41,14 @@ export default async function ConvertPage({
     )
   }
   const { data: conversionId = null } = conversionIdSchema.safeParse(conversion)
+  const asked = capabilitiesOf(getDb(), access.session)
   const [state, may] = await Promise.all([
-    formState(getDb(), customer.id, { latest: LATEST, conversionId }),
-    capabilitiesOf(getDb(), access.session),
+    formState(getDb(), customer.id, {
+      may: asked,
+      latest: LATEST,
+      conversionId,
+    }),
+    asked,
   ])
 
   return (
@@ -76,20 +74,7 @@ export default async function ConvertPage({
                   description: 'You can use it from then on.',
                 },
               ]}
-              facts={[
-                {
-                  label: 'Smallest',
-                  value: formatMoney(MIN_CONVERSION_CENTS, 'USD'),
-                },
-                {
-                  label: 'Largest',
-                  value: formatMoney(
-                    demoMode() ? DEMO_MAX_CONVERSION : MAX_CONVERSION_CENTS,
-                    'USD'
-                  ),
-                },
-                { label: 'Fee', value: 'None' },
-              ]}
+              facts={[{ label: 'Fee', value: 'None' }]}
             />
           }
         />

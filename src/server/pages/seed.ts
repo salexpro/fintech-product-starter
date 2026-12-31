@@ -11,28 +11,28 @@ import { describeError, stackFrames } from '~server/describe-error'
 import { OrderRefusedError } from '~server/orders/errors'
 
 /** The paths of the API that can be read. */
-type ReadPath = {
+export type ReadPath = {
   [Path in keyof paths]: paths[Path] extends { get: { responses: object } }
     ? Path
     : never
 }[keyof paths]
 
 /** What a read of this path answers. */
-type AnswerOf<Path extends ReadPath> = paths[Path] extends {
+export type AnswerOf<Path extends ReadPath> = paths[Path] extends {
   get: { responses: { 200: { content: { 'application/json': infer Body } } } }
 }
   ? Body
   : never
 
 /** What a read of this path is asked with: its path and query parameters. */
-interface Asked {
+export interface Asked {
   params?: {
     path?: Record<string, string>
     query?: Record<string, string | number>
   }
 }
 
-interface Seed {
+export interface Seed {
   queryKey: readonly unknown[]
   data: unknown
 }
@@ -85,7 +85,8 @@ export async function seedOf<Path extends ReadPath>(
  * The state for a HydrationBoundary around the parts of a page. What they
  * ask for first is there from the first paint, in the server's HTML too,
  * so nothing loads and nothing moves. From then on they ask the API as
- * they always do.
+ * they always do. The parts of the console are drawn in the browser
+ * (InBrowser), so there it is in the data of the page and not in its HTML.
  */
 export async function seededState(
   seeds: readonly (Seed | null | Promise<Seed | null>)[]

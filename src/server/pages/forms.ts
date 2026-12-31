@@ -2,7 +2,7 @@ import 'server-only'
 
 import type { DehydratedState } from '@tanstack/react-query'
 
-import { formatDecimal } from '~domain/money/decimal'
+import type { Capabilities } from '~domain/eligibility/capabilities'
 import { FUNDING_SOURCES } from '~domain/transfers/funding-sources'
 import {
   CONVERSION_AGGREGATE,
@@ -14,11 +14,15 @@ import type { Db } from '~server/db/client'
 import { journeyCallerOf } from '~server/demo/journeys'
 import { readSnapshot } from '~server/db/snapshot'
 import { getRouteRuntime } from '~server/http/runtime'
-import { customerBalances } from '~server/ledger/balances'
 import { limitsOf } from '~server/limits/room'
 import { timelineOf } from '~server/transitions/record'
 
-import { conversionsSeed, transfersSeed } from './customer-seeds'
+import {
+  balancesSeed,
+  capabilitiesSeed,
+  conversionsSeed,
+  transfersSeed,
+} from './customer-seeds'
 import { answered, seededState, seedOf } from './seed'
 
 /** One conversion with its steps, both of the same moment. */
@@ -42,8 +46,8 @@ const conversionSeed = (db: Db, customerId: string, conversionId: string) =>
  * What a form that moves money asks for first: the accounts to choose
  * from, what there is to spend, and the latest transfers and conversions
  * beside it, or the one conversion the page is open at. What the customer
- * may do is left to the browser: until it has the answer the form stays
- * off, so it cannot be sent before the page is live.
+ * may do comes along too, and the form still stays off until the page is
+ * live (useCapability).
  *
  * A form that goes by the limits over time gets those too. In the demo they
  * are those of the browser that asks, so it hands over the request's headers.
@@ -53,25 +57,19 @@ export function formState(
   customerId: string,
   {
     latest,
+    may,
     conversionId = null,
     limits,
   }: {
     latest: number
+    may: Promise<Capabilities>
     conversionId?: string | null
     limits?: { headers: Pick<Headers, 'get'> }
   }
 ): Promise<DehydratedState> {
   return seededState([
-    seedOf('/api/v1/balances', {}, async () => ({
-      balances: (await customerBalances(db, customerId)).map(
-        ({ asset, available, pending, locked }) => ({
-          asset,
-          available: formatDecimal(available, asset.scale),
-          pending: formatDecimal(pending, asset.scale),
-          locked: formatDecimal(locked, asset.scale),
-        })
-      ),
-    })),
+    balancesSeed(db, customerId),
+    capabilitiesSeed(may),
     answered(
       '/api/v1/funding-sources',
       {},

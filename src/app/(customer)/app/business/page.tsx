@@ -1,5 +1,3 @@
-import Link from 'next/link'
-
 import {
   Button,
   Card,
@@ -8,6 +6,7 @@ import {
   CardTitle,
   Typography,
 } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { PageHeader } from '~components/app/PageHeader'
 import { BusinessFlow } from '~components/business/BusinessFlow'
 import { NoCustomerAccount } from '~components/transfers/TransferPageParts'
@@ -42,9 +41,8 @@ export default async function BusinessPage() {
         {demoMode() && view?.open && view.status !== 'approved' && (
           <Typography variant="body-sm" tone="muted">
             In the demo you decide it yourself: once a reviewer has it, press
-            Switch person and continue as Riley in this browser. You cannot come
-            back to this customer, so approve or reject it there. A change you
-            ask for could not be made.
+            Switch person and continue as Riley in this browser. You can come
+            back to this customer the same way.
           </Typography>
         )}
       </div>

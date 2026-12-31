@@ -8,6 +8,7 @@ import {
   latestTransfersQueryOptions,
 } from '~components/activity/activity-queries'
 import { LATEST } from '~components/activity/latest'
+import { capabilitiesQueryOptions } from '~components/auth/use-capabilities'
 import { balancesQueryOptions } from '~components/balances/balances-query'
 import {
   portfolioHistoryQueryOptions,
@@ -28,6 +29,7 @@ import {
   OPEN_ORDERS,
 } from '~components/trade/share-chart'
 import { fundingSourcesQueryOptions } from '~components/transfers/transfer-queries'
+import { capabilitiesOf } from '~server/eligibility'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
 import { formState } from '~server/pages/forms'
@@ -52,6 +54,7 @@ import { GET as fundingSources } from '../../api/v1/funding-sources/route'
 import { GET as priceHistory } from '../../api/v1/instruments/[symbol]/history/route'
 import { GET as quote } from '../../api/v1/instruments/[symbol]/quote/route'
 import { GET as instruments } from '../../api/v1/instruments/route'
+import { GET as capabilities } from '../../api/v1/me/capabilities/route'
 import { GET as orders } from '../../api/v1/orders/route'
 import { GET as portfolioHistory } from '../../api/v1/portfolio/history/route'
 import { GET as portfolio } from '../../api/v1/portfolio/route'
@@ -72,6 +75,7 @@ const routes: Record<string, Handler> = {
   '/api/v1/instruments': instruments,
   '/api/v1/instruments/{symbol}/history': priceHistory,
   '/api/v1/instruments/{symbol}/quote': quote,
+  '/api/v1/me/capabilities': capabilities,
   '/api/v1/orders': orders,
   '/api/v1/portfolio': portfolio,
   '/api/v1/portfolio/history': portfolioHistory,
@@ -137,6 +141,12 @@ async function ask(queryKey: readonly unknown[]) {
   return { status: response.status, body: await response.json() }
 }
 
+/** What the customer may do, as the pages with a form ask for it. */
+const may = () =>
+  capabilitiesOf(t.db, {
+    user: { id: who.id, twoFactorEnabled: true },
+  } as Parameters<typeof capabilitiesOf>[1])
+
 interface Page {
   /** The page as it is drawn, or with lists of `latest`. */
   read: (latest?: number) => Promise<DehydratedState>
@@ -174,6 +184,7 @@ const pages: Record<string, Page> = {
         symbol: 'NOVA',
         range: PRICE_RANGE,
         openOrders,
+        may: may(),
         now,
       }),
     asks: () => [
@@ -181,12 +192,16 @@ const pages: Record<string, Page> = {
       priceHistoryQueryOptions('NOVA', PRICE_RANGE),
       portfolioQueryOptions,
       openOrdersQueryOptions('NOVA'),
+      balancesQueryOptions,
+      capabilitiesQueryOptions,
     ],
   },
   'the forms': {
-    read: (latest = LATEST) => formState(t.db, customerId, { latest }),
+    read: (latest = LATEST) =>
+      formState(t.db, customerId, { latest, may: may() }),
     asks: () => [
       balancesQueryOptions,
+      capabilitiesQueryOptions,
       fundingSourcesQueryOptions,
       latestTransfersQueryOptions,
       latestConversionsQueryOptions,
@@ -194,10 +209,11 @@ const pages: Record<string, Page> = {
   },
   'one conversion': {
     read: (latest = LATEST) =>
-      formState(t.db, customerId, { latest, conversionId }),
+      formState(t.db, customerId, { latest, conversionId, may: may() }),
     asks: () => [
       conversionQueryOptions(conversionId),
       balancesQueryOptions,
+      capabilitiesQueryOptions,
       fundingSourcesQueryOptions,
       latestTransfersQueryOptions,
       latestConversionsQueryOptions,
@@ -248,6 +264,7 @@ describe('a page of somebody else', () => {
     const { queries } = await formState(t.db, other.id, {
       latest: LATEST,
       conversionId,
+      may: may(),
     })
     const paths = queries.map(({ queryKey }) => queryKey[1])
     expect(paths).not.toContain('/api/v1/conversions/{conversionId}')

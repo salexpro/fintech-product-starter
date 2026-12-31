@@ -15,7 +15,7 @@ export function FailedCard({
   query: { error: unknown; refetch: () => unknown }
 }) {
   return (
-    <Card padding="none" className="gap-3 p-5 sm:p-6">
+    <Card padding="none" className="gap-3 p-4 sm:p-6">
       <CardTitle as="h2">{title}</CardTitle>
       <div
         role="alert"

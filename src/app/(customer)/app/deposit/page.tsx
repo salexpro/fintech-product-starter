@@ -14,13 +14,9 @@ import {
   DemoMoneyNote,
   NoCustomerAccount,
 } from '~components/transfers/TransferPageParts'
-import { DEMO_MAX_DEPOSIT } from '~domain/demo/limits'
-import { formatMoney } from '~domain/money/format'
 import { withinWords } from '~domain/transfers/arrival'
-import { TRANSFER_LIMITS } from '~domain/transfers/limits'
 import { getMeta } from '~lib/metadata'
 import { getDb } from '~server/db/client'
-import { demoMode } from '~server/demo/mode'
 import { capabilitiesOf } from '~server/eligibility'
 import { getRouteRuntime } from '~server/http/runtime'
 import { getPageAccess } from '~server/pages/access'
@@ -56,14 +52,15 @@ export default async function DepositPage() {
       </div>
     )
   }
+  const asked = capabilitiesOf(getDb(), access.session)
   const [state, may] = await Promise.all([
     formState(getDb(), customer.id, {
+      may: asked,
       latest: LATEST,
       limits: { headers: await headers() },
     }),
-    capabilitiesOf(getDb(), access.session),
+    asked,
   ])
-  const { min, max } = TRANSFER_LIMITS.deposit.USD
   const seconds = usualSeconds('bank')
 
   return (
@@ -84,25 +81,15 @@ export default async function DepositPage() {
                     description: arrivedNote(),
                   },
                 ]}
-                facts={[
-                  { label: 'Smallest', value: formatMoney(min, 'USD') },
-                  {
-                    label: 'Largest',
-                    value: formatMoney(
-                      demoMode() ? DEMO_MAX_DEPOSIT : max,
-                      'USD'
-                    ),
-                  },
-                  { label: 'Fee', value: 'None' },
-                ]}
+                facts={[{ label: 'Fee', value: 'None' }]}
               />
               <LimitsCard kind="deposit" />
-              <LatestTransfers />
             </>
           }
+          below={<LatestTransfers />}
         >
           <GateNotice capability={may.deposit} kind={customer.kind} />
-          <Card padding="none" className="gap-6 p-5 sm:p-6">
+          <Card padding="none" className="gap-6 p-4 sm:p-6">
             <DepositForm />
             <DemoMoneyNote />
           </Card>

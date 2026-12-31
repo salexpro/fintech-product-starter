@@ -50,7 +50,7 @@ export default async function SharePage({
       title={
         <span className="flex items-center gap-3">
           <AssetMark code={symbol} kind="equity" />
-          <span className="flex flex-wrap items-baseline gap-x-2.5">
+          <span className="flex flex-wrap items-baseline gap-x-2">
             {INSTRUMENTS[symbol].name}
             <span className="text-h4 font-medium text-fg-muted">{symbol}</span>
           </span>
@@ -66,14 +66,16 @@ export default async function SharePage({
       </div>
     )
   }
+  const asked = capabilitiesOf(getDb(), access.session)
   const [state, may] = await Promise.all([
     shareState(getDb(), customer.id, {
+      may: asked,
       symbol,
       range: FIRST_RANGE,
       openOrders: OPEN_ORDERS,
       now: getRouteRuntime().now(),
     }),
-    capabilitiesOf(getDb(), access.session),
+    asked,
   ])
 
   return (

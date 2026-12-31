@@ -1,7 +1,7 @@
 import { ArrowRight } from 'lucide-react'
-import Link from 'next/link'
 
 import { Button, InfoCard } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import type { CustomerKind } from '~domain/customers/customer'
 import type {
   Capability,
