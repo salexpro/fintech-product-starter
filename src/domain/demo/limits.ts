@@ -1,3 +1,4 @@
+import { MIN_CONVERSION_CENTS } from '../conversions/conversion'
 import { SHARE_SCALE } from '../money/assets'
 import { formatDecimal } from '../money/decimal'
 import { formatMoney } from '../money/format'
@@ -330,8 +331,8 @@ export const DEMO_ORDER_HINT = `At most ${formatDecimal(
   SHARE_SCALE
 ).replace(/\.?0+$/, '')} shares per order in the demo.`
 
-/** What the conversion form's hint adds in the demo. */
-export const DEMO_CONVERSION_HINT = `At most ${formatMoney(DEMO_MAX_CONVERSION, 'USD')} per conversion in the demo.`
+/** The hint of the conversion form in the demo, in place of the product's. */
+export const DEMO_CONVERSION_HINT = `From ${formatMoney(MIN_CONVERSION_CENTS, 'USD')} to ${formatMoney(DEMO_MAX_CONVERSION, 'USD')} per conversion in the demo.`
 
 /** What a visitor is told when a write budget is spent. */
 export const DEMO_BUDGET_COPY = {

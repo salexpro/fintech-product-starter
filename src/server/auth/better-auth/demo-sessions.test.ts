@@ -14,8 +14,10 @@ import { DEMO_CLOSED_ENDPOINTS, SERVED_ENDPOINTS } from './served-endpoints'
 const ORIGIN = 'http://localhost:3000'
 const PATH = '/demo/create-session'
 const persona = PERSONAS[0]
-/** A user who is in the database and is not a persona: a new customer. */
+/** A new customer a visitor started. */
 const VISITOR_ID = 'visitor_0000000000000001'
+/** A user who is in the database and whom nobody signs in as. */
+const WORLD_ID = 'world_noor_haddad'
 
 /**
  * The library with the demo's endpoint and nothing of the app around it:
@@ -37,6 +39,14 @@ function libraryOnly() {
         id: VISITOR_ID,
         email: `${VISITOR_ID}@example.org`,
         name: 'A new customer',
+        emailVerified: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      {
+        id: WORLD_ID,
+        email: 'noor@example.org',
+        name: 'Noor Haddad',
         emailVerified: true,
         createdAt: new Date(),
         updatedAt: new Date(),
@@ -101,14 +111,23 @@ describe("the demo's session maker", () => {
     expect(made.headers.getSetCookie().join('\n')).toMatch(/session_token=/)
   })
 
-  it('makes none for a user who is not a persona, or outside demo mode', async () => {
+  it('makes one for a new customer a visitor started', async () => {
+    const { auth, tables } = libraryOnly()
+    await auth.api.createDemoSession({
+      body: { userId: VISITOR_ID },
+      headers: new Headers(),
+    })
+    expect(tables.session).toMatchObject([{ userId: VISITOR_ID }])
+  })
+
+  it('makes none for anybody else, or outside demo mode', async () => {
     const { auth, tables } = libraryOnly()
     const make = (userId: string) =>
       auth.api.createDemoSession({ body: { userId }, headers: new Headers() })
-    // A real user, so the library would find them: only the check that
-    // the id is a persona's refuses
-    expect(tables.user.map((user) => user.id)).toContain(VISITOR_ID)
-    await expect(make(VISITOR_ID)).rejects.toMatchObject({
+    // A real user, so the library would find them: only the check of the
+    // id refuses
+    expect(tables.user.map((user) => user.id)).toContain(WORLD_ID)
+    await expect(make(WORLD_ID)).rejects.toMatchObject({
       statusCode: 404,
     })
     expect(tables.session).toEqual([])

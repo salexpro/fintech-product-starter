@@ -1,3 +1,4 @@
+import { desc, like } from 'drizzle-orm'
 import {
   afterAll,
   afterEach,
@@ -15,7 +16,7 @@ import {
 } from '~domain/demo/visitors'
 import { provisionUser } from '~server/auth/better-auth/provision'
 import { createDb, createPool } from '~server/db/client'
-import { rateLimitBuckets } from '~server/db/schema'
+import { authUser, rateLimitBuckets } from '~server/db/schema'
 import {
   createDemoBetterAuth,
   demoAuth,
@@ -40,6 +41,7 @@ import { GET as getDemoAuthenticator } from './authenticator/route'
 import { POST as startAuthenticatorSetup } from './authenticator/setup/route'
 import { POST as signInAsPersona } from './sign-in/route'
 import { GET as getDemoTour } from './tour/route'
+import { POST as continueAsDemoVisitor } from './visitors/continue/route'
 import { POST as startDemoVisitor } from './visitors/route'
 
 // A link to the demo can bring many people in the same minute, and the demo
@@ -136,6 +138,17 @@ const answers = new Set<string>()
 
 const jordan = { persona: 'jordan' }
 
+/** The new customer who was started last, as the way back names them. */
+async function lastStarted() {
+  const [{ id }] = await t.db
+    .select({ id: authUser.id })
+    .from(authUser)
+    .where(like(authUser.id, 'visitor_%'))
+    .orderBy(desc(authUser.createdAt))
+    .limit(1)
+  return { visitor: id }
+}
+
 /** Another visitor has spent the ACUSD, so the next sign-in adds some. */
 const spendAllOfJordan = async () =>
   spendAll(t, await jordanOfTheDemo(t), 'ACUSD')
@@ -191,6 +204,10 @@ describe('one connection for each visitor', () => {
     const told = {
       startDemoVisitor: await visitor(startDemoVisitor),
       startDemoAuthenticatorSetup: await visitor(startAuthenticatorSetup),
+      continueAsDemoVisitor: await visitor(
+        continueAsDemoVisitor,
+        await lastStarted()
+      ),
       signInAsPersona: await asJordan(signInAsPersona, jordan),
       getDemoAuthenticator: await asJordan(getDemoAuthenticator),
       getDemoTour: await asJordan(getDemoTour),
@@ -198,6 +215,7 @@ describe('one connection for each visitor', () => {
     expect(told).toEqual({
       startDemoVisitor: 201,
       startDemoAuthenticatorSetup: 200,
+      continueAsDemoVisitor: 200,
       signInAsPersona: 200,
       getDemoAuthenticator: 200,
       getDemoTour: 200,
@@ -311,5 +329,12 @@ describe('the nightly reset', () => {
     await visitor(startDemoVisitor)
     between.run = reset
     refused(await visitor(startAuthenticatorSetup))
+
+    between.run = async () => {}
+    const back = newVisitor()
+    await back(startDemoVisitor)
+    const customer = await lastStarted()
+    between.run = reset
+    refused(await back(continueAsDemoVisitor, customer))
   }, 120_000)
 })

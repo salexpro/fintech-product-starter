@@ -1067,6 +1067,14 @@ export const operations = {
     stepUp: null,
     idempotent: false,
   },
+  continueAsDemoVisitor: {
+    method: 'POST',
+    path: '/api/demo/visitors/continue',
+    auth: 'public',
+    permission: null,
+    stepUp: null,
+    idempotent: false,
+  },
   getDemoAuthenticator: {
     method: 'GET',
     path: '/api/demo/authenticator',

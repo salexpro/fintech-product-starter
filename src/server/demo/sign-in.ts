@@ -25,7 +25,8 @@ import { totpCode, totpStep } from '~server/auth/better-auth/totp'
  * app can tell the difference. No password is checked, so no hash is
  * spent on each pick, and no second factor is asked: the personas' codes
  * are public anyway. A new customer is signed in with the password the
- * server worked out for them, in the two steps of the form. Nothing here
+ * server worked out for them, in the two steps of the form, and through
+ * that endpoint when their own browser comes back to them. Nothing here
  * writes a session by hand.
  *
  * Demo mode runs on Better Auth only (demoModeProblems in env.ts), so
@@ -191,17 +192,19 @@ export async function signInWithPassword(
 }
 
 /**
- * Signs in as a demo persona: a new session of their own, made on the
- * server with no password. The route has checked the persona first.
+ * Signs in as a demo persona, or as a new customer the visitor comes back
+ * to: a new session of their own, made on the server with no password. The
+ * route has checked who it is first, and that this browser started the
+ * customer.
  */
 export async function signInAsPersona(
   auth: BetterAuth,
-  persona: Persona,
+  { id: userId }: Pick<Persona, 'id'>,
   requestHeaders: Headers
 ): Promise<{ sessionCookie: string }> {
   const made = await step('the session', () =>
     auth.api.createDemoSession({
-      body: { userId: persona.id },
+      body: { userId },
       headers: forwardedHeaders(requestHeaders),
       returnHeaders: true,
     })

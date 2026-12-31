@@ -168,6 +168,7 @@ export type TourSay =
   | 'paused'
   | 'late'
   | 'end.left'
+  | 'end.left_away'
   | 'end.refused'
   | 'end.failed'
   | 'end.parked'
@@ -423,15 +424,19 @@ const END_SAY = {
 /** The last step: the money is set aside, then it leaves. */
 function bookStep(payment: TourPayment, path: string): StepNow {
   const { stage } = payment
+  const to = booksPath(payment)
   if (stage in END_SAY) {
     return {
-      say: END_SAY[stage as keyof typeof END_SAY],
+      // Only the page of the payment has the postings to point at
+      say:
+        stage === 'left' && path !== to
+          ? 'end.left_away'
+          : END_SAY[stage as keyof typeof END_SAY],
       done: true,
       waiting: false,
       go: null,
     }
   }
-  const to = booksPath(payment)
   return {
     say: 'book.waiting',
     done: false,

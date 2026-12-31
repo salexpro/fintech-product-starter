@@ -317,7 +317,7 @@ describe('the wrong way round', () => {
       for (const path of [HOLD, FORM, '/ops', '/app']) {
         expect(
           tourNow(tour({ stage: 'left' }, { ...seen, viewer }), path)
-        ).toMatchObject({ say: 'end.left', ended: true })
+        ).toMatchObject({ say: 'end.left_away', ended: true })
       }
     }
   })

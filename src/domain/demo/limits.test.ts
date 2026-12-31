@@ -152,7 +152,7 @@ describe('the hints of the forms in the demo', () => {
     )
     expect(DEMO_ORDER_HINT).toBe('At most 25 shares per order in the demo.')
     expect(DEMO_CONVERSION_HINT).toBe(
-      'At most $2,000.00 per conversion in the demo.'
+      'From $1.00 to $2,000.00 per conversion in the demo.'
     )
   })
 

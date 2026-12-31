@@ -1053,7 +1053,7 @@ export interface paths {
     }
     /**
      * Identity applications, a page at a time
-     * @description By default the applications the provider could not decide, the longest waiting first. Narrowed to another state, or to `all`, the newest application comes first. Pass `nextCursor` back as `cursor` for the next page. Your own application is never listed.
+     * @description By default the applications that wait for a reviewer, the longest waiting first. Narrowed to another state, or to `all`, the newest application comes first. Pass `nextCursor` back as `cursor` for the next page. Your own application is never listed.
      */
     get: operations['listKycReviewQueue']
     put?: never
@@ -1235,7 +1235,7 @@ export interface paths {
     put?: never
     /**
      * Reject a screening hold
-     * @description Refuses the held movement, and its flow gives back what it set aside. Send the `version` you looked at as `expectedVersion`, and why, as a note from the fixed list. Refused for a hold about your own customer account.
+     * @description Refuses the held movement, and its flow gives back what it set aside. For a confirmed watch list match leave the hold open instead, so that the money stays locked. Send the `version` you looked at as `expectedVersion`, and why, as a note from the fixed list. Refused for a hold about your own customer account.
      */
     post: operations['rejectHold']
     delete?: never
@@ -1614,7 +1614,7 @@ export interface paths {
     get?: never
     put?: never
     /**
-     * Ask to let a frozen account go on
+     * Ask to unfreeze an account
      * @description Files a request for a second person, always, and changes nothing about the account. Once somebody else approves it, the account is active again and its sessions end once more. No payment goes out by that: what was stopped stays parked, and each one waits for a decision of its own.
      */
     post: operations['unfreezeCustomer']
@@ -2449,6 +2449,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/demo/visitors/continue': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Go on as a new customer this browser started before
+     * @description Demo mode only. Signs the caller in again as a customer they started with `POST /api/demo/visitors`, after they went on as somebody else. The browser is known by the signed cookie it got then, and the id only says which of its own customers it means: from any other browser the answer is 404. Nobody new is made, so it does not count as a start. A session the caller already has ends a few seconds later. After the nightly reset there is nobody to come back to.
+     */
+    post: operations['continueAsDemoVisitor']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/demo/authenticator': {
     parameters: {
       query?: never
@@ -2783,7 +2803,6 @@ export interface components {
      * @enum {string}
      */
     HoldRejectNote:
-      | 'CONFIRMED_MATCH'
       | 'SUSPECTED_FRAUD'
       | 'COUNTERPARTY_NOT_VERIFIED'
       | 'CUSTOMER_REQUEST'
@@ -2869,7 +2888,7 @@ export interface components {
       | 'MISUSE_SUSPECTED'
       | 'AUTHORITY_ORDERED'
     /**
-     * @description Why a frozen account may go on, from a fixed list.
+     * @description Why an account is unfrozen, from a fixed list.
      * @enum {string}
      */
     UnfreezeReason:
@@ -2938,6 +2957,7 @@ export interface components {
         | 'NOT_FOUND'
         | 'STALE_RECORD'
         | 'LEDGER_AHEAD'
+        | 'RECORD_BUSY'
         | 'INVALID_JSON'
         | 'UNSUPPORTED_MEDIA_TYPE'
         | 'PAYLOAD_TOO_LARGE'
@@ -3780,10 +3800,16 @@ export interface components {
       asset: components['schemas']['Asset']
       amount: components['schemas']['Amount']
       /**
-       * @description Where the transfer stands, in words for the customer. `processing` covers every step that is under way. `in_review` means a person is looking at it, and the reason is never given. `completed`, `returned` and `failed` are answers.
+       * @description Where the transfer stands, in words for the customer. `processing` covers every step that is under way. `in_review` means a person is looking at it: at a withdrawal, whose reason is never given, or at a deposit the bank took back after the money was spent. `stopped` is a withdrawal that had not gone out when the account was paused: it was not sent, and a person decides about it. `completed`, `returned` and `failed` are answers.
        * @enum {string}
        */
-      state: 'processing' | 'in_review' | 'completed' | 'returned' | 'failed'
+      state:
+        | 'processing'
+        | 'in_review'
+        | 'completed'
+        | 'returned'
+        | 'failed'
+        | 'stopped'
       /** @description True once the customer has their answer. Stop polling then, and read the balances again. A completed bank transfer can still be sent back by the bank later, and then shows as `returned`. */
       final: boolean
       /** @description Why a transfer was returned or failed, as far as the customer is told. Null for any other state. `RETURNED_LATE` is a deposit the bank took back after it had arrived, so the amount left the balance again. `ADDRESS_REMOVED` is a send stopped because the customer removed its address before it went out. `RECIPIENT_NOT_CONFIRMED` is a send whose recipient the provider on the other side did not know. `NOT_COMPLETED` says only that it did not happen. */
@@ -3811,7 +3837,7 @@ export interface components {
       /** Format: uuid */
       id: string
       label: string
-      /** @description 0x and 40 hexadecimal characters, in lower case. */
+      /** @description 0x and 40 hexadecimal characters, with the capitals of the checksum (EIP-55). */
       address: string
     }
     /** @description An address of the customer, as their list shows it. */
@@ -3822,7 +3848,7 @@ export interface components {
       kind: 'chain_address'
       /** @description What the customer calls it. */
       label: string
-      /** @description 0x and 40 hexadecimal characters, in lower case. */
+      /** @description 0x and 40 hexadecimal characters, with the capitals of the checksum (EIP-55). */
       address: string
       /**
        * Format: date-time
@@ -3856,7 +3882,7 @@ export interface components {
       kind: 'chain_address'
       /** @description What the customer calls it. */
       label: string
-      /** @description 0x and 40 hexadecimal characters, in lower case. */
+      /** @description 0x and 40 hexadecimal characters, with the capitals of the checksum (EIP-55). */
       address: string
       /**
        * Format: date-time
@@ -4023,6 +4049,8 @@ export interface components {
         now: components['schemas']['Amount']
         /** @description What it was at the same time yesterday. */
         yesterday: components['schemas']['Amount']
+        /** @description How many open breaks `now` is in. */
+        breaks: number
       }
     }
     UserWithRoles: {
@@ -4523,6 +4551,8 @@ export interface components {
       decidedAt: string | null
       /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
       version: number
+      /** @description The approved legal name of a business, or the name a person signs in with. Null when there is none. */
+      customerName: string | null
     }
     /**
      * @description `open` while it waits for a person, then `released` or `rejected`. A hold is decided once.
@@ -4563,14 +4593,16 @@ export interface components {
       decidedAt: string | null
       /** @description Goes up by one every time the record changes. Send it back as `expectedVersion` when you act on the record. */
       version: number
+      /** @description What the house rules and the provider found, through an allow list of codes and plain facts: `rule` and `limit`, and under `provider` its `outcome`, `error`, `matched`, `list`, `score`, `listedAs` and `hits`. Never what the provider said in its own words, or the text of a failed call. */
+      details: {
+        [key: string]: unknown
+      }
+      /** @description Whose wallet a send goes to, as the customer said when they added the address. Null for a bank account, for a send from before this was asked, and for a role that does not read Travel Rule records. */
+      declared: components['schemas']['DeclaredWallet'] | null
       /** @description What the reason means, and what to look at. */
       reasonMeaning: string
       /** @description The screening provider's id for its check. Null when the provider could not check the movement. */
       providerReference: string | null
-      /** @description What the house rules and the provider found, through an allow list of codes and plain facts: `rule` and `limit`, and under `provider` its `outcome`, `error`, `matched`, `listedAs`, `score` and `hits`. Never what the provider said in its own words, or the text of a failed call. */
-      details: {
-        [key: string]: unknown
-      }
       customer: {
         id: string
         userId: string
@@ -4595,6 +4627,7 @@ export interface components {
           | (
               | components['schemas']['HoldReleaseNote']
               | components['schemas']['HoldRejectNote']
+              | 'CONFIRMED_MATCH'
             )
           | null
         /** @description The note in words. */
@@ -4606,6 +4639,16 @@ export interface components {
       approval: components['schemas']['RecordApproval']
       /** @description The hold's audit rows, oldest first. Null for a caller whose roles do not read the audit log. */
       auditTrail: components['schemas']['AuditTrail'] | null
+    }
+    DeclaredWallet: {
+      /** @enum {string} */
+      heldBy: 'provider' | 'self_hosted'
+      /** @description The provider the customer named. Null for a self-hosted wallet and for a provider that is not on the list. */
+      providerName: string | null
+      /** @enum {string} */
+      recipient: 'self' | 'other'
+      /** @description The other person who receives, for a caller who may decide Travel Rule records. Null for anyone else, when the customer receives it, once the names are deleted, and in the answer of a write. */
+      recipientName: string | null
     }
     HoldActions: {
       release: components['schemas']['HoldActionAnswer']
@@ -5437,6 +5480,8 @@ export interface components {
         /** Format: uuid */
         id: string
         state: string
+        /** @description Whether the customer says they are politically exposed. Null before they answered, and for a business, whose application says it of each person. */
+        politicallyExposed: boolean | null
       } | null
       underWay: components['schemas']['CustomerUnderWay']
       /** @description The latest ten of each that has ended, however it did. What has not is in `underWay`. Null without the permission of its own list. */
@@ -5464,9 +5509,9 @@ export interface components {
             addedAt: string
           }[]
         | null
-      /** @description The story of the status, oldest first: opened, frozen, let go on, closed, each with why and by whom. */
+      /** @description The story of the status, oldest first: opened, frozen, unfrozen, closed, each with why and by whom. */
       timeline: components['schemas']['TimelineEntry'][]
-      /** @description Letting a frozen account go on always needs a second person. `pending` is the request that waits. */
+      /** @description Unfreezing an account always needs a second person. `pending` is the request that waits. */
       approval: components['schemas']['RecordApproval']
       actions: components['schemas']['CustomerActions']
       /** @description Taking their second factor away, for somebody who has neither the phone nor a backup code. Always needs a second person. */
@@ -6009,6 +6054,19 @@ export interface components {
           | 'customer'
         id: string
       }
+      /** @description Why the payment was held, for a request to release one: what the page of the hold says of it. Null for any other request, and for a role that does not read holds. */
+      hold: {
+        /** @description Why it was opened, as a code such as SCREENING_AMOUNT_LIMIT. For staff only. */
+        reason: string
+        /** @description The reason in a few words. */
+        reasonLabel: string
+        /** @description What the house rules and the provider found, through an allow list of codes and plain facts: `rule` and `limit`, and under `provider` its `outcome`, `error`, `matched`, `list`, `score`, `listedAs` and `hits`. Never what the provider said in its own words, or the text of a failed call. */
+        details: {
+          [key: string]: unknown
+        }
+        /** @description Whose wallet a send goes to, as the customer said when they added the address. Null for a bank account, for a send from before this was asked, and for a role that does not read Travel Rule records. */
+        declared: components['schemas']['DeclaredWallet'] | null
+      } | null
       /** @description The customer, or the user whose roles change. */
       about: {
         userId: string
@@ -6859,7 +6917,7 @@ export interface components {
       currency: string
       amount: components['schemas']['Amount']
       /**
-       * @description The state the customer is shown. `in_review` says a person is looking at it, and never why.
+       * @description The state the customer is shown. `in_review` says a person is looking at it, and never why. A withdrawal that stopped because the account was frozen is `processing` here.
        * @enum {string}
        */
       state: 'processing' | 'in_review' | 'completed' | 'returned' | 'failed'
@@ -7393,6 +7451,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        */
       409: {
         headers: {
@@ -7597,6 +7657,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `PASSKEY_LIMIT_REACHED`: The caller has 10 passkeys, which is the most one person can have.
        *
        *     `PASSKEY_ALREADY_ADDED`: This passkey was added before.
@@ -7756,6 +7818,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `STEP_UP_NOT_ENROLLED`: The caller has no authenticator app yet.
        *
        *     `PASSKEY_LIMIT_REACHED`: The caller has 10 passkeys, which is the most one person can have.
@@ -7900,6 +7964,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        */
       409: {
         headers: {
@@ -8062,6 +8128,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        */
       409: {
         headers: {
@@ -8164,6 +8232,15 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
+      /** @description `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
       /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
       413: {
         headers: {
@@ -8258,6 +8335,15 @@ export interface operations {
        *     `STEP_UP_NOT_SUPPORTED`: The identity provider has its own way back into an account.
        */
       400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -8379,6 +8465,15 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
+      /** @description `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
       /** @description `PASSWORD_LINK_NOT_GOOD`: The link was used, is too old, had too many wrong codes, or never was one. All of these read the same. */
       410: {
         headers: {
@@ -8493,6 +8588,15 @@ export interface operations {
       }
       /** @description `SIGN_IN_AGAIN`: No sign-in waits for a code, or it waited longer than ten minutes. Begin with the password. */
       401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -8714,6 +8818,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `AUTHENTICATOR_REQUIRED`: The caller has no authenticator app to back up.
        */
       409: {
@@ -8825,7 +8931,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `NOT_A_RECOVERED_SESSION`: This session did not begin with a backup code, or that is too long ago. */
+      /**
+       * @description `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
+       *     `NOT_A_RECOVERED_SESSION`: This session did not begin with a backup code, or that is too long ago.
+       */
       409: {
         headers: {
           [name: string]: unknown
@@ -8944,7 +9054,9 @@ export interface operations {
         }
       }
       /**
-       * @description `AUTHENTICATOR_SETUP_NOT_STARTED`: No setup is under way. Start again.
+       * @description `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
+       *     `AUTHENTICATOR_SETUP_NOT_STARTED`: No setup is under way. Start again.
        *
        *     `AUTHENTICATOR_ALREADY_ON`: No setup is under way, and the app of the caller is on. So it is after a first code whose answer got lost, with the backup codes in it: `renewBackupCodes` makes new ones.
        */
@@ -9158,7 +9270,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `STEP_UP_NOT_ENROLLED`: The caller has no passkey. */
+      /**
+       * @description `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
+       *     `STEP_UP_NOT_ENROLLED`: The caller has no passkey.
+       */
       409: {
         headers: {
           [name: string]: unknown
@@ -9328,7 +9444,11 @@ export interface operations {
           'application/problem+json': components['schemas']['Problem']
         }
       }
-      /** @description `STEP_UP_NOT_ENROLLED`: The caller has no second factor of this kind. */
+      /**
+       * @description `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
+       *     `STEP_UP_NOT_ENROLLED`: The caller has no second factor of this kind.
+       */
       409: {
         headers: {
           [name: string]: unknown
@@ -9806,6 +9926,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `CUSTOMER_IS_BUSINESS`: The caller is a business, which is verified by its business application.
        *
        *     `ONBOARDING_ALREADY_VERIFIED`: The identity of the caller is verified already.
@@ -9962,6 +10084,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
        *
@@ -10145,6 +10269,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `KYC_CHECK_NOT_OPEN`: The check has a pick already, or has run out of time.
        */
@@ -10368,6 +10494,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `CUSTOMER_IS_PERSON`: The caller applied, or was verified, as a person. A business needs a sign-in of its own.
        *
        *     `BUSINESS_ALREADY_VERIFIED`: The business is verified already.
@@ -10524,6 +10652,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
        *
@@ -11018,6 +11148,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
        *
        *     `ORDER_INSUFFICIENT_FUNDS`: A buy needs more dollars than the customer has available.
@@ -11279,6 +11411,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `ORDER_NOT_OPEN`: The order has already ended.
        */
       409: {
@@ -11515,6 +11649,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
        *
@@ -11851,6 +11987,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
        *
        *     `LIMIT_REACHED`: The amount is over what is left of a limit for 24 hours or for 30 days. `room` says how much may move now and when more may. Nothing was written.
@@ -12032,6 +12170,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
        *
@@ -12244,7 +12384,7 @@ export interface operations {
           'application/json': {
             transfer: components['schemas']['Transfer']
             timeline: components['schemas']['TimelineEntry'][]
-            /** @description Until when a withdrawal does not go out, because somebody got back into the account a short while ago. It goes out by itself after that. Null for every other transfer, and for one in review, which waits for a decision and not for a time. */
+            /** @description Until when a withdrawal does not go out, because somebody got back into the account a short while ago. It goes out by itself after that. Null for every other transfer, and for one that is `in_review` or `stopped`, which waits for a decision and not for a time. */
             waitsUntil: string | null
           }
         }
@@ -12416,6 +12556,7 @@ export interface operations {
       content: {
         'application/json': {
           label: string
+          /** @description 0x and 40 hexadecimal characters. Mixed case is read as a checksum (EIP-55), and refused when it does not fit. */
           address: string
           details: components['schemas']['DestinationDetails']
         }
@@ -12488,6 +12629,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `DESTINATION_EXISTS`: The address is on the list already.
        */
@@ -12652,6 +12795,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        */
       409: {
         headers: {
@@ -13055,6 +13200,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `ROLE_CHANGE_OWN_ADMIN`: An admin tried to remove their own admin role.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
@@ -13341,6 +13488,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
@@ -13728,6 +13877,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
@@ -14130,6 +14281,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `KYB_APPLICATION_NOT_IN_REVIEW`: The application is not waiting for a reviewer.
@@ -14523,6 +14676,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `HOLD_DECIDED`: The hold was released or rejected already. A hold is decided once, and loading it again does not change that.
@@ -14701,6 +14856,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
@@ -15090,6 +15247,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.
@@ -15271,6 +15430,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.
@@ -15446,6 +15607,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
@@ -15840,6 +16003,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
@@ -16239,6 +16404,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.
@@ -16630,6 +16797,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `CONVERSION_NOT_SUBMITTED`: The conversion is not waiting for the issuer: it is still locked, or it ended.
@@ -16874,6 +17043,15 @@ export interface operations {
        *     `FORBIDDEN`: The caller's role does not hold the permission.
        */
       403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -17137,6 +17315,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `CUSTOMER_CLOSED`: The account is closed, and a closed account stays closed.
@@ -17326,6 +17506,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
@@ -17518,6 +17700,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
@@ -17824,6 +18008,14 @@ export interface operations {
             breaks: components['schemas']['ReconBreakSummary'][]
             /** @description Null on the last page. */
             nextCursor: string | null
+            /** @description What all the open breaks come to, whatever the filter and the page. */
+            open: {
+              breaks: number
+              /** @description Each by its size, so that one above zero and one below do not cancel out. The figure of `getOpsMoney`. */
+              amount: components['schemas']['Amount']
+              /** @description With their signs, as the sums of a day have them. */
+              net: string
+            }
           }
         }
       }
@@ -18083,6 +18275,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
@@ -18461,6 +18655,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `LEDGER_AHEAD`: An earlier decision moved the money of this record and was lost before it was saved: the ledger shows it, and the record does not. The detail says what happened to the money, and which decision to make again. This request moved no money and saved nothing here. A cancel at the broker has reached the broker all the same.
@@ -18642,6 +18838,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
@@ -18982,6 +19180,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
@@ -19435,6 +19635,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
        *     `OUTBOX_EVENT_NOT_DEAD`: The event is not dead. It runs again by itself, or it has run.
@@ -19692,6 +19894,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        *
@@ -20479,6 +20683,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `IDEMPOTENCY_RESOURCE_CLOSED`: The stored result is for a record that has since failed or been cancelled.
        */
       409: {
@@ -20787,6 +20993,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `API_KEY_NOT_ACTIVE`: The key is revoked or expired.
        *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
@@ -20959,6 +21167,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `API_KEY_NOT_ACTIVE`: The key is revoked or expired already.
        *
@@ -21244,6 +21454,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `WEBHOOK_ENDPOINT_LIMIT`: As many endpoints are active as can be at once. Pause one first.
        */
@@ -21554,6 +21766,8 @@ export interface operations {
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
        *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
+       *
        *     `STALE_RECORD`: The record changed since it was loaded. Nothing was changed. Load it again and decide again.
        */
       409: {
@@ -21726,6 +21940,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `WEBHOOK_ENDPOINT_ACTIVE`: The endpoint is active already.
        *
@@ -22100,6 +22316,8 @@ export interface operations {
        * @description `IDEMPOTENCY_CONFLICT`: The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.
        *
        *     `IDEMPOTENCY_IN_PROGRESS`: The first request with this key is still running.
+       *
+       *     `RECORD_BUSY`: Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.
        *
        *     `WEBHOOK_DELIVERY_WAITING`: The delivery is waiting to be sent already.
        *
@@ -23077,6 +23295,135 @@ export interface operations {
       }
       /**
        * @description `SERVICE_UNAVAILABLE`: The demo is being set up: its database is not marked as the demo's yet. Or the nightly reset took the new customer away in the same moment.
+       *
+       *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
+       */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+    }
+  }
+  continueAsDemoVisitor: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description Their user id. */
+          visitor: string
+        }
+      }
+    }
+    responses: {
+      /** @description Signed in. The response sets the session cookie. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            name: string
+          }
+        }
+      }
+      /** @description `INVALID_JSON`: The body is not valid JSON. */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `CROSS_SITE_REQUEST`: A browser sent this from another site. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `NOT_FOUND`: This deployment is not the demo, or this browser did not start that customer since the last reset. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `DEMO_DATABASE_NOT_MARKED`: The database holds people the demo did not make, as a former demo database that serves a product does, so the demo signs nobody in and adds nobody. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `UNSUPPORTED_MEDIA_TYPE`: The body is not application/json. */
+      415: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `VALIDATION_FAILED`: A field is missing or wrong. `errors` says which. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `RATE_LIMITED`: Too many requests. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_RATE_LIMITED`: Demo mode only: this address has used the write budget of its window. `Retry-After` says when to try again.
+       *
+       *     `DEMO_ADDRESS_DAILY_LIMITED`: Demo mode only: this address has used the write budget of its UTC day. `Retry-After` says when the day ends.
+       */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /** @description `INTERNAL_ERROR`: Something went wrong on the server. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/problem+json': components['schemas']['Problem']
+        }
+      }
+      /**
+       * @description `SERVICE_UNAVAILABLE`: The nightly reset took the customer away in the same moment.
        *
        *     `DATABASE_NOT_CONFIGURED`: This deployment has no database yet.
        */

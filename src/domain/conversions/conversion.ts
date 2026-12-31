@@ -124,6 +124,9 @@ export const MIN_CONVERSION_CENTS = 1_00n
 /** The largest conversion: one hundred thousand dollars. */
 export const MAX_CONVERSION_CENTS = 100_000_00n
 
+/** The limits of one conversion, as a hint for the amount field. */
+export const CONVERSION_HINT = `From ${formatMoney(MIN_CONVERSION_CENTS, 'USD')} to ${formatMoney(MAX_CONVERSION_CENTS, 'USD')} per conversion.`
+
 export type ConversionSizeCheck = 'ok' | 'below_minimum' | 'above_maximum'
 
 export function checkConversionSize(cents: bigint): ConversionSizeCheck {

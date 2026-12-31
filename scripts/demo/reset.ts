@@ -1,6 +1,6 @@
 // Resets the public demo by hand, in the database in DATABASE_URL: the
 // same reset the nightly route runs (src/server/demo/reset.ts), without
-// waiting for the night and without its 6 hour skip.
+// waiting for the night.
 //
 //   pnpm demo:reset
 //

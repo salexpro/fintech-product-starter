@@ -274,6 +274,56 @@ export const startDemoVisitorContract = defineContract({
   ],
 })
 
+export const continueAsDemoVisitorContract = defineContract({
+  operationId: 'continueAsDemoVisitor',
+  method: 'POST',
+  path: '/api/demo/visitors/continue',
+  summary: 'Go on as a new customer this browser started before',
+  description:
+    'Demo mode only. Signs the caller in again as a customer they started with `POST /api/demo/visitors`, after they went on as somebody else. The browser is known by the signed cookie it got then, and the id only says which of its own customers it means: from any other browser the answer is 404. Nobody new is made, so it does not count as a start. A session the caller already has ends a few seconds later. After the nightly reset there is nobody to come back to.',
+  tag: 'Demo',
+  auth: 'public',
+  permission: null,
+  stepUp: null,
+  idempotent: false,
+  resource: null,
+  // As for a demo person: it is part of the same going back and forth
+  rateLimit: { limit: 20, windowSeconds: 60 },
+  // Better Auth makes the session on a connection of its own
+  transaction: 'own',
+  request: {
+    body: z.strictObject({
+      visitor: z.string().max(64).meta({ description: 'Their user id.' }),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Signed in. The response sets the session cookie.',
+      body: z.object({ name: z.string() }),
+    },
+  },
+  problems: [
+    fromAnotherSite,
+    {
+      ...notTheDemo,
+      description:
+        'This deployment is not the demo, or this browser did not start that customer since the last reset.',
+    },
+    {
+      status: 503,
+      code: API_ERROR_CODES.service_unavailable,
+      description:
+        'The nightly reset took the customer away in the same moment.',
+    },
+    {
+      status: 409,
+      code: API_ERROR_CODES.demo_database_not_marked,
+      description:
+        'The database holds people the demo did not make, as a former demo database that serves a product does, so the demo signs nobody in and adds nobody.',
+    },
+  ],
+})
+
 export const startDemoAuthenticatorSetupContract = defineContract({
   operationId: 'startDemoAuthenticatorSetup',
   method: 'POST',

@@ -283,6 +283,7 @@ const describe = {
   keyConflict:
     'The key was used before: for a different request, or for one whose answer is no longer kept. Use a new key.',
   keyInProgress: 'The first request with this key is still running.',
+  busy: 'Another request, or a payment on its way, holds what this one needs and did not let go in time. Nothing was done. Send the same request again.',
   keyClosed:
     'The stored result is for a record that has since failed or been cancelled.',
   noDatabase: 'This deployment has no database yet.',
@@ -431,6 +432,14 @@ export function problemsOf(contract: RouteContract): RouteProblem[] {
           },
         ] as const)
       : []),
+    contract.method !== 'GET' &&
+      contract.auth !== 'cron' &&
+      contract.transaction !== 'own' &&
+      usesDatabase && {
+        status: 409,
+        code: 'RECORD_BUSY',
+        description: describe.busy,
+      },
     // Only a route that names a resource has a check that can say so
     contract.resource !== null && {
       status: 409,

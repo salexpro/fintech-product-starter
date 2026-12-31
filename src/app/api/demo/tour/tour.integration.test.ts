@@ -345,7 +345,7 @@ describe("the tour of a visitor's own payment", () => {
     await later()
     await visitor.becomes('riley')
     const refused = await visitor.decides(rejectHold, {
-      note: 'CONFIRMED_MATCH',
+      note: 'COUNTERPARTY_NOT_VERIFIED',
     })
     expect(refused.status).toBe(200)
     expect((await visitor.payment()).stage).toBe('refused')

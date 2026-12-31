@@ -1,4 +1,4 @@
-import { and, count, eq, like } from 'drizzle-orm'
+import { and, count, desc, eq, like } from 'drizzle-orm'
 import {
   afterAll,
   afterEach,
@@ -34,12 +34,16 @@ import {
   authSession,
   authTwoFactor,
   authUser,
+  customers,
+  demoJourneys,
   rateLimitBuckets,
   userRoles,
 } from '~server/db/schema'
 import { PERSONA_PASSWORD, personaTotpSecret } from '~server/demo/credentials'
 import { journeyCookieName, journeyCookieValue } from '~server/demo/journeys'
 import { markDemoDatabase } from '~server/demo/meta'
+import { visitorsOf } from '~server/demo/own-visitors'
+import { tablesToEmpty } from '~server/demo/reset'
 import { createDemoBetterAuth, setDemoAuth } from '~server/demo/sign-in'
 import { visitorCapKeys, visitorPassword } from '~server/demo/visitor'
 import { windowStart } from '~server/http/rate-limit'
@@ -57,6 +61,7 @@ import {
   TEST_ORIGIN,
   type TestAuth,
 } from '~test/setup/test-auth'
+import { createTestCustomer } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 
 import { GET as getMe } from '../v1/me/route'
@@ -75,6 +80,7 @@ import { GET as getDemoAuthenticator } from './authenticator/route'
 import { GET as getDemoTour } from './tour/route'
 import { POST as signInAsPersona } from './sign-in/route'
 import { POST as startDemoAuthenticatorSetup } from './authenticator/setup/route'
+import { POST as continueAsDemoVisitor } from './visitors/continue/route'
 import { POST as startDemoVisitor } from './visitors/route'
 
 // The demo's routes, called the way Next.js calls them, on a real
@@ -287,6 +293,12 @@ const routes: Record<
     handler: startDemoVisitor,
     method: 'POST',
     path: '/api/demo/visitors',
+  },
+  continueAsDemoVisitor: {
+    handler: continueAsDemoVisitor,
+    method: 'POST',
+    path: '/api/demo/visitors/continue',
+    body: { visitor: 'visitor_0000000000000001' },
   },
   startDemoAuthenticatorSetup: {
     handler: startDemoAuthenticatorSetup,
@@ -679,7 +691,7 @@ describe('signing in as a persona', () => {
       expect(response.headers.getSetCookie()).toEqual([])
     })
 
-    it('makes a session through its server API for a persona only, in demo mode only', async () => {
+    it('makes a session through its server API for nobody of the world, in demo mode only', async () => {
       const instance = demoInstanceFor(t)
       const make = (userId: string) =>
         instance.api.createDemoSession({
@@ -687,7 +699,7 @@ describe('signing in as a persona', () => {
           headers: new Headers(),
         })
       // A customer of the world, in the database, so the library would
-      // find them: only the check that the id is a persona's refuses
+      // find them: only the check of the id refuses
       const customer = await createTestUser(testAuth, t, { id: otherId() })
       await expect(make(customer.id)).rejects.toMatchObject({
         statusCode: 404,
@@ -1356,6 +1368,138 @@ describe('the ways back into an account', () => {
       expect(response.status, path).toBe(403)
       expect(await response.json()).toMatchObject({ code: 'DEMO_PERSON_FIXED' })
     }
+  })
+})
+
+describe('coming back to a customer this browser started', () => {
+  /** A browser that started a customer, then went on as Riley. */
+  async function leftForRiley() {
+    clock = new Date(
+      windowStart(clock, 86_400).getTime() + 86_400_000 + 3_600_000
+    )
+    const started = await callRoute('startDemoVisitor')
+    expect(started.status).toBe(201)
+    const theirs = cookieOf(started)
+    const session = await testAuth.adapter.getSession(
+      new Headers({ cookie: theirs })
+    )
+    const cookie = cookiesOf(await signIn('riley', { cookie: theirs }), theirs)
+    return { cookie, id: session!.user.id, name: session!.user.name }
+  }
+  const comeBack = (visitor: string, options: CallOptions = {}) =>
+    callRoute('continueAsDemoVisitor', { body: { visitor }, ...options })
+  const userOf = async (cookie: string) =>
+    (await testAuth.adapter.getSession(new Headers({ cookie })))?.user.id
+
+  it('signs in as them, and ends the session before', async () => {
+    const { cookie, id, name } = await leftForRiley()
+    expect(await userOf(cookie)).toBe(byKey('riley').id)
+
+    const response = await comeBack(id, { cookie })
+    expect(response.status).toBe(200)
+    expect(await response.clone().json()).toEqual({ name })
+    expect(await userOf(cookiesOf(response, cookie))).toBe(id)
+    expect(await userOf(cookie)).toBeUndefined()
+  })
+
+  it('works once they have an authenticator app, whose codes the server cannot make', async () => {
+    const { cookie, id } = await leftForRiley()
+    await t.db
+      .update(authUser)
+      .set({ twoFactorEnabled: true })
+      .where(eq(authUser.id, id))
+    expect((await comeBack(id, { cookie })).status).toBe(200)
+  })
+
+  it('refuses every other browser, whatever it knows about them', async () => {
+    const { id } = await leftForRiley()
+    const other = await leftForRiley()
+    const journey = `${journeyCookieName()}=`
+    for (const cookie of [
+      undefined,
+      other.cookie,
+      // The id the server did not sign
+      `${journey}${'a'.repeat(43)}.${'b'.repeat(43)}`,
+      // What the database keeps of a journey is no cookie either
+      `${journey}${(await t.db.select().from(demoJourneys))[0].journey}`,
+    ]) {
+      const response = await comeBack(id, { cookie })
+      expect(response.status).toBe(404)
+      expect((await problemOf(response)).detail).toBe(
+        'This customer is not here any more. The demo starts fresh every night.'
+      )
+      expect(response.headers.get('set-cookie')).toBeNull()
+    }
+    expect(await sessionsOf(id)).toEqual([])
+  })
+
+  it('is no way in as anybody else, also for one with a record of theirs', async () => {
+    const { cookie } = await leftForRiley()
+    const world = await createTestCustomer(t, { userId: otherId() })
+    const [{ journey }] = await t.db
+      .select({ journey: demoJourneys.journey })
+      .from(demoJourneys)
+      .orderBy(desc(demoJourneys.createdAt))
+      .limit(1)
+    await t.db
+      .insert(demoJourneys)
+      .values({ recordType: 'customer', recordId: world.id, journey })
+    for (const id of [world.userId, byKey('jordan').id]) {
+      expect((await comeBack(id, { cookie })).status).toBe(404)
+    }
+  })
+
+  it('has nobody to come back to after a reset, with the same cookie', async () => {
+    const { cookie, id } = await leftForRiley()
+    // tablesToEmpty (src/server/demo/reset.ts) has this table
+    expect(tablesToEmpty()).toContain('demo_journeys')
+    await t.db.delete(demoJourneys)
+    expect((await comeBack(id, { cookie })).status).toBe(404)
+  })
+
+  it('is no new customer: it counts for nothing, and works past the limit of the day', async () => {
+    const { cookie, id } = await leftForRiley()
+    const from = '192.0.2.120'
+    for (let i = 0; i < VISITORS_PER_ADDRESS_PER_DAY; i += 1) {
+      expect((await comeBack(id, { cookie, from })).status).toBe(200)
+    }
+    for (let i = 0; i < VISITORS_PER_ADDRESS_PER_DAY; i += 1) {
+      const started = await callRoute('startDemoVisitor', { from })
+      expect(started.status).toBe(201)
+    }
+    expect((await callRoute('startDemoVisitor', { from })).status).toBe(429)
+    expect((await comeBack(id, { cookie, from })).status).toBe(200)
+  })
+
+  it('lists them for that browser, newest first, and says which is a business', async () => {
+    const { cookie, id, name } = await leftForRiley()
+    const second = await callRoute('startDemoVisitor', { cookie })
+    const later = await userOf(cookiesOf(second, cookie))
+    await t.db
+      .update(customers)
+      .set({ kind: 'business' })
+      .where(eq(customers.userId, id))
+    const list = (value?: string) =>
+      visitorsOf(t.db, {
+        headers: new Headers(value ? { cookie: value } : {}),
+      })
+    expect(await list(cookie)).toEqual([
+      { id: later, name: expect.any(String), isBusiness: false },
+      { id, name, isBusiness: true },
+    ])
+    expect(await list()).toEqual([])
+    demo.on = false
+    expect(await list(cookie)).toEqual([])
+  })
+
+  it('refuses a request a browser sent from another site', async () => {
+    const { cookie, id } = await leftForRiley()
+    const response = await comeBack(id, {
+      cookie,
+      headers: { 'sec-fetch-site': 'cross-site' },
+    })
+    expect(response.status).toBe(403)
+    expect(response.headers.get('set-cookie')).toBeNull()
   })
 })
 

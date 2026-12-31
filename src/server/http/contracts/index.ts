@@ -21,6 +21,7 @@ import {
   runCronTickContract,
 } from './cron'
 import {
+  continueAsDemoVisitorContract,
   getDemoAuthenticatorContract,
   getDemoTourContract,
   signInAsPersonaContract,
@@ -357,6 +358,7 @@ export const contracts: readonly RouteContract[] = [
   runCronDemoResetGetContract,
   signInAsPersonaContract,
   startDemoVisitorContract,
+  continueAsDemoVisitorContract,
   getDemoAuthenticatorContract,
   getDemoTourContract,
   startDemoAuthenticatorSetupContract,
