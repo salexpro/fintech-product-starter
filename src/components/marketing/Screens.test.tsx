@@ -63,10 +63,11 @@ describe('the two sides of the product, on the landing page', () => {
 
   it('leads into the demo from each side, where there is one', () => {
     const { unmount } = render(<Screens demo />)
-    for (const { enter } of SIDES) {
+    for (const { enter, name } of SIDES) {
+      // Each to its own people, whose sections the demo page names so
       expect(screen.getByRole('link', { name: enter })).toHaveAttribute(
         'href',
-        '/demo'
+        name === 'staff' ? '/demo#staff' : '/demo#customers'
       )
     }
     unmount()

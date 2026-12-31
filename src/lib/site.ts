@@ -7,7 +7,7 @@ export const siteConfig = {
   /** The placeholder brand of the demo product. Rename it when you clone. */
   brand: 'Acme',
   description:
-    'A Next.js starter for fintech products, with money movement, compliance and security worked out from the first commit.',
+    'An open source money app to build on: a ledger, bank payments, identity checks and a staff console. Vendors are simulated until you connect yours.',
   repoUrl: 'https://github.com/salexpro/fintech-product-starter',
   /**
    * Who built it. The landing page and the demo page name them in demo
@@ -17,7 +17,7 @@ export const siteConfig = {
   author: {
     name: 'Alex',
     /** Follows "Built by Alex," under the landing page's first buttons. */
-    byline: 'a full-stack product engineer in Lisbon.',
+    byline: 'a full-stack product engineer in Lisbon who works on contract.',
     about: [
       '15 years of shipping products, lately in fintech: stock trading, stablecoins and tokenized assets. I cover onboarding, payments, compliance and the tools staff use.',
       'This starter shows how I work. I can build your product on it, or put the same safeguards into one you already run.',
@@ -25,10 +25,12 @@ export const siteConfig = {
     helps: [
       'Launching an MVP you can keep building on',
       'Bringing a slow or fragile platform back under control',
-      'Owning onboarding, payments and security, compliance checks included',
+      'Owning onboarding, payments and security, including compliance checks',
     ],
     stack:
       'Mostly TypeScript: Node.js, PostgreSQL and AWS, with Next.js, React, Vue and React Native.',
+    terms:
+      'On contract, remotely, with hours that overlap Europe and the US East Coast.',
     callUrl: 'https://cal.com/salexpro',
     email: 'dev@salex.pro',
     linkedinUrl: 'https://www.linkedin.com/in/salexpro/',

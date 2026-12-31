@@ -3,25 +3,24 @@ import {
   ArrowUpRight,
   Coins,
   Database,
-  FileDiff,
   Fingerprint,
   Hourglass,
   IdCard,
-  KeyRound,
   Landmark,
   MousePointerClick,
-  Repeat,
   Scale,
   ShieldAlert,
   Undo2,
 } from 'lucide-react'
 
 import { Badge, Button, Typography } from '@acme/ui'
+import type { SeeKey } from '~components/demo/see'
 import { siteConfig } from '~lib/site'
 
 import { inRepo, linkClass, NotBuiltYet } from './Inventory'
 import { IconTile } from './IconTile'
 import { NobodyNotices } from './NobodyNotices'
+import { SeeLink } from './SeeLink'
 
 export { inRepo }
 
@@ -33,7 +32,9 @@ export interface HardProblem {
   answer: string
   /** What a screen of the product would say in that moment, in short. */
   shows: { label: string; tone: ComponentProps<typeof Badge>['tone'] }
-  /** Where to read on: a path in the repository. A test checks it. */
+  /** Where to see it in the public demo. */
+  see: SeeKey | 'tour'
+  /** Where to read on without a demo: a path in the repository. A test checks it. */
   path: string
 }
 
@@ -43,6 +44,7 @@ export const HARD_PROBLEMS: readonly HardProblem[] = [
     problem: "You don't know who is signing up",
     answer: 'People and businesses are checked before they can move money.',
     shows: { label: 'Being checked', tone: 'neutral' },
+    see: 'signup',
     path: 'docs/flows/onboarding.md',
   },
   {
@@ -50,14 +52,16 @@ export const HARD_PROBLEMS: readonly HardProblem[] = [
     problem: 'A customer clicks twice',
     answer: 'The money moves once.',
     shows: { label: 'Completed', tone: 'success' },
+    see: 'twice',
     path: 'docs/adr/0005-four-layer-idempotency.md',
   },
   {
     icon: <Landmark />,
     problem: 'The bank is down',
     answer:
-      'The payment waits and tries again. Nothing shows as paid on a guess.',
+      'The payment waits and tries again. It shows as paid once the bank says so.',
     shows: { label: 'Processing', tone: 'info' },
+    see: 'bank',
     path: 'docs/adr/0006-postgres-outbox.md',
   },
   {
@@ -65,13 +69,16 @@ export const HARD_PROBLEMS: readonly HardProblem[] = [
     problem: 'A withdrawal looks wrong',
     answer: 'It stops until someone on your team decides.',
     shows: { label: 'In review', tone: 'warning' },
+    see: 'tour',
     path: 'docs/flows/screening-holds.md',
   },
   {
     icon: <Fingerprint />,
     problem: 'Someone gets into an account',
-    answer: 'Money needs a fresh code to leave. One press freezes the account.',
+    answer:
+      'Money leaves only with a fresh code, and your team can freeze the account.',
     shows: { label: 'Frozen', tone: 'warning' },
+    see: 'account',
     path: 'docs/flows/account-freeze.md',
   },
   {
@@ -79,6 +86,7 @@ export const HARD_PROBLEMS: readonly HardProblem[] = [
     problem: "Your books don't match the bank's",
     answer: 'You see each difference, how much it is, and what to do next.',
     shows: { label: '2 differences', tone: 'warning' },
+    see: 'books',
     path: 'docs/reconciliation.md',
   },
 ]
@@ -123,32 +131,11 @@ export const DECISIONS: readonly Decision[] = [
     path: 'docs/flows/deposit.md#the-return-window',
   },
   {
-    icon: <Repeat />,
-    title: 'The same request comes twice',
-    easy: 'Look for a copy first. Two that arrive together both find none.',
-    here: 'A unique index decides, with three more layers around it. A test sends 20 at once, and one transfer comes out.',
-    path: 'docs/adr/0005-four-layer-idempotency.md',
-  },
-  {
-    icon: <KeyRound />,
-    title: 'A thief has an open session',
-    easy: 'Ask for a code at sign-in. An open session is already past it.',
-    here: 'Each withdrawal needs its own fresh code or passkey, used up in the transaction that creates the withdrawal.',
-    path: 'docs/adr/0009-step-up-grants-on-the-server.md',
-  },
-  {
     icon: <Coins />,
     title: 'Coins leave for another exchange',
     easy: 'Send first and report later. A send on a chain cannot be called back.',
     here: 'The payout waits for a record of who pays whom and checks it again. This is part of the Travel Rule, not all of it yet.',
     path: 'docs/adr/0019-the-travel-rule-before-the-payout.md',
-  },
-  {
-    icon: <FileDiff />,
-    title: "The bank's statement disagrees",
-    easy: 'Match by amount and date. Two customers can pay the same amount on one day.',
-    here: 'Only an exact reference and amount match. The rest stays listed with its amount until it matches or staff explain it.',
-    path: 'docs/adr/0018-bank-reconciliation.md',
   },
 ]
 
@@ -191,10 +178,9 @@ export const DATABASE_RULES: readonly DatabaseRule[] = [
 
 /**
  * What goes wrong with money and what happens here in each case, in
- * words for someone who runs the product and does not read code. Each
- * row links to where an engineer reads on.
+ * words for someone who runs the product and does not read code.
  */
-export function WhatItHandles() {
+export function WhatItHandles({ demo = false }: { demo?: boolean }) {
   return (
     <section
       id="handles"
@@ -221,7 +207,11 @@ export function WhatItHandles() {
               {/* Pictures of the moment, not a part of the term's name */}
               <span className="flex w-full items-center justify-between gap-3">
                 <IconTile>{item.icon}</IconTile>
-                <Badge tone={item.shows.tone} aria-hidden>
+                <Badge
+                  tone={item.shows.tone}
+                  className="rounded-pill px-2.5"
+                  aria-hidden
+                >
                   {item.shows.label}
                 </Badge>
               </span>
@@ -229,21 +219,11 @@ export function WhatItHandles() {
             </dt>
             <dd className="flex grow flex-col items-start justify-between gap-4">
               <p className="text-body text-fg-muted">{item.answer}</p>
-              <a
-                href={inRepo(item.path)}
-                target="_blank"
-                rel="noreferrer"
-                className={linkClass}
-                // The links share a label, so each is named with its problem
-                aria-label={`How it works: ${item.problem}`}
-              >
-                How it works
-                <ArrowUpRight aria-hidden />
-              </a>
+              <SeeLink demo={demo} {...item} />
             </dd>
           </div>
         ))}
-        <NobodyNotices />
+        <NobodyNotices demo={demo} />
       </dl>
     </section>
   )
@@ -472,9 +452,9 @@ export function ForEngineers({
           For engineers
         </Typography>
         <Typography tone="muted">
-          First the choice of ledger. Then six problems where the easy answer
-          looks right and fails later, and what this does instead. Built with
-          Next.js, React, TypeScript, Postgres, Drizzle and Better Auth.
+          The choice of ledger, then three problems where the easy answer looks
+          right and fails later. Built with Next.js, React, TypeScript,
+          Postgres, Drizzle and Better Auth.
         </Typography>
       </div>
 

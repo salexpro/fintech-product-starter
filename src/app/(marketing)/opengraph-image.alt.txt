@@ -1,1 +1,1 @@
-Fintech Product Starter, with a live demo. A customer's app on a phone, with the total and its chart, in front of the ops console
+Fintech Product Starter, with a live demo. A customer's app on a phone, with the total and its chart, in front of the staff console on a laptop

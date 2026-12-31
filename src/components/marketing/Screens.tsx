@@ -23,7 +23,7 @@ export const SIDES: readonly Side[] = [
   {
     name: 'customer',
     title: 'Your customers get an app',
-    text: 'Balances, bank payments, a stablecoin and shares in one place. Each payment shows where it is and what comes next.',
+    text: 'Balances, bank payments, a stablecoin and shares in one place. Each payment shows where it is and what comes next. The bank and the other vendors are simulated until you connect yours.',
     alt: "The customer's first screen: the total with a chart of the last month, what they hold, and their latest payments.",
     enter: 'Try it as a customer',
   },
@@ -105,7 +105,11 @@ export function Screens({
             </Typography>
             <Typography tone="muted">{side.text}</Typography>
             {demo && (
-              <Link href={DEMO_PATH} className={linkClass}>
+              <Link
+                // To the people of this side, further down the page
+                href={`${DEMO_PATH}#${side.name === 'staff' ? 'staff' : 'customers'}`}
+                className={linkClass}
+              >
                 {side.enter}
                 <ArrowRight aria-hidden />
               </Link>

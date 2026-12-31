@@ -37,9 +37,9 @@ export default function HomePage() {
             A head start for fintech products
           </Typography>
           <Typography variant="body-lg" tone="muted" className="max-w-xl">
-            A working money app to build on: identity checks, bank payments,
-            stock trading, a stablecoin, and a console for your team. The bank
-            and the other vendors are simulated until you connect yours.
+            Bank payments, stock trading and stablecoins, with the hard part
+            already built: what happens when a payment goes wrong. An app for
+            your customers, and a console that keeps your team in control.
           </Typography>
           {demo ? (
             <>
@@ -103,7 +103,7 @@ export default function HomePage() {
 
       <Screens demo={demo} />
 
-      <WhatItHandles />
+      <WhatItHandles demo={demo} />
 
       {/* In demo mode only. A clone that runs a demo names its own author */}
       {demo && <AuthorCard />}

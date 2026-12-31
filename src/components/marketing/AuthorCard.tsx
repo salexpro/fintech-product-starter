@@ -102,6 +102,14 @@ export function AuthorCard() {
               {author.stack}
             </Typography>
           </div>
+          <div className="flex flex-col gap-1">
+            <Typography variant="label" tone="subtle" as="p">
+              How I work
+            </Typography>
+            <Typography variant="body-sm" tone="muted">
+              {author.terms}
+            </Typography>
+          </div>
         </div>
       </div>
     </section>
@@ -122,8 +130,8 @@ export function AuthorStrip({
   const { author } = siteConfig
   return (
     <section aria-label={`Built by ${author.name}`}>
-      <div className="flex flex-col gap-5 rounded-card border border-border bg-surface p-6 sm:p-8 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex max-w-2xl flex-col gap-1.5">
+      <div className="flex flex-col gap-6 rounded-card border border-border bg-surface p-6 sm:p-8 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex max-w-2xl flex-col gap-2">
           <p className="text-h4 text-fg">Built by {author.name}</p>
           <p className="text-body-sm text-fg-muted">{author.about[0]}</p>
         </div>

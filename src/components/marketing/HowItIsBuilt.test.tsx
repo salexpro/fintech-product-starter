@@ -16,6 +16,7 @@ import {
   READ_FIRST,
   WhatItHandles,
 } from './HowItIsBuilt'
+import { NOBODY_NOTICES } from './NobodyNotices'
 
 // Tests run from the root of the repository
 const inRoot = (path: string) => join(process.cwd(), path)
@@ -61,6 +62,20 @@ describe('what it handles and the part for engineers, on the landing page', () =
         within(card).getByRole('link', { name: `How it works: ${problem}` })
       ).toHaveAttribute('href', inRepo(path))
     }
+  })
+
+  it('leads into the demo where there is one, since this part is not for engineers', () => {
+    render(<WhatItHandles demo />)
+    for (const { problem, see } of [...HARD_PROBLEMS, NOBODY_NOTICES]) {
+      const link = screen.getByRole('link', {
+        name: `See it in the demo: ${problem}`,
+      })
+      expect(link).toHaveAttribute(
+        'href',
+        see === 'tour' ? '/demo#tour' : `/demo?see=${see}`
+      )
+    }
+    expect(screen.queryByRole('link', { name: /How it works/ })).toBeNull()
   })
 
   it('is short enough to scan: a line or two on each card', () => {
@@ -181,13 +196,6 @@ describe('what it handles and the part for engineers, on the landing page', () =
       expect(easy.length, title).toBeLessThanOrEqual(80)
       expect(here.length, title).toBeLessThanOrEqual(120)
     }
-  })
-
-  it('has the test it tells of: 20 requests at once, one transfer', () => {
-    expect(DECISIONS.some(({ here }) => here.includes('20 at once'))).toBe(true)
-    expect(
-      readFileSync(inRoot('src/app/api/transfers.integration.test.ts'), 'utf8')
-    ).toContain('makes one transfer of 20 requests with one key')
   })
 
   it('sends an engineer to the five files the README names, in its order', () => {

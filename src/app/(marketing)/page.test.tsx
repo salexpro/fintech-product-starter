@@ -30,11 +30,16 @@ describe('the landing page', () => {
     expect(screen.queryByText(/^Version \d/)).toBeNull()
   })
 
-  it('says on the first screen that the bank and the vendors are simulated', () => {
+  it('sells it on the first screen, and says right below that the vendors are simulated', () => {
     render(<HomePage />)
     expect(
-      within(hero()).getByText(/vendors are simulated until you connect yours/)
+      within(hero()).getByText(
+        /the hard part already built: what happens when a payment goes wrong\./
+      )
     ).toBeVisible()
+    expect(
+      screen.getAllByText(/vendors are simulated until you connect yours/)
+    ).toHaveLength(1)
   })
 
   it('shows the product at work in a film, in demo mode and out of it', () => {

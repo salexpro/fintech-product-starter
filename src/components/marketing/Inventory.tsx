@@ -35,8 +35,18 @@ export const NOT_BUILT: readonly GapGroup[] = [
     title: 'Compliance',
     gaps: [
       {
+        gap: 'Blocking after a true sanctions match',
+        why: 'Staff freeze the account by hand. Nothing marks the money as blocked or files the report.',
+        readme: 'Blocking after a true sanctions match',
+      },
+      {
+        gap: 'Transaction monitoring',
+        why: 'Each payment is checked by itself. Nothing looks for patterns across them, or reports them.',
+        readme: 'Transaction monitoring and reports',
+      },
+      {
         gap: 'The rest of the Travel Rule',
-        why: "The sender's address, document number and date of birth are not collected, so it does not meet the EU or US rule yet.",
+        why: "The sender's address, document number and date of birth are missing, which the EU and US rules ask for.",
         readme: 'The rest of the Travel Rule',
       },
       {
@@ -55,14 +65,19 @@ export const NOT_BUILT: readonly GapGroup[] = [
     title: 'Money',
     gaps: [
       {
-        gap: 'Matching with the custodian and the broker',
-        why: "Only the bank's statements are compared with the ledger.",
-        readme: 'Reconciliation with the records of the custodian',
+        gap: 'The loss on a returned deposit',
+        why: 'When the money was already spent, staff can end the case, but the ledger books no loss.',
+        readme: 'Booking the loss when a returned deposit',
       },
       {
         gap: 'A return without a bank reference',
         why: 'The difference shows, and staff settle it outside the app.',
         readme: 'Booking the return of a transfer',
+      },
+      {
+        gap: 'Matching with the custodian and the broker',
+        why: "Only the bank's statements are compared with the ledger.",
+        readme: 'Reconciliation with the records of the custodian',
       },
       {
         gap: 'Linking a bank account',
@@ -85,7 +100,7 @@ export const NOT_BUILT: readonly GapGroup[] = [
     title: 'Integrations',
     gaps: [
       {
-        gap: 'Vendors that call back',
+        gap: 'Webhooks from vendors',
         why: 'They are asked for the status instead, which is slower.',
         readme: 'Inbound webhooks',
       },
@@ -114,20 +129,30 @@ export const NOT_BUILT: readonly GapGroup[] = [
         why: 'Today it only reports, and only on the public pages.',
         readme: 'An enforced content security policy',
       },
+      {
+        gap: 'An outside security test',
+        why: 'The people who built it are the only ones who have tried to break it.',
+        readme: 'An outside security test',
+      },
     ],
   },
   {
-    title: 'Daily work',
+    title: 'Running it',
     gaps: [
+      {
+        gap: 'A practiced restore',
+        why: 'A restored ledger forgets payouts the bank has made. There is a runbook, and nobody has drilled it.',
+        readme: 'Backups, and a restore that was practiced',
+      },
+      {
+        gap: 'Alerts on errors, and metrics',
+        why: 'The team is told when money stops, not when pages fail. To find out why, they read logs.',
+        readme: 'Alerts on errors, tracing and metrics',
+      },
       {
         gap: 'Messages to customers',
         why: 'They see in the app that a payment is done or held. A mail comes only when somebody got back into their account.',
         readme: 'Messages to customers',
-      },
-      {
-        gap: 'Tracing and metrics',
-        why: 'Somebody is told when money stops. To find out why a page is slow, they have to read logs.',
-        readme: 'Tracing and metrics',
       },
       {
         gap: 'Assigning a case',
