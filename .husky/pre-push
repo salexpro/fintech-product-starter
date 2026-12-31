@@ -1,4 +1,10 @@
 # Git lists the refs being pushed on stdin, with the sha the target has for
-# each. The scan reads them to check exactly what the push publishes. The
-# remote's name and URL are not passed: nothing fetched earlier is trusted.
+# each. The scan reads them to check exactly what the push publishes.
+# The word list it checks against is private to the upstream repository, so
+# a fork that pushes elsewhere may go without one. GitHub takes an address in
+# any case.
+case "$(printf %s "$2" | tr '[:upper:]' '[:lower:]')" in
+  *salexpro/fintech-product-starter*) unset LEAK_SCAN_OPTIONAL ;;
+  *) export LEAK_SCAN_OPTIONAL=1 ;;
+esac
 node scripts/leak-scan.mjs --pre-push

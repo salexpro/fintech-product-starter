@@ -707,6 +707,14 @@ const main = () => {
   process.chdir(git(['rev-parse', '--show-toplevel']).toString('utf8').trim())
 
   const denylist = loadDenylist()
+  // Without a list a fork has nothing to look for. The hook says that it is
+  // one. Everywhere else a scan without a list fails
+  if (!denylist && process.env.LEAK_SCAN_OPTIONAL === '1') {
+    console.warn(
+      'leak-scan: no denylist on this machine, so nothing was checked'
+    )
+    return
+  }
   if (!denylist) {
     console.error(
       'leak-scan: no denylist found (LEAK_DENYLIST, LEAK_DENYLIST_FILE or ~/.config/leak-scan/denylist.txt). Failing closed.'

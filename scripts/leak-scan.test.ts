@@ -163,6 +163,15 @@ describe('leak scan', () => {
     expect(output).toMatch(/no denylist found/)
   })
 
+  it('lets a fork push without a list, and says that nothing was checked', () => {
+    commit('docs: add a readme', { 'README.md': 'Hello\n' })
+    rmSync(join(root, 'denylist.txt'))
+    env.LEAK_SCAN_OPTIONAL = '1'
+    const { status, output } = scan()
+    expect(status).toBe(0)
+    expect(output).toMatch(/nothing was checked/)
+  })
+
   it('scans what is committed, not the copy on disk', () => {
     const sha = commit('docs: add notes', { 'notes.md': 'zebra crossing\n' })
     write({ 'notes.md': 'nothing to see\n' })
