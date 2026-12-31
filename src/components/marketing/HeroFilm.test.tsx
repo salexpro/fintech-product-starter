@@ -28,10 +28,16 @@ function watchers() {
   return seen
 }
 
-const lessMotion = (asked: boolean) =>
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: asked && query.includes('prefers-reduced-motion'),
-  }))
+/** What the visitor asked their device for. Answers how to change the theme. */
+function lessMotion(asked: boolean) {
+  const theme = new EventTarget()
+  vi.stubGlobal('matchMedia', (query: string) =>
+    Object.assign(query.includes('color-scheme') ? theme : new EventTarget(), {
+      matches: asked && query.includes('prefers-reduced-motion'),
+    })
+  )
+  return () => theme.dispatchEvent(new Event('change'))
+}
 
 function film() {
   render(<HeroFilm />)
@@ -71,10 +77,42 @@ describe('the film on the landing page', () => {
   })
 
   it('names files that are in public', () => {
-    for (const path of Object.values(HERO_FILM)) {
+    for (const path of Object.values(HERO_FILM).flatMap(Object.values)) {
       // Tests run from the root of the repository
       expect(existsSync(join(process.cwd(), 'public', path)), path).toBe(true)
     }
+  })
+
+  it('comes in the theme of the visitor, the still as well', () => {
+    lessMotion(false)
+    watchers()
+    const { video } = film()
+    const { light, dark } = HERO_FILM
+    const films = [...video.querySelectorAll('source')]
+    expect(
+      films.map(({ media, src }) => [media, new URL(src).pathname])
+    ).toEqual([
+      ['(prefers-color-scheme: light)', light.src],
+      ['(prefers-color-scheme: dark)', dark.src],
+    ])
+    const still = document.querySelector('picture')!
+    expect(still.querySelector('img')).toHaveAttribute('src', light.still)
+    expect(still.querySelector('source')).toHaveAttribute('srcset', dark.still)
+  })
+
+  it('changes with the theme, and only plays on when it was playing', () => {
+    const changeTheme = lessMotion(false)
+    const watch = watchers()
+    const { video, play } = film()
+    const load = vi.spyOn(video, 'load').mockImplementation(() => {})
+    act(() => void changeTheme())
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(play).not.toHaveBeenCalled()
+
+    act(() => watch[0]([onScreen]))
+    act(() => void changeTheme())
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(play).toHaveBeenCalledTimes(2)
   })
 
   it('plays while it is on screen, and stops when it leaves', () => {

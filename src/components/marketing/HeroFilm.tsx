@@ -3,11 +3,23 @@
 import { useEffect, useRef, useState } from 'react'
 import { Pause, Play } from 'lucide-react'
 
-/** The film and the still it shows before it plays, in `public/film`. */
+/**
+ * The film and the still that shows before it plays, in `public/film`. Both
+ * come in the visitor's theme, as the page around them does.
+ */
 export const HERO_FILM = {
-  src: '/film/held-withdrawal.mp4',
-  poster: '/film/held-withdrawal.jpg',
+  light: {
+    src: '/film/held-withdrawal-light.mp4',
+    still: '/film/held-withdrawal-light.jpg',
+  },
+  dark: {
+    src: '/film/held-withdrawal-dark.mp4',
+    still: '/film/held-withdrawal-dark.jpg',
+  },
 } as const
+
+const LIGHT = '(prefers-color-scheme: light)'
+const DARK = '(prefers-color-scheme: dark)'
 
 /**
  * What the film shows, for a screen reader. The film carries its own
@@ -84,6 +96,20 @@ export function HeroFilm() {
     }
   }, [])
 
+  // A browser picks the film once. When the theme changes, it picks again
+  useEffect(() => {
+    const theme = window.matchMedia(DARK)
+    const pickAgain = () => {
+      const film = video.current
+      if (!film) return
+      const wasPlaying = !film.paused
+      film.load()
+      if (wasPlaying) void film.play().catch(() => setIsPlaying(false))
+    }
+    theme.addEventListener('change', pickAgain)
+    return () => theme.removeEventListener('change', pickAgain)
+  }, [])
+
   const toggle = () => {
     const film = video.current
     if (!film) return
@@ -93,13 +119,23 @@ export function HeroFilm() {
 
   return (
     <figure className="relative w-full max-w-[30rem]">
+      {/* Under the film, which is see-through until it plays: a video has one
+          poster, whatever the theme */}
+      <picture>
+        <source media={DARK} srcSet={HERO_FILM.dark.still} />
+        <img
+          src={HERO_FILM.light.still}
+          alt=""
+          width={1440}
+          height={1440}
+          className="absolute inset-0 size-full rounded-card"
+        />
+      </picture>
       <video
         ref={video}
-        className="aspect-square w-full rounded-card border border-border bg-surface"
-        src={HERO_FILM.src}
-        poster={HERO_FILM.poster}
-        width={1080}
-        height={1080}
+        className="relative aspect-square w-full rounded-card border border-border"
+        width={1440}
+        height={1440}
         muted
         loop
         playsInline
@@ -108,7 +144,11 @@ export function HeroFilm() {
         onPause={() => setIsPlaying(false)}
         aria-label="The demo at work"
         aria-describedby="hero-film-caption"
-      />
+      >
+        {/* Light first: a browser that does not read `media` takes it */}
+        <source media={LIGHT} src={HERO_FILM.light.src} type="video/mp4" />
+        <source media={DARK} src={HERO_FILM.dark.src} type="video/mp4" />
+      </video>
       <button
         type="button"
         onClick={toggle}

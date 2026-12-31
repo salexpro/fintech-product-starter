@@ -83,8 +83,8 @@ const PUBLIC_PATHS = [
   '/opengraph-image-pwu6ef.png',
   '/opengraph-image-pwu6ef.png?opengraph-image.14w84k3-6ok0g.png',
   // The film of the landing page and its still
-  '/film/held-withdrawal.mp4',
-  '/film/held-withdrawal.jpg',
+  '/film/held-withdrawal-light.mp4',
+  '/film/held-withdrawal-light.jpg',
   '/sitemap.xml',
   '/robots.txt',
   // Paths that only start with the same letters as a private one

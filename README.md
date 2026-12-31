@@ -4,7 +4,12 @@ An open source money app to build on, in Next.js: a double-entry ledger,
 bank payments, a stablecoin, share orders, identity checks and a staff
 console. The vendors are simulated until you connect yours.
 
-[![Three screens of the demo. The customer sees a withdrawal in review, a reviewer releases it, and the record shows its ledger postings.](docs/images/held-withdrawal.jpg)](https://fintech-starter.salex.pro)
+<a href="https://fintech-starter.salex.pro">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/held-withdrawal-dark.jpg">
+    <img src="docs/images/held-withdrawal-light.jpg" alt="Three screens of the demo. The customer sees a withdrawal in review, a reviewer releases it, and the record shows its ledger postings.">
+  </picture>
+</a>
 
 **[Try the demo](https://fintech-starter.salex.pro/demo).** One click, and
 you are in as a customer or as staff. It starts fresh every night. The
