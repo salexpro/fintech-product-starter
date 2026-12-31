@@ -13,7 +13,7 @@ import {
 import { retryWindowMs } from '~domain/outbox/backoff'
 import { DEFAULT_MAX_ATTEMPTS } from '~domain/outbox/events'
 import { siteConfig } from '~lib/site'
-import { withTx } from '~server/db/client'
+import { REQUEST_LOCK_WAIT_MS, withTx } from '~server/db/client'
 import {
   accountRecoveries,
   auditLog,
@@ -281,6 +281,22 @@ describe('a sign-in with a backup code', () => {
     expect(await latestMail(who.email)).toMatchObject({
       subject: `Somebody signed in to ${siteConfig.brand} with a backup code`,
     })
+  })
+
+  it('waits for a payment that is being handed over, since the try is counted already', async () => {
+    const who = await withCodes()
+    let isHeld = () => {}
+    const locked = new Promise<void>((resolve) => (isHeld = resolve))
+    const handOver = withTx(t.db, async (tx) => {
+      await tx.execute(
+        sql`SELECT 1 FROM customers WHERE user_id = ${who.id} FOR UPDATE`
+      )
+      isHeld()
+      await tx.execute(sql`SELECT pg_sleep(${REQUEST_LOCK_WAIT_MS / 1000 + 1})`)
+    })
+    await locked
+    expect((await enter(who, who.codes[0])).status).toBe(200)
+    await handOver
   })
 
   it('says the same to a used code, a wrong one and one of somebody else', async () => {

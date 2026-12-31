@@ -1,7 +1,7 @@
 import { freezeRequest } from '~server/customers/ops-freeze'
 import { customerSummary } from '~server/customers/ops-read'
 import { underWayOf } from '~server/customers/under-way'
-import type { Tx } from '~server/db/client'
+import { capLockWaits, LONG_LOCK_WAIT_MS, type Tx } from '~server/db/client'
 import { journeyCallerOf } from '~server/demo/journeys'
 import { freezeCustomerContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
@@ -20,6 +20,9 @@ export const POST = defineRoute(freezeCustomerContract)(async ({
 }) => {
   // A write route always runs in a transaction
   const tx = db as Tx
+  // A payment that is being handed over holds the customer until its provider
+  // answers. A freeze waits for that instead of asking to be pressed again
+  await capLockWaits(tx, LONG_LOCK_WAIT_MS)
   const { customer, sessionsEnded } = await freezeRequest(tx, {
     customerId: params.customerId,
     expectedVersion: body.expectedVersion,

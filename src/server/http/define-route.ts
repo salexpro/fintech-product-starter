@@ -36,7 +36,7 @@ import {
   authenticateApiKey,
   type ApiKeyCaller,
 } from '~server/integrations/api-keys'
-import { withTx, type Executor, type Tx } from '~server/db/client'
+import { capLockWaits, withTx, type Executor, type Tx } from '~server/db/client'
 import {
   countsAsDemoWrite,
   demoBodyRefusal,
@@ -47,6 +47,7 @@ import { demoMode } from '~server/demo/mode'
 import { demoPersonRefusal } from '~server/demo/persona-guard'
 import {
   isDatabaseUnavailable,
+  isLockTimeout,
   isIdempotencyKeyViolation,
 } from '~server/db/errors'
 import {
@@ -365,7 +366,7 @@ function jsonResponse(
 
 /** One line for each request that failed on our side, with its request id. */
 const log = (
-  event: 'api.error' | 'api.unavailable',
+  event: 'api.error' | 'api.unavailable' | 'api.busy',
   error: unknown,
   { operationId }: RouteContract,
   requestId: string
@@ -462,6 +463,18 @@ function errorResponse(
       code: IDEMPOTENCY_ERROR_CODES.conflict,
       detail:
         'This idempotency key was used before, and its answer is no longer kept. Use a new key.',
+    })
+  }
+
+  // Nothing was committed, so the same request can go again as it is
+  if (isLockTimeout(error)) {
+    log('api.busy', error, contract, requestId)
+    return respond({
+      status: 409,
+      code: API_ERROR_CODES.record_busy,
+      detail:
+        'Something else is changing this account right now. Nothing was done. Try again in a moment.',
+      retryAfterSeconds: 2,
     })
   }
 
@@ -645,6 +658,7 @@ function buildRoute<Contract extends RouteContract>(
 
     /** Steps 5 and 6: the guard, then the handler, on one executor. */
     const work = async (tx: Tx | null) => {
+      if (tx) await capLockWaits(tx)
       if (stepUpGuard) {
         // Closed by construction, and closed again here: without a
         // session and a transaction there is nothing to check a grant

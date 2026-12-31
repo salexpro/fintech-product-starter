@@ -8,7 +8,7 @@ import { recoveryHoldEnds, type RecoveryKind } from '~domain/recovery/recovery'
 import { writeAudit } from '~server/audit/write'
 import type { AuthAdapter } from '~server/auth/adapter'
 import type { RecoveryAuth } from '~server/auth/recovery-auth'
-import type { Tx } from '~server/db/client'
+import { capLockWaits, LONG_LOCK_WAIT_MS, type Tx } from '~server/db/client'
 import { accountRecoveries, customers } from '~server/db/schema'
 import { getRouteRuntime } from '~server/http/runtime'
 import { append } from '~server/outbox/append'
@@ -35,6 +35,8 @@ export async function lockPerson(
   recovery: RecoveryAuth | null,
   userId: string
 ): Promise<void> {
+  // Their try is counted already, so to give up early would use it for nothing
+  await capLockWaits(tx, LONG_LOCK_WAIT_MS)
   await tx
     .select({ id: customers.id })
     .from(customers)

@@ -13,6 +13,7 @@ import { writeAudit } from '~server/audit/write'
 import type { AuthAdapter } from '~server/auth/adapter'
 import { accessOf } from '~server/authz/roles'
 import type { Tx } from '~server/db/client'
+import { lockCustomerMoney } from '~server/customers/customers'
 import { orders } from '~server/db/schema'
 import { journeyCheckOf, otherTourProblem } from '~server/demo/journeys'
 import { assertFresh } from '~server/http/fresh'
@@ -235,6 +236,11 @@ export async function cancelOrderAtBrokerRequest(
     }),
   }).cancelAtBroker
   if (!answer.allowed) throw refusalOf(answer)
+
+  // What the broker answers may touch the customer's money. Wait for that
+  // now: once the broker has cancelled, giving up would say that nothing was
+  // done
+  await lockCustomerMoney(tx, order.customerId)
 
   let report: BrokerOrder
   try {

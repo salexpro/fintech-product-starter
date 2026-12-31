@@ -16,7 +16,12 @@ import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import { PROBLEM_CONTENT_TYPE, type Problem } from '~lib/api/problem'
 import type { AuthSession } from '~server/auth/adapter'
 import { setRoles } from '~server/authz/roles'
-import { createDb, createPool, withTx } from '~server/db/client'
+import {
+  createDb,
+  createPool,
+  REQUEST_LOCK_WAIT_MS,
+  withTx,
+} from '~server/db/client'
 import {
   auditLog,
   idempotencyRecords,
@@ -1309,5 +1314,68 @@ describe('a replay and the record it points at', () => {
 
     // A bug in the route, so a 500, and nothing is stored
     expect(response.status).toBe(500)
+  })
+})
+
+describe('a write that waits for a lock', () => {
+  const pushParcel = defineRoute(
+    defineContract({
+      operationId: 'testPushParcel',
+      method: 'POST',
+      path: '/api/test/parcels/push',
+      tag: 'Test',
+      summary: 'Changes a parcel',
+      description: 'Changes the one parcel there is.',
+      auth: 'session',
+      request: {},
+      responses: { 200: { description: 'Done', body: z.object({}) } },
+      permission: null,
+      stepUp: null,
+      idempotent: false,
+      rateLimit: null,
+      resource: null,
+    })
+  )(async ({ db }) => {
+    await db.execute(
+      sql`UPDATE test_parcels SET status = 'pushed' WHERE id = 'busy'`
+    )
+    return { status: 200, body: {} }
+  })
+
+  it('gives up after a few seconds, says that nothing was done, and leaves its connection to others', async () => {
+    const caller = memory.signIn(memory.addUser().id)
+    await t.db.execute(
+      sql`INSERT INTO test_parcels VALUES ('busy', 'new') ON CONFLICT DO NOTHING`
+    )
+    let letGo = () => {}
+    const held = new Promise<void>((resolve) => (letGo = resolve))
+    let isHeld = () => {}
+    const locked = new Promise<void>((resolve) => (isHeld = resolve))
+    const holder = withTx(t.db, async (tx) => {
+      await tx.execute(
+        sql`SELECT 1 FROM test_parcels WHERE id = 'busy' FOR UPDATE`
+      )
+      isHeld()
+      await held
+    })
+    await locked
+
+    const started = Date.now()
+    const response = await pushParcel(
+      new Request(`${ORIGIN}/api/test/parcels/push`, {
+        method: 'POST',
+        headers: caller.headers,
+      }),
+      noParams
+    )
+    const waited = Date.now() - started
+    letGo()
+    await holder
+
+    expect(response.status).toBe(409)
+    expect(response.headers.get('retry-after')).toBe('2')
+    expect((await problemOf(response)).code).toBe('RECORD_BUSY')
+    expect(waited).toBeGreaterThan(REQUEST_LOCK_WAIT_MS - 200)
+    expect(waited).toBeLessThan(REQUEST_LOCK_WAIT_MS + 2_000)
   })
 })

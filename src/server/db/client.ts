@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { sql } from 'drizzle-orm'
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { PgTransactionConfig } from 'drizzle-orm/pg-core'
 import { Pool, type PoolConfig } from 'pg'
@@ -160,3 +161,22 @@ export function withTx<T>(
 ): Promise<T> {
   return db.transaction(work, config)
 }
+
+/** How long a request waits for a lock that another one holds. */
+export const REQUEST_LOCK_WAIT_MS = 3_000
+
+/**
+ * For what has to get through behind a payment that is being handed to a
+ * provider: a freeze, and an owner who gets back in. Longer than any call to a
+ * provider (PROVIDER_DEADLINE_MS).
+ */
+export const LONG_LOCK_WAIT_MS = 15_000
+
+/**
+ * Ends the wait for a lock after a few seconds, for the rest of the
+ * transaction. Each request that waits holds a connection of the small pool.
+ * Without an end, a queue behind one customer takes all of them, and nobody
+ * else is served.
+ */
+export const capLockWaits = (tx: Tx, ms = REQUEST_LOCK_WAIT_MS) =>
+  tx.execute(sql`SELECT set_config('lock_timeout', ${`${ms}ms`}, true)`)
