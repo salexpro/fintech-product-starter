@@ -17,6 +17,7 @@ import { PERSONA_PASSWORD } from '~server/demo/credentials'
 
 import { AXE_RULES } from '../support/axe'
 import { BACKGROUND, choose, statusOf } from '../support/flows'
+import { htmlWithoutScripts } from '../support/html'
 import { persona } from '../support/personas'
 import { cronSecret } from '../support/settings'
 import { closeVisitors, enterCode, sayWhy, visitor } from './visitor'
@@ -252,11 +253,7 @@ test.describe('the demo', () => {
 
     await test.step('opened again, it is all there before a script has run', async () => {
       const answer = await page.request.get('/app/settings/security')
-      // The data for the scripts is in there too, and nobody sees that
-      const html = (await answer.text()).replace(
-        /<script[\s\S]*?<\/script>/g,
-        ''
-      )
+      const html = await htmlWithoutScripts(page, await answer.text())
       expect(html).toContain('My laptop')
       expect(html).toContain('Add a passkey')
       expect(html).not.toContain('aria-busy="true"')

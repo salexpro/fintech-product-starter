@@ -145,8 +145,12 @@ function countSignificant(text: string, length: number, decimal: string) {
  * A balance comes with every decimal of its asset, "1950.000000". Max writes
  * it as the line under the field does: "1950.00", and "1950.1234" in full.
  */
-const withoutSpareZeros = (value: string) =>
-  value.replace(/(\.\d{2}\d*?)0+$/, '$1')
+function withoutSpareZeros(value: string) {
+  const decimals = value.split('.')[1] ?? ''
+  let kept = decimals.length
+  while (kept > 2 && decimals[kept - 1] === '0') kept -= 1
+  return value.slice(0, value.length - decimals.length + kept)
+}
 
 interface Edit {
   /** The text the edit put in. Empty for a deletion. */

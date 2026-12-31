@@ -5,6 +5,7 @@ import {
   enterFreshCode,
   requestWithdrawal,
 } from '../support/flows'
+import { htmlWithoutScripts } from '../support/html'
 import { dollars } from '../support/money'
 import { persona } from '../support/personas'
 import { expect, test } from '../support/test'
@@ -53,9 +54,8 @@ test('a page comes whole, and nothing in it still loads', async ({
   await requestWithdrawal(customer, 'jordan', '21.66')
 
   await test.step('for a customer, in the HTML already', async () => {
-    const page = await (await customer.request.get('/app/transfers')).text()
-    // The data for the scripts is in there too, and nobody sees that
-    const html = page.replace(/<script[\s\S]*?<\/script>/g, '')
+    const answer = await customer.request.get('/app/transfers')
+    const html = await htmlWithoutScripts(customer, await answer.text())
     expect(html).toContain('300.00')
     expect(html).not.toContain('aria-busy="true"')
   })
