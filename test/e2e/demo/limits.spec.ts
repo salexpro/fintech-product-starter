@@ -96,6 +96,12 @@ test('keeps the money of a sale from leaving until it settles, and says so', asy
   await expect(card(page)).toContainText(
     `${proceeds} from shares you sold has not settled yet. You can trade and convert what is left of it, and it cannot all leave before `
   )
+  await expect(page.getByText(/^Can leave now [\d,.]+ USD/)).toBeVisible()
+  await expect(
+    page.getByText(
+      /Another \$[\d,.]+ can leave from .+, when the broker has paid for shares you sold\.$/
+    )
+  ).toBeVisible()
   await expectAccessible(page, 'the withdrawal form after a sale')
 
   // A sale does not change what the others have cost

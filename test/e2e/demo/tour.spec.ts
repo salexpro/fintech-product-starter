@@ -19,10 +19,13 @@ import { expectNoViolations } from '../support/axe'
 import { BACKGROUND, statusOf } from '../support/flows'
 import {
   closeVisitors,
+  confirmRelease,
   enterCode,
+  pickWhy,
   sayWhy,
   spendTheAcusd,
   visitor,
+  whyReleased,
 } from './visitor'
 
 /**
@@ -108,8 +111,16 @@ class Tour {
         await this.named(name).click()
         continue
       }
-      // Neither a button nor a choice on the page: one of the list
-      await this.main.getByRole('combobox', { name: 'To', exact: true }).click()
+      // Neither a button nor a choice on the page: one of a list, which is
+      // in the window that the last button opened, or on the page
+      const to = this.main.getByRole('combobox', { name: 'To', exact: true })
+      const why = whyReleased(this.page)
+      await expect(to.or(why)).toBeVisible()
+      if (await why.isVisible()) {
+        await pickWhy(this.page, name)
+        continue
+      }
+      await to.click()
       await this.page
         .getByRole('option', { name: new RegExp(`^${name}`) })
         .click()
@@ -158,7 +169,7 @@ for (const [device, viewport] of [
       tour.main.locator(`a[href="/ops/transfers/${id}"]`)
     ).toHaveCount(1)
     await tour.follow('decide.release')
-    await sayWhy(page)
+    await confirmRelease(page)
     await enterCode(page)
     await tour.says('decide.released')
 
@@ -229,7 +240,7 @@ test('stays through a reload, the way back and a detour, and in a second tab', a
 
   // Released there, and this tab hears of it when the visitor is back
   await other.follow('decide.release')
-  await sayWhy(other.page)
+  await confirmRelease(other.page)
   await enterCode(other.page)
   await other.says('decide.released')
   await page.bringToFront()

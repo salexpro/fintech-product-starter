@@ -29,9 +29,9 @@ export function DemoCodeHelp({ fill }: StepUpCodeField) {
   return (
     <section
       aria-labelledby={titleId}
-      className="flex flex-col gap-2 rounded-control border border-border bg-surface-muted p-3"
+      className="flex flex-col gap-2 rounded-control bg-surface-muted p-3"
     >
-      <p id={titleId} className="flex items-center gap-1.5 text-label">
+      <p id={titleId} className="flex items-center gap-2 text-label">
         <KeyRound aria-hidden className="size-4 text-brand-fg" />
         Demo authenticator
       </p>

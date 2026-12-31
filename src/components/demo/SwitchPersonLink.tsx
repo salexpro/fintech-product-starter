@@ -30,7 +30,7 @@ export function SwitchPersonLink() {
         href={DEMO_PATH}
         // Picked rarely: no need to ask the server for /demo on every page
         prefetch={false}
-        className="rounded-sm whitespace-nowrap underline underline-offset-2 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-fg-inverse"
+        className="rounded-sm whitespace-nowrap underline underline-offset-2 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-fg"
       >
         Switch person
       </Link>

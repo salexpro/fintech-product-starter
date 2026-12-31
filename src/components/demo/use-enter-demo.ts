@@ -10,12 +10,16 @@ import { errorMessage } from '~lib/api/errors'
 import { goTo } from './navigate'
 
 /**
- * Who to be: one of the personas, or a new customer of one's own, for
- * oneself or for a business. The two start as the same new customer: the
- * application they save first makes the difference.
+ * Who to be: one of the personas, a customer this browser started before,
+ * by their user id, or a new customer of one's own, for oneself or for a
+ * business. The two start as the same new customer: the application they
+ * save first makes the difference.
  */
 export type DemoEntry =
-  { persona: PersonaKey } | 'new_customer' | 'new_business'
+  | { persona: PersonaKey }
+  | { visitor: string }
+  | 'new_customer'
+  | 'new_business'
 
 /**
  * Signs the visitor in as someone and opens `to` (for a new customer,
@@ -42,6 +46,9 @@ export function useEnterDemo() {
         goTo(
           entry === 'new_business' ? BUSINESS_START_PATH : VISITOR_START_PATH
         )
+      } else if ('visitor' in entry) {
+        await api.POST('/api/demo/visitors/continue', { body: entry })
+        goTo(to ?? '/app')
       } else {
         const { data } = await api.POST('/api/demo/sign-in', {
           body: { persona: entry.persona },

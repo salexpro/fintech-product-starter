@@ -26,7 +26,10 @@ export function DemoBannerBar() {
     <aside
       aria-label="Demo"
       data-demo-banner
-      className="bg-surface-inverse px-3 py-1.5 text-center text-caption text-fg-inverse"
+      // Dark in both themes: as a white strip over a dark page it would be the
+      // brightest thing on it
+      data-theme="dark"
+      className="border-b border-border bg-canvas px-4 py-2 text-center text-caption text-fg"
     >
       <p>
         {DEMO_BANNER_TEXT}

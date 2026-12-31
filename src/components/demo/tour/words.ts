@@ -1,6 +1,7 @@
 import type { PersonaKey } from '~domain/demo/personas'
 import { DEMO_SECOND_APPROVAL_FROM } from '~domain/demo/second-approval'
 import { TOUR_AMOUNT, type TourSay, type TourWay } from '~domain/demo/tour'
+import { siteConfig } from '~lib/site'
 
 /**
  * Every word of the tour's bar. It is read on a phone, by somebody in a
@@ -15,14 +16,14 @@ export const TOUR_WORDS: Record<TourSay, string> = {
   'send.form': `Choose **To an address**, type **${TOUR_AMOUNT}**, choose **Watched wallet**, then press **Send**.`,
   'send.not_jordan': 'This step is for Jordan, a customer with money to send.',
   'send.short':
-    'Every visitor is the same Jordan, and somebody has spent the ACUSD. Go on as Jordan again, and there is enough.',
+    'Every visitor is the same Jordan, and somebody has spent the ACUSD. Continue as Jordan again, and there is enough.',
   'send.checking': 'A check is looking at your payment.',
   'send.unstopped':
     'Nothing was wrong with that payment, so it went through. Send one to **Watched wallet**, and a check stops it.',
   'send.done':
     'A check stopped your payment. Jordan only reads that it is in review. Staff read why.',
   'decide.release':
-    'The check knows this wallet from a watch list. Press **Release** and say why.',
+    "Fraud reports name this wallet, but it is Jordan's own account at an exchange. Press **Release** and pick **False match**.",
   'decide.ask': `From ${DEMO_SECOND_APPROVAL_FROM} on, two people decide. Press **Ask to release** and say why.`,
   'decide.asked':
     'You asked, and nothing has moved yet. A second person has to agree.',
@@ -35,7 +36,8 @@ export const TOUR_WORDS: Record<TourSay, string> = {
     'You said no. Nothing was sent, and Jordan has the money back.',
   'tell.waiting':
     'Before the money leaves, the exchange that receives it has to know who pays. It answers within half a minute.',
-  'tell.done': 'The exchange knows who pays and who receives, and said yes.',
+  'tell.done':
+    'The exchange that receives the money was told who pays, and said yes. That is the Travel Rule.',
   'tell.failed': 'The payment did not go out, and Jordan has the money back.',
   'tell.parked': 'This payment waits for a person now.',
   'book.waiting':
@@ -43,7 +45,9 @@ export const TOUR_WORDS: Record<TourSay, string> = {
   paused:
     'Somebody in the console has paused the work that moves this payment. It goes on by itself within ten minutes.',
   late: 'This takes longer than usual. It goes on by itself, so you can wait here or look around.',
-  'end.left': 'That was one payment: stopped, decided, sent and booked.',
+  'end.left':
+    'That was one payment: stopped, decided, sent and booked. **Postings** shows where the money went.',
+  'end.left_away': 'That was one payment: stopped, decided, sent and booked.',
   'end.refused': 'That was one payment: stopped, refused and given back.',
   'end.failed': 'That was one payment: stopped, decided and given back.',
   'end.parked':
@@ -54,10 +58,10 @@ export const TOUR_WORDS: Record<TourSay, string> = {
 
 /** The button that leads on. */
 export const TOUR_WAYS: Record<TourWay, string> = {
-  as_jordan: 'Go on as Jordan',
+  as_jordan: 'Continue as Jordan',
   open_form: 'Open the form',
   back_to_form: 'Back to the form',
-  as_riley: 'Go on as Riley',
+  as_riley: 'Continue as Riley',
   decide: 'Next: decide as staff',
   open_payment: 'Open your payment',
   agree: 'Next: agree as Morgan',
@@ -70,7 +74,7 @@ export const TOUR_WAYS: Record<TourWay, string> = {
 /** The two ways on from the end. */
 export const TOUR_END_WAYS = {
   console: 'What else needs attention',
-  starter: 'Back to the starter',
+  author: `Talk to ${siteConfig.author.name}`,
 } as const
 
 /** Who the visitor is, said in every step: they change person on the way. */

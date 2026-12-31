@@ -77,8 +77,8 @@ async function setUpAuthenticator(page: Page) {
   await expect(
     page.getByRole('list', { name: 'Backup codes' }).getByRole('listitem')
   ).toHaveCount(10)
-  await page.getByRole('button', { name: 'I have saved them' }).click()
   await expect(page.getByText('On', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'I have saved them' }).click()
   await expect(page.getByText('10 of 10 left.')).toBeVisible()
   return secret
 }
@@ -244,7 +244,23 @@ test.describe('the demo', () => {
     await page.getByRole('combobox', { name: 'Name' }).click()
     await page.getByRole('option', { name: 'My laptop' }).click()
     await page.getByRole('button', { name: 'Save' }).click()
+    // Saved, and not only chosen: the row has its buttons again
+    await expect(
+      page.getByRole('button', { name: 'Rename My laptop' })
+    ).toBeVisible()
     await expect(page.getByRole('listitem')).toContainText('My laptop')
+
+    await test.step('opened again, it is all there before a script has run', async () => {
+      const answer = await page.request.get('/app/settings/security')
+      // The data for the scripts is in there too, and nobody sees that
+      const html = (await answer.text()).replace(
+        /<script[\s\S]*?<\/script>/g,
+        ''
+      )
+      expect(html).toContain('My laptop')
+      expect(html).toContain('Add a passkey')
+      expect(html).not.toContain('aria-busy="true"')
+    })
 
     await page.getByRole('button', { name: 'Sign out other sessions' }).click()
     await dialog.getByRole('button', { name: 'Use a passkey' }).click()
@@ -265,6 +281,20 @@ test.describe('the demo', () => {
 
     await choose(mine, 'Company', 'Example Bakery Lda')
     await mine.getByRole('button', { name: 'Next', exact: true }).click()
+
+    await test.step('a finished step is there again after the browser went back', async () => {
+      await expect(
+        mine.getByRole('heading', { name: 'Finish your business application' })
+      ).toBeVisible()
+      await mine.goBack()
+      await expect(mine).toHaveURL(/\/demo$/)
+      await mine.goto('/app/business')
+      await expect(mine.getByRole('combobox', { name: 'Company' })).toHaveText(
+        'Example Bakery Lda'
+      )
+      await mine.getByRole('button', { name: 'Next', exact: true }).click()
+    })
+
     await choose(mine, 'Country you live in', 'Portugal')
     await choose(mine, 'Why you may act for the business', 'I am a director')
     await choose(mine, 'Your share', '100%')
@@ -305,6 +335,25 @@ test.describe('the demo', () => {
       .getByRole('button', { name: 'Approve' })
       .click()
     await expect(statusOf(mine)).toHaveText('Approved')
+
+    await test.step('and the visitor comes back to see it, from their own browser alone', async () => {
+      await mine.goto('/demo')
+      await mine
+        .getByRole('button', { name: /^Continue as Visitor \d{4}$/ })
+        .click()
+      await expect(mine).toHaveURL(/\/app\/business$/)
+      await expect(
+        mine.getByRole('heading', { name: 'Your business is verified' })
+      ).toBeVisible()
+
+      await theirs.goto('/demo')
+      await expect(
+        theirs.getByRole('button', { name: 'Continue as Jordan' })
+      ).toBeVisible()
+      await expect(
+        theirs.getByRole('button', { name: /^Continue as Visitor/ })
+      ).toHaveCount(0)
+    })
   })
 
   test('shows what an approved business has: its record, and money it can move', async ({
@@ -531,6 +580,15 @@ test.describe('the demo', () => {
     await switchTo(page, 'Riley')
     await page.goto('/ops/holds')
     await page.getByRole('link', { name: '100.00 ACUSD' }).click()
+    // Who is on the list, next to whose account it is
+    const found = page.getByRole('region', { name: 'What the check found' })
+    const bothSides = async () => {
+      await expect(found).toContainText('Example Giveaway')
+      await expect(found).toContainText(
+        "Jordan Lee's own account at Harbor Demo Exchange"
+      )
+    }
+    await bothSides()
     await page.getByRole('button', { name: 'Ask to release' }).click()
     await sayWhy(page)
     await enterCode(page)
@@ -542,6 +600,7 @@ test.describe('the demo', () => {
     await switchTo(page, 'Morgan')
     await page.goto('/ops/approvals')
     await page.getByRole('link', { name: 'Release a hold' }).click()
+    await bothSides()
     await approveRequest(page)
     await page.getByRole('link', { name: 'Open the hold' }).click()
     await expect(statusOf(page)).toHaveText('Released')

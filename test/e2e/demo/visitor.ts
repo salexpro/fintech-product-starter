@@ -73,20 +73,28 @@ export async function spendTheAcusd(browser: Browser) {
   }
 }
 
-/**
- * Says why a hold is released, in the window that the button on its page
- * opens, and goes on to the code.
- */
-export async function sayWhy(page: Page) {
-  const why = page.getByRole('combobox', { name: 'Why it is released' })
-  const dialog = page.getByRole('dialog').filter({ has: why })
-  await why.click()
-  await page
-    .getByRole('option', { name: 'Known counterparty', exact: true })
-    .click()
-  await dialog
+/** Where a window asks why a hold is released. */
+export const whyReleased = (page: Page) =>
+  page.getByRole('combobox', { name: 'Why it is released' })
+
+/** Picks the reason in the window that the button on the page opens. */
+export async function pickWhy(page: Page, reason: string) {
+  await whyReleased(page).click()
+  await page.getByRole('option', { name: reason, exact: true }).click()
+}
+
+/** Goes on from that window to the code. */
+export const confirmRelease = (page: Page) =>
+  page
+    .getByRole('dialog')
+    .filter({ has: whyReleased(page) })
     .getByRole('button', { name: /^(Release|Ask to release)$/ })
     .click()
+
+/** Says why a hold is released, and goes on to the code. */
+export async function sayWhy(page: Page) {
+  await pickWhy(page, 'Known counterparty')
+  await confirmRelease(page)
 }
 
 /**

@@ -7,11 +7,13 @@ import type { Tour, TourPayment } from '~domain/demo/tour'
 import { ApiError } from '~lib/api/errors'
 import { clearTourMark, readTourMark } from '~lib/demo/tour-mark'
 import { siteConfig } from '~lib/site'
+import type { OwnVisitor } from '~server/demo/own-visitors'
 
 const state = vi.hoisted(() => ({
   demo: true,
   access: { status: 'signed_out' } as Record<string, unknown>,
   tour: null as unknown,
+  visitors: [] as OwnVisitor[],
 }))
 const post = vi.hoisted(() => vi.fn())
 const goTo = vi.hoisted(() => vi.fn())
@@ -21,6 +23,9 @@ vi.mock('~server/pages/access', () => ({
   getPageAccess: async () => state.access,
 }))
 vi.mock('~server/demo/tour', () => ({ pageTour: async () => state.tour }))
+vi.mock('~server/demo/own-visitors', () => ({
+  pageVisitors: async () => state.visitors,
+}))
 vi.mock('next/navigation', () => ({
   notFound: () => {
     throw new Error('NEXT_NOT_FOUND')
@@ -34,6 +39,8 @@ import {
   GOOD_FOR,
   NEW_BUSINESS_LINE,
   NEW_CUSTOMER_LINE,
+  OWN_BUSINESS_LINE,
+  OWN_CUSTOMER_LINE,
   SIGNED_OUT_LINE,
 } from '~components/demo/landing'
 
@@ -95,6 +102,7 @@ beforeEach(() => {
   state.demo = true
   state.access = { status: 'signed_out' }
   state.tour = null
+  state.visitors = []
   post.mockReset()
   post.mockResolvedValue({
     data: { persona: 'x', name: 'x', signedInAt: SIGNED_IN_AT },
@@ -147,6 +155,24 @@ describe('the demo page', () => {
     ).toBeNull()
   })
 
+  it('puts what a visitor came to see first, with the one button of the page', async () => {
+    await renderPage({ see: 'books' })
+    const card = section("Your books don't match the bank's")
+    const button = within(card).getByRole('button', {
+      name: 'Continue as Morgan',
+    })
+    expect(button).toHaveClass('bg-brand')
+    expect(
+      card.compareDocumentPosition(section(TOUR_TITLE)) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: /Start the tour/ })
+    ).not.toHaveClass('bg-brand')
+    // Nobody was signed out: they have only just come
+    expect(screen.queryByText(SIGNED_OUT_LINE)).toBeNull()
+  })
+
   it('says what each start of a customer of your own is for', async () => {
     await renderPage()
     const card = (name: string) =>
@@ -163,7 +189,7 @@ describe('the demo page', () => {
     const order = [
       section(TOUR_TITLE),
       section(`Built by ${author.name}`),
-      section('Or look around as somebody'),
+      section('Or pick someone and look around'),
     ]
     for (const [index, after] of order.slice(1).entries()) {
       expect(
@@ -364,13 +390,84 @@ describe('the demo page', () => {
       roles: ['customer'],
       permissions: [],
     }
+    state.visitors = [
+      {
+        id: 'visitor_0000000000000001',
+        name: 'Visitor 4821',
+        isBusiness: false,
+      },
+    ]
     await renderPage()
+    expect(
+      screen.getByRole('link', { name: 'Carry on as Visitor 4821' })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: 'Continue as Visitor 4821' })
+    ).toBeNull()
     expect(screen.getByText(/You are signed in as/)).toHaveTextContent(
       'You are signed in as Visitor 4821.'
     )
     expect(
       screen.getByRole('link', { name: 'Carry on as Visitor' })
     ).toHaveAttribute('href', '/app')
+  })
+
+  it('offers the way back to the customers this browser started, before everybody else', async () => {
+    signedInAs('riley')
+    state.visitors = [
+      {
+        id: 'visitor_0000000000000002',
+        name: 'Visitor 1234',
+        isBusiness: true,
+      },
+      {
+        id: 'visitor_0000000000000001',
+        name: 'Visitor 4821',
+        isBusiness: false,
+      },
+    ]
+    const user = userEvent.setup()
+    await renderPage()
+    const rows = within(section('Customers')).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent(OWN_BUSINESS_LINE)
+    expect(rows[1]).toHaveTextContent(OWN_CUSTOMER_LINE)
+    expect(
+      within(rows[2]).getByRole('heading', { name: persona('jordan').name })
+    ).toBeVisible()
+
+    // Each opens on the page that says how the application stands
+    for (const [name, id, path] of [
+      ['Visitor 1234', 'visitor_0000000000000002', '/app/business'],
+      ['Visitor 4821', 'visitor_0000000000000001', '/app/onboarding'],
+    ]) {
+      await user.click(
+        screen.getByRole('button', { name: `Continue as ${name}` })
+      )
+      expect(post).toHaveBeenLastCalledWith('/api/demo/visitors/continue', {
+        body: { visitor: id },
+      })
+      await waitFor(() => expect(goTo).toHaveBeenLastCalledWith(path))
+    }
+  })
+
+  it('says why when that customer is gone, and stays', async () => {
+    const detail =
+      'This customer is not here any more. The demo starts fresh every night.'
+    state.visitors = [
+      {
+        id: 'visitor_0000000000000001',
+        name: 'Visitor 4821',
+        isBusiness: false,
+      },
+    ]
+    post.mockRejectedValue(refusal('NOT_FOUND', detail))
+    const user = userEvent.setup()
+    await renderPage()
+    await user.click(
+      screen.getByRole('button', { name: 'Continue as Visitor 4821' })
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent(detail)
+    expect(goTo).not.toHaveBeenCalled()
   })
 
   it('says the demo starts fresh every night to someone a page sent here', async () => {

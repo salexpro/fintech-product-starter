@@ -59,6 +59,20 @@ test('the frozen account is there from both sides, and can be let go on and froz
     await expect(page.getByRole('main')).toContainText('480.00 ACUSD')
     await expect(page.getByRole('main')).not.toContainText(/frozen|stranger/i)
     await expectNoViolations(page, 'the home of a paused account')
+
+    // It was stopped, and its page says no more than that it was not sent
+    const stopped = page
+      .getByRole('link')
+      .filter({ hasText: '480.00 ACUSD' })
+      .filter({ hasText: 'Stopped' })
+    await page.goto('/app/transfers')
+    await stopped.click()
+    await expect(statusOf(page)).toHaveText('Stopped')
+    await expect(
+      page.getByText(/^This payment is stopped and has not been sent\./)
+    ).toBeVisible()
+    await expectNoViolations(page, 'a payment that a freeze stopped')
+
     await page.goto('/app/withdraw')
     await expect(paused(page)).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'Amount' })).toBeDisabled()
@@ -81,7 +95,7 @@ test('the frozen account is there from both sides, and can be let go on and froz
     await expectNoViolations(page, 'the page of the frozen account')
     await act(
       page,
-      'Ask to let it go on',
+      'Ask to unfreeze',
       'We reached the customer and know it is them'
     )
     await expect(

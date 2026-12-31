@@ -49,7 +49,7 @@ export const GOOD_FOR: Record<PersonaKey, string> = {
   sam: 'A customer before the identity check. See what stays closed until then.',
   dana: 'A customer that is a business, checked and approved.',
   casey:
-    'A customer whose account was taken over and frozen. Let it go on as Morgan.',
+    'A customer whose account was taken over and frozen. To unfreeze it, ask as Morgan and approve as Riley.',
   riley: 'Staff who decide: identity checks, businesses, held payments.',
   morgan:
     'Staff who see it all: stuck payments, differences with the bank, large approvals, roles.',
@@ -63,3 +63,9 @@ export const NEW_CUSTOMER_LINE =
 /** And for a business. */
 export const NEW_BUSINESS_LINE =
   'Apply for a made-up company, then approve it as Riley.'
+
+/** Under a customer the visitor started before. */
+export const OWN_CUSTOMER_LINE =
+  'The new customer you started. Nobody else can continue as them.'
+export const OWN_BUSINESS_LINE =
+  'The new business you started. Nobody else can continue as them.'

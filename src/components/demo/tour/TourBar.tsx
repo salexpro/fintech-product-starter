@@ -2,11 +2,12 @@
 
 import { QueryClientProvider } from '@tanstack/react-query'
 import { ArrowRight, Check, X } from 'lucide-react'
-import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useRef, useState } from 'react'
 
 import { Button, cn, LoadingSpinner } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
+import { AUTHOR_ANCHOR } from '~components/marketing/AuthorCard'
 import {
   TOUR_STEPS,
   tourNow,
@@ -29,7 +30,6 @@ import {
   TOUR_WORDS,
 } from './words'
 import { useTour } from './use-tour'
-
 import './tour.css'
 
 /**
@@ -56,13 +56,13 @@ export function TourBar({ initial }: { initial: Tour }) {
 function Progress({ step, done, waiting }: TourNow) {
   const current = TOUR_STEPS.indexOf(step)
   return (
-    <span aria-hidden className="absolute inset-x-0 top-0 flex gap-0.5">
+    <span aria-hidden className="absolute inset-x-0 top-0 flex gap-1">
       {TOUR_STEPS.map((each, index) => (
         <span
           key={each}
           className={cn(
             'h-0.75 grow',
-            index > current ? 'bg-fg-inverse/20' : 'bg-ring',
+            index > current ? 'bg-fg/20' : 'bg-ring',
             index === current && !done && 'opacity-50',
             index === current && waiting && 'motion-safe:animate-pulse'
           )}
@@ -132,18 +132,25 @@ function Bar({ initial }: { initial: Tour }) {
     <aside
       aria-label="Tour of the demo"
       data-tour-bar
-      className="sticky top-0 z-40 bg-surface-inverse text-fg-inverse shadow-raised"
+      data-theme="dark"
+      className="sticky top-0 z-40 border-b border-border bg-canvas text-fg shadow-raised"
     >
       <Progress {...now} />
-      <div className="relative mx-auto flex max-w-7xl flex-col gap-1.5 px-4 pt-3 pb-3 sm:px-6 lg:min-h-15 lg:flex-row lg:items-center lg:gap-6 lg:py-2">
-        <p className="flex shrink-0 flex-wrap items-center gap-x-2 pr-10 lg:flex-col lg:items-start lg:pr-0">
+      <div
+        className={cn(
+          'relative mx-auto flex flex-col gap-2 px-4 pt-3 pb-3 sm:px-6 lg:min-h-15 lg:flex-row lg:items-center lg:gap-6 lg:py-2',
+          // In line with the page under it, whose console is wider
+          path.startsWith('/app') ? 'max-w-5xl' : 'max-w-7xl'
+        )}
+      >
+        <p className="flex shrink-0 flex-wrap items-center gap-x-2 pr-12 lg:flex-col lg:items-start lg:pr-0">
           <span className="flex items-center gap-1 text-label whitespace-nowrap">
             Step {TOUR_STEPS.indexOf(now.step) + 1} of {TOUR_STEPS.length}
             {now.done && ' done'}
             {now.done && <Check aria-hidden className="size-4" />}
           </span>
           {tour.viewer && (
-            <span className="text-caption whitespace-nowrap text-fg-inverse/70">
+            <span className="text-caption whitespace-nowrap text-fg/70">
               {TOUR_PEOPLE[tour.viewer]}
             </span>
           )}
@@ -153,11 +160,11 @@ function Bar({ initial }: { initial: Tour }) {
           tabIndex={-1}
           aria-live="polite"
           className={cn(
-            'text-body-sm text-fg-inverse/85 outline-none lg:grow',
-            now.ended && 'font-semibold text-fg-inverse'
+            'text-body-sm text-fg/85 outline-none lg:grow',
+            now.ended && 'font-semibold text-fg'
           )}
         >
-          {error ?? <TourText words={said} nameClass="text-fg-inverse" />}
+          {error ?? <TourText words={said} nameClass="text-fg" />}
           {now.waiting && !isStale && !error && (
             <LoadingSpinner
               size="sm"
@@ -179,11 +186,11 @@ function Bar({ initial }: { initial: Tour }) {
               // The kit's outline is drawn for a page, and the bar is dark
               className={cn(
                 wide,
-                'border-fg-inverse/50 bg-transparent text-fg-inverse hover:bg-fg-inverse/10'
+                'border-fg/50 bg-transparent text-fg hover:bg-fg/10'
               )}
             >
-              <Link href="/" onClick={end}>
-                {TOUR_END_WAYS.starter}
+              <Link href={`/#${AUTHOR_ANCHOR}`} onClick={end}>
+                {TOUR_END_WAYS.author}
               </Link>
             </Button>
           </span>
@@ -191,7 +198,7 @@ function Bar({ initial }: { initial: Tour }) {
           (now.go ?? (isStale ? { to: path, as: null } : null)) && (
             <span className="pt-1 lg:pt-0">
               {way(
-                isStale ? 'Go on here' : TOUR_WAYS[now.go!.way],
+                isStale ? 'Continue here' : TOUR_WAYS[now.go!.way],
                 now.go ?? { to: path, as: null }
               )}
             </span>
@@ -200,7 +207,7 @@ function Bar({ initial }: { initial: Tour }) {
         <Button
           variant="ghost"
           size="sm"
-          className="absolute top-1.5 right-2 size-9 px-0 text-fg-inverse hover:bg-fg-inverse/10 lg:static lg:size-9"
+          className="absolute top-1.5 right-2 size-9 px-0 text-fg hover:bg-fg/10 lg:static lg:size-9"
           aria-label="Leave the tour"
           title="Leave the tour"
           onClick={end}

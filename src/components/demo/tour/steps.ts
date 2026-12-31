@@ -35,7 +35,7 @@ export const TOUR_CARDS: readonly TourCard[] = [
   },
   {
     step: 'decide',
-    title: 'Let it go',
+    title: 'Release it',
     what: 'You are Riley, staff. See why it was stopped, and press **Release**.',
   },
   {

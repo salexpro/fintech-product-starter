@@ -52,7 +52,10 @@ describe('the words of the tour', () => {
       'Watched wallet',
       'Send',
     ])
-    expect(namesIn(TOUR_WORDS['decide.release'])).toEqual(['Release'])
+    expect(namesIn(TOUR_WORDS['decide.release'])).toEqual([
+      'Release',
+      'False match',
+    ])
     expect(namesIn(TOUR_WORDS['decide.ask'])).toEqual(['Ask to release'])
     expect(namesIn(TOUR_WORDS['decide.agree'])).toEqual(['Approve'])
   })
@@ -74,8 +77,10 @@ describe('the words of the tour', () => {
 
   it('end by saying what the payment went through', () => {
     expect(TOUR_WORDS['end.left']).toBe(
-      'That was one payment: stopped, decided, sent and booked.'
+      'That was one payment: stopped, decided, sent and booked. **Postings** shows where the money went.'
     )
+    // On any other page there are no postings to point at
+    expect(namesIn(TOUR_WORDS['end.left_away'])).toEqual([])
   })
 })
 

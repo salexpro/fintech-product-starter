@@ -27,9 +27,7 @@ describe('the line above a review queue in the demo', () => {
     (queue) => {
       demo.on = true
       render(<DemoQueueNote queue={queue} />)
-      expect(
-        screen.getByText(/every visitor works the same queues/)
-      ).toBeVisible()
+      expect(screen.getByText(/Visitors share these queues/)).toBeVisible()
       expect(screen.getByRole('link')).toHaveAttribute('href', '/demo')
     }
   )

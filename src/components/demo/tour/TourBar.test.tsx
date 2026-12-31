@@ -121,7 +121,7 @@ describe('the bar of the tour', () => {
     show(tour(null, { obstacle: 'balance' }), '/app/withdraw')
     expect(bar()).toHaveTextContent('Step 1 of 4')
     expect(bar()).not.toHaveTextContent('Watched wallet')
-    await user.click(screen.getByRole('button', { name: 'Go on as Jordan' }))
+    await user.click(screen.getByRole('button', { name: 'Continue as Jordan' }))
     expect(post).toHaveBeenCalledWith('/api/demo/sign-in', {
       body: { persona: 'jordan' },
     })
@@ -136,9 +136,10 @@ describe('the bar of the tour', () => {
     expect(
       screen.getByRole('button', { name: 'What else needs attention' })
     ).toBeEnabled()
-    expect(
-      screen.getByRole('link', { name: 'Back to the starter' })
-    ).toHaveAttribute('href', '/')
+    expect(screen.getByRole('link', { name: 'Talk to Alex' })).toHaveAttribute(
+      'href',
+      '/#author'
+    )
   })
 
   it('has a way out where the wait is a long one, and still waits', () => {
@@ -242,10 +243,10 @@ describe('leaving the tour', () => {
     expect(
       screen.getByRole('link', { name: 'What else needs attention' })
     ).toHaveAttribute('href', '/ops')
-    const starter = screen.getByRole('link', { name: 'Back to the starter' })
-    expect(starter).toHaveAttribute('href', '/')
-    starter.addEventListener('click', (event) => event.preventDefault())
-    await user.click(starter)
+    const author = screen.getByRole('link', { name: 'Talk to Alex' })
+    expect(author).toHaveAttribute('href', '/#author')
+    author.addEventListener('click', (event) => event.preventDefault())
+    await user.click(author)
     expect(bar()).toBeNull()
     expect(readTourMark(document.cookie)).toBeNull()
   })
@@ -325,7 +326,7 @@ describe('a page of the person before', () => {
     expect(
       await screen.findByText(/You went on as somebody else in another tab/)
     ).toBeVisible()
-    await user.click(screen.getByRole('button', { name: 'Go on here' }))
+    await user.click(screen.getByRole('button', { name: 'Continue here' }))
     expect(goTo).toHaveBeenCalledWith('/ops/holds/h1')
     expect(post).not.toHaveBeenCalled()
   })

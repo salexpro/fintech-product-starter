@@ -1,6 +1,5 @@
-import Link from 'next/link'
-
 import { Typography } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { DEMO_PATH } from '~lib/auth/paths'
 import { demoMode } from '~server/demo/mode'
 
@@ -35,8 +34,8 @@ export function DemoQueueNote({ queue }: { queue: keyof typeof OWN_CASE }) {
   if (!demoMode()) return null
   return (
     <Typography variant="body-sm" tone="muted">
-      In the demo every visitor works the same queues, so an earlier one may
-      have decided what they started with. {OWN_CASE[queue]}{' '}
+      Visitors share these queues, so someone may have cleared this one already.{' '}
+      {OWN_CASE[queue]}{' '}
       <Link href={DEMO_PATH} className={link}>
         Open the demo page
       </Link>
