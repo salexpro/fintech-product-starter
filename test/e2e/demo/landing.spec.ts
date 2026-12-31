@@ -35,7 +35,24 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/')
 })
 
+/**
+ * Waits until the page's script runs. Until then a link within the page
+ * works as any link does: it jumps. A click on a link that goes nowhere
+ * tells.
+ */
+const readyToGlide = (page: Page) =>
+  page.waitForFunction(() => {
+    const link = document.createElement('a')
+    link.href = '#'
+    link.addEventListener('click', (event) => event.preventDefault())
+    document.body.append(link)
+    link.click()
+    link.remove()
+    return document.documentElement.style.scrollBehavior === 'smooth'
+  })
+
 test('a menu link glides to its part of the page', async ({ page }) => {
+  await readyToGlide(page)
   const seen = await positionsAfter(page, 'menu link')
   expect(seen.length, `it was at ${seen.join(', ')}`).toBeGreaterThan(5)
   expect(seen.at(-1)).toBeGreaterThan(1000)

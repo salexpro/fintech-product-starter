@@ -11,10 +11,11 @@ import { useEffect } from 'react'
  * the whole page when someone presses Back. Someone who asked their
  * device for less motion gets the jump.
  *
- * Chrome starts the scroll while it draws the next frame, not in the
- * click, and reads the setting only then. So the setting stays until the
- * frame after that one, however long a slow device takes to draw it. A
- * scroll that has started runs to its end without it.
+ * A browser may start the scroll after the click and read the setting
+ * only then: Chrome while it draws the next frame, Firefox in a task of
+ * its own. So the setting stays for two frames, however long a busy page
+ * takes to draw them. A scroll that has started runs to its end without
+ * it.
  */
 export function GlideLinks() {
   useEffect(() => {
