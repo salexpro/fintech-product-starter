@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { and, eq, gt, inArray, ne, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 
 import type { Permission } from '~domain/authz/permissions'
 import {
@@ -9,12 +9,9 @@ import {
   ORDER_STATES_UNDER_WAY,
   TRANSFER_STATES_UNDER_WAY,
   type FreezeEffect,
-  type UnderWayFacts,
+  type FreezeOutcome,
 } from '~domain/customers/under-way'
 import { wasFrozenSince } from '~domain/customers/freeze'
-import { TRANSFER_EVENTS } from '~domain/transfers/events'
-import { neverHandedOver } from '~domain/transfers/ops-gate'
-import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import {
   CONVERSION_AGGREGATE,
   CONVERSION_EVENTS,
@@ -24,20 +21,18 @@ import {
   type OpsConversionSummaryBody,
 } from '~server/conversions/ops-read'
 import { stuckConversions } from '~server/conversions/sweeper'
-import type { Executor, Tx } from '~server/db/client'
+import type { Tx } from '~server/db/client'
 import { newestFirst } from '~server/db/newest-first'
-import { conversions, orders, outboxEvents, transfers } from '~server/db/schema'
+import { conversions, orders, transfers } from '~server/db/schema'
 import { ORDER_AGGREGATE, ORDER_EVENTS } from '~server/orders/events'
 import {
   opsOrderSummaryOf,
   type OpsOrderSummaryBody,
 } from '~server/orders/ops-read'
 import { stuckOrders } from '~server/orders/sweeper'
-import { mayBeAtProvider } from '~server/transfers/handlers'
-import type { Transfer } from '~server/transfers/moves'
+import { freezeOutcomesOf, handOversThatRan } from '~server/transfers/hand-over'
 import {
   opsTransferSummaryOf,
-  parkProviderMayHave,
   type OpsTransferSummaryBody,
 } from '~server/transfers/ops-read'
 import { hasDeadEvent } from '~server/work/unfinished'
@@ -69,60 +64,6 @@ interface FreezeView {
 /** The newest of each kind that are sent. A freeze stops them all. */
 export const MOST_UNDER_WAY = 100
 
-/**
- * Of these records, the ones whose hand-over to a provider has run and has
- * not ended. It may have reached the provider, or be doing so now.
- */
-async function handOversThatRan(
-  db: Executor,
-  aggregateType: string,
-  handOver: readonly string[],
-  ids: readonly string[]
-): Promise<Set<string>> {
-  if (ids.length === 0) return new Set()
-  const rows = await db
-    .selectDistinct({ id: outboxEvents.aggregateId })
-    .from(outboxEvents)
-    .where(
-      and(
-        eq(outboxEvents.aggregateType, aggregateType),
-        inArray(outboxEvents.aggregateId, [...ids]),
-        inArray(outboxEvents.type, [...handOver]),
-        ne(outboxEvents.status, 'done'),
-        or(gt(outboxEvents.attempts, 0), gt(outboxEvents.requeues, 0))
-      )
-    )
-  return new Set(rows.map(({ id }) => id))
-}
-
-/** Whether the bank or the custodian may have a transfer that is under way. */
-async function mayHaveLeft(
-  tx: Tx,
-  transfer: Transfer,
-  hasRun: boolean
-): Promise<boolean> {
-  switch (transfer.state) {
-    // Only a deposit goes to the bank from here. A withdrawal is screened
-    case 'created':
-      return (
-        transfer.kind === 'deposit' &&
-        (await mayBeAtProvider(tx, transfer, hasRun))
-      )
-    case 'submitting':
-      return mayBeAtProvider(tx, transfer, hasRun)
-    case 'parked':
-      return (
-        transfer.parkedFrom === 'submitting' &&
-        !neverHandedOver({
-          transfer,
-          providerMayHave: await parkProviderMayHave(tx, transfer),
-        })
-      )
-    default:
-      return false
-  }
-}
-
 export async function underWayOf(
   tx: Tx,
   input: {
@@ -138,9 +79,8 @@ export async function underWayOf(
 
   const freezeOf = (
     record: { customerFreezes: number },
-    facts: UnderWayFacts
+    { effect, before, after }: FreezeOutcome
   ): FreezeView => {
-    const { effect, before, after } = freezeOutcomeOf(facts)
     // As whyItStops decides it at the hand-over
     const inForce =
       customer.status !== 'active' || wasFrozenSince(record, customer)
@@ -165,28 +105,11 @@ export async function underWayOf(
       )
       .orderBy(...newestFirst(transfers.createdAt, transfers.id))
       .limit(MOST_UNDER_WAY)
-    const ran = await handOversThatRan(
-      tx,
-      TRANSFER_AGGREGATE,
-      [TRANSFER_EVENTS.created, TRANSFER_EVENTS.cleared],
-      rows.map(({ id }) => id)
-    )
-    const underWay = []
-    for (const transfer of rows) {
-      const { kind, rail, state, parkedFrom } = transfer
-      underWay.push({
-        transfer: opsTransferSummaryOf(transfer, customerName),
-        freeze: freezeOf(transfer, {
-          type: 'transfer',
-          kind,
-          rail,
-          state,
-          parkedFrom,
-          mayHaveLeft: await mayHaveLeft(tx, transfer, ran.has(transfer.id)),
-        }),
-      })
-    }
-    return underWay
+    const outcomes = await freezeOutcomesOf(tx, rows)
+    return rows.map((transfer, index) => ({
+      transfer: opsTransferSummaryOf(transfer, customerName),
+      freeze: freezeOf(transfer, outcomes[index]),
+    }))
   }
 
   async function ordersOf() {
@@ -213,11 +136,14 @@ export async function underWayOf(
     )
     return rows.map(({ order, stuck, dead }) => ({
       order: opsOrderSummaryOf(order, { stuck, dead, now, customerName }),
-      freeze: freezeOf(order, {
-        type: 'order',
-        state: order.state,
-        mayHaveLeft: ran.has(order.id),
-      }),
+      freeze: freezeOf(
+        order,
+        freezeOutcomeOf({
+          type: 'order',
+          state: order.state,
+          mayHaveLeft: ran.has(order.id),
+        })
+      ),
     }))
   }
 
@@ -250,11 +176,14 @@ export async function underWayOf(
         now,
         customerName,
       }),
-      freeze: freezeOf(conversion, {
-        type: 'conversion',
-        state: conversion.state,
-        mayHaveLeft: ran.has(conversion.id),
-      }),
+      freeze: freezeOf(
+        conversion,
+        freezeOutcomeOf({
+          type: 'conversion',
+          state: conversion.state,
+          mayHaveLeft: ran.has(conversion.id),
+        })
+      ),
     }))
   }
 }

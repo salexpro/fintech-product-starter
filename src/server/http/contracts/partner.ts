@@ -15,7 +15,8 @@ import { decimalAmountSchema, pageLimit } from './shared'
 // accounting system or a data pipeline, reads with an API key. It only
 // reads. A transfer is shown as its customer sees it (transferView), so
 // nothing about screening, holds or any other compliance fact is here:
-// a held transfer is `in_review` and nothing more.
+// a held transfer is `in_review` and nothing more, and one that a freeze
+// stopped is `processing`.
 
 const LIMIT = { limit: 120, windowSeconds: 60 }
 
@@ -33,7 +34,7 @@ export const partnerTransferSchema = z
     amount: decimalAmountSchema,
     state: z.enum(TRANSFER_DISPLAY_STATES).meta({
       description:
-        'The state the customer is shown. `in_review` says a person is looking at it, and never why.',
+        'The state the customer is shown. `in_review` says a person is looking at it, and never why. A withdrawal that stopped because the account was frozen is `processing` here.',
     }),
     final: z.boolean().meta({
       description: 'Whether the state can still change by itself.',

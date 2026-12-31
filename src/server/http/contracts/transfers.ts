@@ -3,8 +3,8 @@ import 'server-only'
 import { z } from 'zod'
 
 import { ROOM_ERROR_CODES } from '~domain/limits/room'
-import { DESTINATION_KINDS } from '~domain/transfers/destinations'
-import { TRANSFER_DISPLAY_STATES } from '~domain/transfers/display'
+import { checkAddress, DESTINATION_KINDS } from '~domain/transfers/destinations'
+import { CUSTOMER_TRANSFER_STATES } from '~domain/transfers/display'
 import { TRANSFER_FAILURE_CODES } from '~domain/transfers/failure'
 import {
   TRANSFER_ERROR_CODES,
@@ -49,13 +49,16 @@ const fundingSourceSchema = z
       'A bank account of the customer that is linked to the platform. A deposit comes from one and a bank withdrawal goes to one.',
   })
 
+const shownAddressSchema = z.string().meta({
+  description:
+    '0x and 40 hexadecimal characters, with the capitals of the checksum (EIP-55).',
+})
+
 const destinationRefSchema = z
   .object({
     id: z.uuid(),
     label: z.string(),
-    address: z.string().meta({
-      description: '0x and 40 hexadecimal characters, in lower case.',
-    }),
+    address: shownAddressSchema,
   })
   .meta({
     id: 'DestinationRef',
@@ -99,9 +102,7 @@ const destinationShape = {
   id: z.uuid(),
   kind: z.enum(DESTINATION_KINDS),
   label: z.string().meta({ description: 'What the customer calls it.' }),
-  address: z.string().meta({
-    description: '0x and 40 hexadecimal characters, in lower case.',
-  }),
+  address: shownAddressSchema,
   usableAfter: z.iso.datetime().meta({
     description:
       'When the cool-off of a new address ends. No withdrawal goes to it before this.',
@@ -154,9 +155,9 @@ const transferSchema = z
     }),
     asset: assetSchema,
     amount: decimalAmountSchema,
-    state: z.enum(TRANSFER_DISPLAY_STATES).meta({
+    state: z.enum(CUSTOMER_TRANSFER_STATES).meta({
       description:
-        'Where the transfer stands, in words for the customer. `processing` covers every step that is under way. `in_review` means a person is looking at it, and the reason is never given. `completed`, `returned` and `failed` are answers.',
+        'Where the transfer stands, in words for the customer. `processing` covers every step that is under way. `in_review` means a person is looking at it: at a withdrawal, whose reason is never given, or at a deposit the bank took back after the money was spent. `stopped` is a withdrawal that had not gone out when the account was paused: it was not sent, and a person decides about it. `completed`, `returned` and `failed` are answers.',
     }),
     final: z.boolean().meta({
       description:
@@ -378,7 +379,7 @@ export const getTransferContract = defineContract({
         timeline: z.array(timelineEntrySchema),
         waitsUntil: z.iso.datetime().nullable().meta({
           description:
-            'Until when a withdrawal does not go out, because somebody got back into the account a short while ago. It goes out by itself after that. Null for every other transfer, and for one in review, which waits for a decision and not for a time.',
+            'Until when a withdrawal does not go out, because somebody got back into the account a short while ago. It goes out by itself after that. Null for every other transfer, and for one that is `in_review` or `stopped`, which waits for a decision and not for a time.',
         }),
       }),
     },
@@ -446,7 +447,19 @@ export const addDestinationContract = defineContract({
   request: {
     body: z.object({
       label: z.string().max(200),
-      address: z.string().max(200),
+      address: z
+        .string()
+        .max(200)
+        .superRefine((address, ctx) => {
+          const check = checkAddress(address)
+          if (!check.ok) {
+            ctx.addIssue({ code: 'custom', message: check.message })
+          }
+        })
+        .meta({
+          description:
+            '0x and 40 hexadecimal characters. Mixed case is read as a checksum (EIP-55), and refused when it does not fit.',
+        }),
       details: destinationDetailsSchema,
     }),
   },

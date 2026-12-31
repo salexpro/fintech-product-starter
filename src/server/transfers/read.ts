@@ -5,10 +5,11 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 import { getAsset } from '~domain/money/assets'
 import { formatDecimal } from '~domain/money/decimal'
 import type { TimelineEntry } from '~domain/shared/timeline'
+import { checksumAddress } from '~domain/transfers/destinations'
 import {
   displayStateOf,
   isFinalDisplayState,
-  type TransferDisplayState,
+  type CustomerTransferState,
 } from '~domain/transfers/display'
 import {
   failureCodeOf,
@@ -46,6 +47,7 @@ import { recoveryHoldOf } from '~server/recovery/hold'
 import { timelineOf } from '~server/transitions/record'
 import { toTimeline } from '~server/transitions/timeline'
 
+import { stoppedByFreeze } from './hand-over'
 import type { Transfer } from './moves'
 
 /**
@@ -66,7 +68,7 @@ export interface TransferView {
   }
   /** A decimal string with every decimal of the asset. */
   amount: string
-  state: TransferDisplayState
+  state: CustomerTransferState
   /** Whether the customer has their answer. */
   final: boolean
   failureCode: TransferFailureCode | null
@@ -86,10 +88,12 @@ export interface DestinationRef {
 
 export function transferView(
   transfer: Transfer,
-  destination: DestinationRef | null = null
+  destination: DestinationRef | null = null,
+  /** A freeze stopped it before it went out (stoppedByFreeze). */
+  stopped = false
 ): TransferView {
   const asset = getAsset(transfer.asset)
-  const state = displayStateOf(transfer)
+  const state = stopped ? 'stopped' : displayStateOf(transfer)
   const source = transfer.fundingSourceId
     ? findFundingSource(transfer.fundingSourceId)
     : null
@@ -121,7 +125,7 @@ export function transferView(
         ? {
             id: destination.id,
             label: destination.label,
-            address: destination.address,
+            address: checksumAddress(destination.address),
           }
         : null,
     createdAt: transfer.createdAt.toISOString(),
@@ -131,7 +135,8 @@ export function transferView(
 
 /**
  * The views of some transfers, with the address of each send on chain
- * read in one query.
+ * read in one query. Pass the snapshot the transfers were read in
+ * (stoppedByFreeze).
  */
 export async function transferViews(
   db: Executor,
@@ -156,10 +161,14 @@ export async function transferViews(
           .from(withdrawalDestinations)
           .where(inArray(withdrawalDestinations.id, ids))
   const byId = new Map(destinations.map((row) => [row.id, row]))
+  const stopped = await stoppedByFreeze(db, list)
   return list.map((transfer) =>
     transferView(
       transfer,
-      transfer.destinationId ? (byId.get(transfer.destinationId) ?? null) : null
+      transfer.destinationId
+        ? (byId.get(transfer.destinationId) ?? null)
+        : null,
+      stopped.has(transfer.id)
     )
   )
 }
@@ -246,6 +255,18 @@ export async function listTransfers(
   }
 }
 
+/** A page of the list with what the customer is shown of each transfer. */
+export function transferPageView(
+  db: Db,
+  customerId: string,
+  options: Parameters<typeof listTransfers>[2]
+): Promise<TransferPage & { views: TransferView[] }> {
+  return readSnapshot(db, async (tx) => {
+    const page = await listTransfers(tx, customerId, options)
+    return { ...page, views: await transferViews(tx, page.transfers) }
+  })
+}
+
 /**
  * The story of a transfer for its customer: the moves in the
  * transitions log that the flow has words for, oldest first. The last
@@ -254,7 +275,8 @@ export async function listTransfers(
  */
 export async function transferTimeline(
   db: Executor,
-  transfer: Transfer
+  transfer: Transfer,
+  shown: CustomerTransferState = displayStateOf(transfer)
 ): Promise<TimelineEntry[]> {
   const transitions = await timelineOf(db, TRANSFER_AGGREGATE, transfer.id)
   const describe = (transition: (typeof transitions)[number]) =>
@@ -267,7 +289,6 @@ export async function transferTimeline(
   const latest = transitions.findLast(
     (transition) => describe(transition) !== null
   )
-  const shown = displayStateOf(transfer)
 
   return toTimeline(transitions, (transition) => {
     const described = describe(transition)
@@ -301,7 +322,8 @@ export interface TransferDetail {
   timeline: TimelineEntry[]
   /**
    * Until when a withdrawal waits before it goes out, after a recovery. Null
-   * for one in review: what it waits for is a decision, which has no time.
+   * for one in review and for one that a freeze stopped: what those wait for
+   * is a decision, which has no time.
    */
   waitsUntil: Date | null
 }
@@ -328,9 +350,9 @@ export function transferDetail(
     return {
       transfer,
       view,
-      timeline: await transferTimeline(tx, transfer),
+      timeline: await transferTimeline(tx, transfer, view.state),
       waitsUntil:
-        displayStateOf(transfer) === 'in_review'
+        view.state === 'in_review' || view.state === 'stopped'
           ? null
           : await waitsUntil(tx, transfer),
     }

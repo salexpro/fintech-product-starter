@@ -605,7 +605,10 @@ describe('a send of ACUSD to a watched address, across onboarding, transfers, co
     const hold = await holdOf(reviewer, transfer.id)
     const rejected = await expectCall<Hold>(200, 'rejectHold', reviewer, {
       params: { holdId: hold.id },
-      body: { expectedVersion: hold.version, note: 'CONFIRMED_MATCH' },
+      body: {
+        expectedVersion: hold.version,
+        note: 'COUNTERPARTY_NOT_VERIFIED',
+      },
     })
     expect(rejected).toMatchObject({ state: 'rejected' })
 

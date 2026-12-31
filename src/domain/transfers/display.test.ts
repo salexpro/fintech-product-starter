@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  CUSTOMER_TRANSFER_STATES,
   displayCopyFor,
   displayStateOf,
   IN_REVIEW_COPY,
@@ -81,7 +82,7 @@ describe('the state a customer is shown', () => {
   })
 
   it('is final only once the customer has their answer', () => {
-    expect(TRANSFER_DISPLAY_STATES.filter(isFinalDisplayState)).toEqual([
+    expect(CUSTOMER_TRANSFER_STATES.filter(isFinalDisplayState)).toEqual([
       'completed',
       'returned',
       'failed',
@@ -89,24 +90,35 @@ describe('the state a customer is shown', () => {
   })
 
   it('has a label for every state', () => {
-    for (const state of TRANSFER_DISPLAY_STATES) {
+    for (const state of CUSTOMER_TRANSFER_STATES) {
       expect(TRANSFER_DISPLAY_LABELS[state]).toMatch(/^[A-Z][a-z ]+$/)
     }
   })
 })
 
 describe('the words under the state', () => {
-  it('are the same for every review, and give no reason', () => {
-    for (const kind of TRANSFER_KINDS) {
-      for (const rail of TRANSFER_RAILS) {
-        expect(displayCopyFor({ kind, rail, state: 'in_review' })).toBe(
-          IN_REVIEW_COPY
-        )
-      }
+  it('are the same for every withdrawal in review, and give no reason', () => {
+    for (const rail of TRANSFER_RAILS) {
+      expect(
+        displayCopyFor({ kind: 'withdrawal', rail, state: 'in_review' })
+      ).toBe(IN_REVIEW_COPY)
     }
     expect(IN_REVIEW_COPY).not.toMatch(
       /screen|sanction|risk|suspic|complian|rule|limit|because/i
     )
+  })
+
+  it('say of a deposit in review that the bank took it back, and promise no message', () => {
+    const words = displayCopyFor({
+      kind: 'deposit',
+      rail: 'bank',
+      state: 'in_review',
+    })
+    expect(words).toMatch(
+      /^Your bank took this deposit back, and the money was/
+    )
+    expect(words).toMatch(/Our team will settle it\./)
+    expect(words).not.toMatch(/you spent|available balance|contact|message/i)
   })
 
   it('exist for every state that is not a failure', () => {
@@ -118,6 +130,18 @@ describe('the words under the state', () => {
           )
         }
       }
+    }
+  })
+
+  it('say of a stopped payment that it was not sent, and of no other', () => {
+    for (const rail of TRANSFER_RAILS) {
+      const words = (state: 'stopped' | 'processing') =>
+        displayCopyFor({ kind: 'withdrawal', rail, state })
+      expect(words('stopped')).toBe(
+        'This payment is stopped and has not been sent.'
+      )
+      // Also shown while nobody knows whether it was
+      expect(words('processing')).not.toMatch(/sen[dt]/)
     }
   })
 

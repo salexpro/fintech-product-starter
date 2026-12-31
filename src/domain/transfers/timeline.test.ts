@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { TRANSFER_DISPLAY_STATES } from './display'
+import {
+  CUSTOMER_TRANSFER_STATES,
+  isFinalDisplayState,
+  TRANSFER_DISPLAY_STATES,
+} from './display'
 import { TRANSFER_REASONS } from './reasons'
 import { STATES_BY_KIND } from './states'
 import { describeTransferMove, toneOfLatestStep } from './timeline'
@@ -32,7 +36,6 @@ describe('the words for each move', () => {
 
   it('do not show a step again when a person resumes a parked transfer', () => {
     expect(move('deposit', 'submitted', TRANSFER_REASONS.resumed)).toBeNull()
-    expect(move('deposit', 'settled', TRANSFER_REASONS.resumed)).toBeNull()
     expect(move('withdrawal', 'submitted', TRANSFER_REASONS.resumed)).toBeNull()
   })
 
@@ -50,10 +53,24 @@ describe('the words for each move', () => {
     )
   })
 
-  it('show a deposit that came back after it was spent as in review', () => {
+  it('say that the bank took a deposit back after it was spent, and that the team settled it', () => {
     expect(
       move('deposit', 'parked', TRANSFER_REASONS.late_return_uncovered)
-    ).toMatchObject({ title: 'In review' })
+    ).toMatchObject({
+      title: 'In review',
+      description: 'Your bank took the deposit back.',
+    })
+    expect(move('deposit', 'settled', TRANSFER_REASONS.resumed)).toEqual({
+      state: 'completed',
+      title: 'Settled by our team',
+      tone: 'done',
+    })
+  })
+
+  it('never say that money is still there which came in earlier', () => {
+    expect(move('deposit', 'settled')?.description).toBe(
+      'It was added to your available balance.'
+    )
   })
 
   it('leave out a state they do not know', () => {
@@ -116,11 +133,11 @@ describe('the tone of the last step shown', () => {
 
   it('waits for someone while a person looks', () => {
     expect(toneOfLatestStep(done, 'in_review').tone).toBe('attention')
+    expect(toneOfLatestStep(done, 'stopped').tone).toBe('attention')
   })
 
   it('stays as it is once the customer has their answer', () => {
-    for (const shown of TRANSFER_DISPLAY_STATES) {
-      if (shown === 'processing' || shown === 'in_review') continue
+    for (const shown of CUSTOMER_TRANSFER_STATES.filter(isFinalDisplayState)) {
       expect(toneOfLatestStep(done, shown).tone).toBe('done')
     }
     const failed = {

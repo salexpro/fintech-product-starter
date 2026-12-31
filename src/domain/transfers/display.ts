@@ -25,6 +25,18 @@ export const TRANSFER_DISPLAY_STATES = [
 ] as const
 export type TransferDisplayState = (typeof TRANSFER_DISPLAY_STATES)[number]
 
+/**
+ * The same as its own customer is shown it, with one more. The state of a
+ * transfer does not say that its account was frozen, so whoever knows adds
+ * it (stoppedByFreeze).
+ */
+export const CUSTOMER_TRANSFER_STATES = [
+  ...TRANSFER_DISPLAY_STATES,
+  /** A withdrawal that a freeze stopped before it went out. */
+  'stopped',
+] as const
+export type CustomerTransferState = (typeof CUSTOMER_TRANSFER_STATES)[number]
+
 const DEPOSIT_DISPLAY: Record<DepositState, TransferDisplayState> = {
   created: 'processing',
   submitted: 'processing',
@@ -68,7 +80,7 @@ export interface DisplayFacts {
  * One case reads the reason as well as the state. A deposit that had
  * settled and was then parked, because the bank took it back after the
  * customer spent it, is no longer "processing": the customer saw it
- * complete. It is shown as in review, and a person gets in touch.
+ * complete. It is shown as in review, and a person settles it.
  */
 export function displayStateOf(facts: DisplayFacts): TransferDisplayState {
   if (facts.kind === 'deposit') {
@@ -83,7 +95,7 @@ export function displayStateOf(facts: DisplayFacts): TransferDisplayState {
   return WITHDRAWAL_DISPLAY[facts.state as WithdrawalState]
 }
 
-const FINAL: readonly TransferDisplayState[] = [
+const FINAL: readonly CustomerTransferState[] = [
   'completed',
   'returned',
   'failed',
@@ -93,27 +105,36 @@ const FINAL: readonly TransferDisplayState[] = [
  * Whether the customer has their answer. The interface stops asking
  * for the status once this is true, and reads the balances again.
  */
-export function isFinalDisplayState(state: TransferDisplayState): boolean {
+export function isFinalDisplayState(state: CustomerTransferState): boolean {
   return FINAL.includes(state)
 }
 
 /** The word for each state, as a pill shows it. */
-export const TRANSFER_DISPLAY_LABELS: Record<TransferDisplayState, string> = {
+export const TRANSFER_DISPLAY_LABELS: Record<CustomerTransferState, string> = {
   processing: 'Processing',
   in_review: 'In review',
   completed: 'Completed',
   returned: 'Returned',
   failed: 'Failed',
+  stopped: 'Stopped',
 }
 
 /**
- * The one sentence for a transfer in review. It is the same whatever
+ * The one sentence for a withdrawal in review. It is the same whatever
  * the reason, on purpose. Telling a customer why a transfer is under
  * review can be an offence, so the words must not let them work it
  * out.
  */
 export const IN_REVIEW_COPY =
-  'We are looking at this transfer. You do not need to do anything now. We will contact you if we need something from you.'
+  'We are looking at this transfer. You do not need to do anything now. The result will show here.'
+
+/**
+ * And for a deposit. Only one is ever in review: the bank took it back
+ * after it was spent (displayStateOf). That is between the customer and
+ * their bank, so nothing has to be kept from them.
+ */
+export const TAKEN_BACK_COPY =
+  'Your bank took this deposit back, and the money was already used. Our team will settle it. The result will show here.'
 
 /**
  * What to say under the state, for the states that are not a failure.
@@ -122,17 +143,23 @@ export const IN_REVIEW_COPY =
 export function displayCopyFor(facts: {
   kind: TransferKind
   rail: TransferRail
-  state: Exclude<TransferDisplayState, 'returned' | 'failed'>
+  state: Exclude<CustomerTransferState, 'returned' | 'failed'>
 }): string {
   const { kind, rail, state } = facts
-  if (state === 'in_review') return IN_REVIEW_COPY
+  if (state === 'in_review') {
+    return kind === 'deposit' ? TAKEN_BACK_COPY : IN_REVIEW_COPY
+  }
+  if (state === 'stopped') {
+    return 'This payment is stopped and has not been sent.'
+  }
   if (kind === 'deposit') {
     return state === 'processing'
       ? 'Your bank is moving the money. You can spend it once it has arrived. This page updates by itself.'
-      : 'The money arrived and is in your available balance.'
+      : 'The money arrived and was added to your available balance.'
   }
   if (state === 'processing') {
-    return 'The amount is set aside in your balance while we send it. This page updates by itself.'
+    // Also true of one that a person looks at, and may never send
+    return 'The amount is set aside in your balance until this is done. This page updates by itself.'
   }
   return rail === 'bank'
     ? 'The money was sent to your bank account.'

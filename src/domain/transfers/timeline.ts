@@ -1,5 +1,5 @@
 import type { TimelineDescription } from '../shared/timeline'
-import { displayStateOf, type TransferDisplayState } from './display'
+import { displayStateOf, type CustomerTransferState } from './display'
 import { TRANSFER_REASONS } from './reasons'
 import type { TransferState } from './states'
 import type { TransferKind, TransferRail } from './transfer'
@@ -36,7 +36,7 @@ const stopped = (title: string, description?: string): Words => ({
   tone: 'failed',
 })
 
-// The same two words wherever a person is looking at a transfer
+// The same two words wherever a person is looking at a withdrawal
 const IN_REVIEW = step('In review')
 
 function describeDeposit(move: TransferMove): Words | null {
@@ -48,7 +48,7 @@ function describeDeposit(move: TransferMove): Words | null {
     case 'pending':
       return step('Your bank is moving the money')
     case 'settled':
-      return step('Money arrived', 'It is in your available balance.')
+      return step('Money arrived', 'It was added to your available balance.')
     case 'returned':
       return stopped('Sent back by your bank')
     case 'failed':
@@ -57,7 +57,7 @@ function describeDeposit(move: TransferMove): Words | null {
       // Parked is the product's own business, with one exception: a
       // deposit the customer saw complete is now being looked at
       return move.reason === TRANSFER_REASONS.late_return_uncovered
-        ? IN_REVIEW
+        ? step('In review', 'Your bank took the deposit back.')
         : null
     default:
       return null
@@ -116,8 +116,13 @@ export function describeTransferMove(
   move: TransferMove
 ): TimelineDescription | null {
   // A person sent a parked transfer back to a step it had taken. The
-  // step is on the timeline already, and parked was never shown.
-  if (move.reason === TRANSFER_REASONS.resumed) return null
+  // step is on the timeline already, and parked was shown only for a
+  // deposit the bank took back, which goes back to settled.
+  if (move.reason === TRANSFER_REASONS.resumed) {
+    return move.toState === 'settled'
+      ? { state: 'completed', ...step('Settled by our team') }
+      : null
+  }
   const words =
     move.kind === 'deposit' ? describeDeposit(move) : describeWithdrawal(move)
   if (words === null) return null
@@ -137,10 +142,12 @@ export function describeTransferMove(
  */
 export function toneOfLatestStep(
   described: TimelineDescription,
-  shown: TransferDisplayState
+  shown: CustomerTransferState
 ): TimelineDescription {
   if (described.tone !== 'done') return described
   if (shown === 'processing') return { ...described, tone: 'current' }
-  if (shown === 'in_review') return { ...described, tone: 'attention' }
+  if (shown === 'in_review' || shown === 'stopped') {
+    return { ...described, tone: 'attention' }
+  }
   return described
 }

@@ -32,11 +32,11 @@ import { assertFresh } from '~server/http/fresh'
 import { ApiProblem } from '~server/http/problem'
 import { InsufficientFundsError } from '~server/ledger/errors'
 
+import { parkProviderMayHave } from './hand-over'
 import { lockTransfer, unparkTransfer, type Transfer } from './moves'
 import {
   opsTransferOr404,
   opsTransferView,
-  parkProviderMayHave,
   type OpsTransferBody,
   type OpsTransferViewer,
 } from './ops-read'

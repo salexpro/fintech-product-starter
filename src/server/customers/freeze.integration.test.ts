@@ -26,6 +26,7 @@ import {
 } from '~server/db/schema'
 import { ORDER_EVENTS } from '~server/orders/events'
 import { brokerProvider, type BrokerPort } from '~server/providers/broker'
+import { transferDetail, transferPageView } from '~server/transfers/read'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import {
   eventsLeft,
@@ -383,6 +384,11 @@ const notTold = {
 
 const withdrawal = { has: has.dollars, asks: start('a withdrawal') }
 const send = { has: has.acusd, asks: start('a send') }
+/** The mock screening wants a person to look at 66 cents. */
+const heldSend: MoneyFlow['start'] = async (...args) => {
+  const request = await send.asks(...args)
+  return { ...request, body: { ...request.body, amount: '25.66' } }
+}
 const order = { has: has.trader, asks: buyThatWaits }
 const mint = { has: has.dollars, asks: start('a mint') }
 const deposit = { has: {}, asks: start('a deposit') }
@@ -467,11 +473,7 @@ const STEPS: Step[] = [
   {
     name: 'a held send that staff release after the freeze',
     has: has.acusd,
-    asks: async (...args) => {
-      const request = await send.asks(...args)
-      // The mock screening wants a person to look at 66 cents
-      return { ...request, body: { ...request.body, amount: '25.66' } }
-    },
+    asks: heldSend,
     gets: until('held'),
     at: 'held',
     effect: 'stops',
@@ -684,6 +686,15 @@ async function settle({ id }: Asked, ends: string) {
   await world.work()
 }
 
+/** The state of a withdrawal as its customer sees it, on the list and its page. */
+async function shownTo({ who, id }: Asked): Promise<string | null> {
+  const detail = await transferDetail(t.db, who.customerId, id)
+  if (detail?.view.kind !== 'withdrawal') return null
+  const { views } = await transferPageView(t.db, who.customerId, { limit: 50 })
+  expect(views.find((view) => view.id === id)).toEqual(detail.view)
+  return detail.view.state
+}
+
 const sum = (money: Record<string, bigint>) =>
   Object.values(money).reduce((all, amount) => all + amount, 0n)
 
@@ -700,10 +711,15 @@ describe.each([
     // The page says what a freeze would do
     const shown = outcomeIn((await page(who.customerId)).underWay, id)
     expect(shown).toMatchObject({ effect: step.effect, inForce: false })
+    const beforeFreeze = await shownTo(asked)
+    expect(beforeFreeze).not.toBe('stopped')
 
     const { underWay } = await freeze(who)
     const answered = outcomeIn(underWay, id)
     expect(answered).toMatchObject({ effect: step.effect, inForce: true })
+    // The customer reads that it was not sent only where that is known
+    const stops = beforeFreeze !== null && step.effect === 'stops'
+    expect(await shownTo(asked)).toBe(stops ? 'stopped' : beforeFreeze)
 
     const { length } = lines.handOvers
     if (goesOn) await letGoOn(who)
@@ -712,6 +728,7 @@ describe.each([
     await settle(asked, ends)
 
     expect(await recordOf(t, id)).toMatchObject({ state: ends, reason })
+    if (stops) expect(await shownTo(asked)).toBe('stopped')
     // Not one hand-over since, but for the second try of a deposit
     expect(
       lines.handOvers
@@ -1392,4 +1409,40 @@ describe('a provider that hangs', () => {
     expect(park.detail).toMatchObject({ providerMayHave: true })
     expect(lines.handOvers).toEqual([])
   })
+})
+
+describe('a hold that nobody decides', () => {
+  it.each([
+    [
+      'a withdrawal',
+      has.dollars,
+      start('a held withdrawal that staff release'),
+      'USD locked',
+    ],
+    ['a send', has.acusd, heldSend, 'ACUSD locked'],
+  ])(
+    'keeps the money of %s locked in a frozen account for as long as it is open',
+    async (_, owned, asks, locked) => {
+      const asked = await ask(owned, asks)
+      await until('held')(asked)
+      const { customerId } = asked.who
+      const before = await moneyOf(t, customerId)
+      expect(before[locked]).toBeGreaterThan(0n)
+      await freeze(asked.who)
+
+      for (const days of [1, 30, 365]) {
+        world.wait(days * 24 * 3_600_000)
+        await world.work()
+        await world.work()
+      }
+
+      expect((await recordOf(t, asked.id)).state).toBe('held')
+      expect(await moneyOf(t, customerId)).toEqual(before)
+      const [hold] = await t.db
+        .select()
+        .from(screeningHolds)
+        .where(eq(screeningHolds.subjectId, asked.id))
+      expect(hold).toMatchObject({ state: 'open', decidedAt: null })
+    }
+  )
 })

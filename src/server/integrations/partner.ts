@@ -8,6 +8,7 @@ import {
 } from '~domain/integrations/webhooks'
 import { getAsset } from '~domain/money/assets'
 import { formatDecimal } from '~domain/money/decimal'
+import { displayStateOf } from '~domain/transfers/display'
 import type { Executor } from '~server/db/client'
 import { newestFirst } from '~server/db/newest-first'
 import { integrationEvents, transfers } from '~server/db/schema'
@@ -21,7 +22,8 @@ import { transferView } from '~server/transfers/read'
  * view its customer gets, and keeps only some of that: the state, the
  * amount and the public failure code. The product's own state, the
  * reason, a hold, the provider's reference, the bank account and the
- * address stay behind.
+ * address stay behind. So does a freeze of the account: a withdrawal it
+ * stopped is `processing` here.
  */
 export function partnerTransferOf(transfer: Transfer) {
   const view = transferView(transfer)
@@ -32,7 +34,7 @@ export function partnerTransferOf(transfer: Transfer) {
     rail: view.rail,
     currency: view.asset.code,
     amount: view.amount,
-    state: view.state,
+    state: displayStateOf(transfer),
     final: view.final,
     failureCode: view.failureCode,
     createdAt: view.createdAt,

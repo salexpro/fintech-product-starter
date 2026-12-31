@@ -1,13 +1,13 @@
 import { API_ERROR_CODES } from '~lib/api/problem'
 import { requireCustomer } from '~server/customers'
+import type { Db } from '~server/db/client'
 import { listTransfersContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { ApiProblem } from '~server/http/problem'
 import {
   decodeTransferCursor,
   isMovingByItself,
-  listTransfers,
-  transferViews,
+  transferPageView,
 } from '~server/transfers'
 import { kickBackgroundWork } from '~server/work'
 
@@ -31,7 +31,8 @@ export const GET = defineRoute(listTransfersContract)(async ({
     })
   }
 
-  const page = await listTransfers(db, customer.id, {
+  // A read route gets the pool, so the page can take a snapshot of its own
+  const page = await transferPageView(db as Db, customer.id, {
     limit: query.limit,
     after,
   })
@@ -39,9 +40,6 @@ export const GET = defineRoute(listTransfersContract)(async ({
   if (page.transfers.some(isMovingByItself)) kickBackgroundWork()
   return {
     status: 200,
-    body: {
-      transfers: await transferViews(db, page.transfers),
-      nextCursor: page.nextCursor,
-    },
+    body: { transfers: page.views, nextCursor: page.nextCursor },
   }
 })

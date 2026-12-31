@@ -10,13 +10,12 @@ import {
   ranBefore,
 } from '~domain/outbox/events'
 import { statusDueAttempt, TRANSFER_EVENTS } from '~domain/transfers/events'
-import { providerMayHaveOf } from '~domain/transfers/ops-gate'
 import { reasonFromProvider, TRANSFER_REASONS } from '~domain/transfers/reasons'
 import {
   MAX_STATUS_CHECKS,
   statusCheckDelaySeconds,
 } from '~domain/transfers/schedule'
-import { isWatchedState, type TransferState } from '~domain/transfers/states'
+import { isWatchedState } from '~domain/transfers/states'
 import { TRANSFER_AGGREGATE } from '~domain/transfers/transfer'
 import { screen } from '~server/compliance/screening'
 import { whyItStops } from '~server/customers/standing'
@@ -37,7 +36,6 @@ import {
 } from '~server/providers/errors'
 import { providerKey } from '~server/providers/key'
 import { recoveryHoldOf } from '~server/recovery/hold'
-import { timelineOf } from '~server/transitions/record'
 import { onTravelRuleDue } from '~server/travel-rule/handler'
 import {
   isTravelRuleSatisfied,
@@ -61,6 +59,7 @@ import {
 } from './moves'
 import { clearScreened, stopIfAddressRemoved, whyNotPaidOut } from './clear'
 import { isDestinationRemoved } from './destinations'
+import { mayBeAtProvider } from './hand-over'
 import { providerOf } from './provider'
 
 /**
@@ -155,61 +154,6 @@ async function retryOrPark(
       ...(payoutAtProvider ? { providerMayHave: true } : {}),
     },
   })
-}
-
-/**
- * Whether an earlier park of this payout said the provider may have it,
- * as the detail page reads a park (providerMayHaveOf): it recorded so,
- * or it was parked because the tries of the payout ran out.
- */
-async function anEarlierParkSaysProviderMayHave(
-  tx: Tx,
-  transfer: Transfer
-): Promise<boolean> {
-  const moves = await timelineOf(tx, TRANSFER_AGGREGATE, transfer.id)
-  return moves.some((move) => {
-    if (move.toState !== 'parked') return false
-    const detail = move.detail as { providerMayHave?: unknown } | null
-    const recorded =
-      typeof detail?.providerMayHave === 'boolean'
-        ? detail.providerMayHave
-        : null
-    return (
-      providerMayHaveOf(
-        {
-          kind: transfer.kind,
-          parkedFrom: move.fromState as TransferState | null,
-          failureReason: move.reason,
-        },
-        recorded
-      ) === true
-    )
-  })
-}
-
-/**
- * Whether the provider may already have this transfer from an earlier
- * hand-over: true when its event ran before (ranBefore), which is a retry,
- * or a requeue after it died (its tries before then may have reached the
- * provider, and a requeue starts the count again), or when a person resumed
- * the transfer after a park that came after a try. A deposit is parked at
- * its hand-over only after one. A payout can be parked before any try,
- * when its customer was not payable, and its parks say which it was.
- *
- * The page of a customer asks it too, of a transfer that waits for its
- * hand-over, to say what a freeze can still stop.
- */
-export async function mayBeAtProvider(
-  tx: Tx,
-  transfer: Transfer,
-  hasRunBefore: boolean
-): Promise<boolean> {
-  if (hasRunBefore) return true
-  if (transfer.resumes === 0) return false
-  return (
-    transfer.kind === 'deposit' ||
-    (await anEarlierParkSaysProviderMayHave(tx, transfer))
-  )
 }
 
 /** The transfer of an event, locked. An event without one is a bug, and is retried. */

@@ -339,21 +339,25 @@ function describeMove(
   }
   return {
     state,
-    title: move.fromState === null ? 'Opened' : 'Let go on',
+    title: move.fromState === null ? 'Opened' : 'Unfrozen',
     description,
     tone: 'done',
   }
 }
 
 /** The open holds on the customer's money, the one that waits longest first. */
-async function openHoldsOf(tx: Tx, customerId: string) {
+async function openHoldsOf(
+  tx: Tx,
+  customerId: string,
+  customerName: string | null
+) {
   const { state, createdAt, id } = screeningHolds
   const rows = await tx
     .select()
     .from(screeningHolds)
     .where(and(eq(screeningHolds.customerId, customerId), eq(state, 'open')))
     .orderBy(createdAt, id)
-  return rows.map(holdSummaryOf)
+  return rows.map((hold) => holdSummaryOf(hold, customerName))
 }
 
 /** The addresses the customer can send to, masked, the newest first. */
@@ -383,11 +387,25 @@ async function applicationOf(
   if (customer.kind === 'business') {
     if (!can('ops:kyb:read')) return null
     const latest = await latestBusinessApplicationOf(tx, customer.id)
-    return latest && { type: 'kyb', id: latest.id, state: latest.state }
+    return (
+      latest && {
+        type: 'kyb',
+        id: latest.id,
+        state: latest.state,
+        politicallyExposed: null,
+      }
+    )
   }
   if (!can('ops:kyc:read')) return null
   const latest = await latestApplicationOf(tx, customer.id)
-  return latest && { type: 'kyc', id: latest.id, state: latest.state }
+  return (
+    latest && {
+      type: 'kyc',
+      id: latest.id,
+      state: latest.state,
+      politicallyExposed: latest.politicallyExposed,
+    }
+  )
 }
 
 /**
@@ -526,7 +544,9 @@ async function pageOf(
         ? (await listOpsConversions(tx, orderList)).conversions
         : null,
     },
-    holds: can('ops:holds:read') ? await openHoldsOf(tx, customer.id) : null,
+    holds: can('ops:holds:read')
+      ? await openHoldsOf(tx, customer.id, customerName)
+      : null,
     addresses: can('ops:transfers:read')
       ? await addressesOf(tx, customer.id, now)
       : null,

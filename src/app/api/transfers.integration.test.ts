@@ -20,6 +20,7 @@ import {
   withdrawalLocked,
 } from '~domain/ledger/templates'
 import { requestDigest as digestOf } from '~domain/step-up/digest'
+import { checksumAddress } from '~domain/transfers/destinations'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import { setRoles } from '~server/authz/roles'
@@ -33,6 +34,7 @@ import {
   idempotencyRecords,
   stepUpGrants,
   transfers,
+  withdrawalDestinations,
 } from '~server/db/schema'
 import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
@@ -1020,7 +1022,17 @@ describe('the addresses of a customer', () => {
         usableAfter: string
       }
     }
-    expect(destination).toMatchObject({ address, usable: false })
+    expect(destination).toMatchObject({
+      address: checksumAddress(address),
+      usable: false,
+    })
+    // Kept in lower case, so one address is one row
+    expect(
+      await t.db
+        .select({ address: withdrawalDestinations.address })
+        .from(withdrawalDestinations)
+        .where(eq(withdrawalDestinations.id, destination.id))
+    ).toEqual([{ address }])
     expect(new Date(destination.usableAfter).getTime()).toBe(
       clock.getTime() + 24 * 3_600_000
     )
@@ -1043,13 +1055,28 @@ describe('the addresses of a customer', () => {
     expect(await transfersOf(jordan.customerId!)).toEqual([])
   })
 
+  it('refuses an address with a typo before it asks for a code', async () => {
+    const jordan = await person()
+    const refused = await add(jordan, {
+      label: 'Mine',
+      // Ends in d in the example of EIP-55
+      address: '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAee',
+      details: own,
+    })
+    expect(refused.status).toBe(422)
+    expect((await problemOf(refused)).errors).toEqual([
+      { path: 'address', message: 'This address has a typo. Copy it again.' },
+    ])
+    expect((await listOf(jordan)).destinations).toEqual([])
+  })
+
   it('refuses an address that is not one, and the same address twice', async () => {
     const jordan = await person()
     const addAfterCode = async (body: unknown) => {
       await verify(jordan, 'destination:add', body)
       return add(jordan, body)
     }
-    const bad = await addAfterCode({
+    const bad = await add(jordan, {
       label: 'Mine',
       address: '0x1234',
       details: own,

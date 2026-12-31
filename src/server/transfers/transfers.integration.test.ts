@@ -10,6 +10,7 @@ import {
 } from 'vitest'
 
 import { screeningEvent } from '~domain/compliance/screening'
+import { checksumAddress } from '~domain/transfers/destinations'
 import { statusDueEvent } from '~domain/transfers/events'
 import { customerAccountCode } from '~domain/ledger/accounts'
 import {
@@ -945,6 +946,17 @@ describe('a deposit', () => {
       final: false,
       failureCode: null,
     })
+    expect((await transferTimeline(t.db, parked)).slice(-2)).toMatchObject([
+      {
+        title: 'Money arrived',
+        description: 'It was added to your available balance.',
+      },
+      {
+        title: 'In review',
+        description: 'Your bank took the deposit back.',
+        tone: 'attention',
+      },
+    ])
     const [audit] = await t.db
       .select()
       .from(auditLog)
@@ -1701,7 +1713,7 @@ let addressCount = 0
 /** An address on the customer's list, usable at once unless told otherwise. */
 async function anAddress(customerId: string, coolOffHours = 0) {
   addressCount += 1
-  const address = `0x${addressCount.toString(16).padStart(40, '7')}`
+  const address = `0x${addressCount.toString(16).padStart(40, '7e')}`
   return withTx(t.db, (tx) =>
     addDestination(tx, {
       customerId,
@@ -1779,9 +1791,11 @@ describe('a withdrawal to an address', () => {
       destination: {
         id: destination.id,
         label: destination.label,
-        address: destination.address,
+        // Kept in lower case, and shown with the capitals of its checksum
+        address: checksumAddress(destination.address),
       },
     })
+    expect(view.destination?.address).not.toBe(destination.address)
     const timeline = await transferTimeline(t.db, settled)
     expect(timeline.map((entry) => entry.title)).toEqual([
       'Withdrawal requested',

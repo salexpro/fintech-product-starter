@@ -324,7 +324,7 @@ export const moneyFlows: Record<string, MoneyFlow> = {
   'a held withdrawal that staff reject': {
     has: { cents: 100_00n },
     start: withdraw('40.66'),
-    then: [{ when: 'held', ask: decideHold(rejectHold, 'CONFIRMED_MATCH') }],
+    then: [{ when: 'held', ask: decideHold(rejectHold, 'SUSPECTED_FRAUD') }],
     ends: 'rejected',
   },
   'a send': {
@@ -572,6 +572,10 @@ export async function createWorld(t: TestDb) {
     ask,
     work,
     stateOf,
+    /** Lets time go by, with no background work. */
+    wait(ms: number) {
+      now = new Date(now.getTime() + ms)
+    },
     /** Whether what staff decide about money takes two of them, or from when. */
     secondPerson(isNeeded: boolean | string) {
       secondApprovalFrom =
