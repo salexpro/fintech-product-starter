@@ -4,10 +4,13 @@
  */
 export type SideName = 'customer' | 'staff'
 
-/** In pixels of the file: about twice what the page shows. */
+/**
+ * In pixels of the file: enough for each to be sharp where it is shown, on a
+ * computer with two pixels for one and on a phone with three.
+ */
 export const SCREEN_SIZES = {
-  wide: { width: 1440, height: 960 },
-  narrow: { width: 780, height: 1040 },
+  wide: { width: 2400, height: 1600 },
+  narrow: { width: 1170, height: 1560 },
 } as const
 
 export type ScreenSize = keyof typeof SCREEN_SIZES

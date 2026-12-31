@@ -1,5 +1,5 @@
 import { render, screen, within } from '@testing-library/react'
-import { existsSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -8,16 +8,27 @@ import { Screens, SIDES } from './Screens'
 
 const SIZES = Object.keys(SCREEN_SIZES) as ScreenSize[]
 
+/**
+ * How many pixels a webp has, from its first bytes. A browser writes the
+ * extended format (https://www.rfc-editor.org/rfc/rfc9649#section-2.7).
+ */
+function webpSize(file: Buffer) {
+  expect(file.toString('latin1', 12, 16)).toBe('VP8X')
+  return {
+    width: file.readUIntLE(24, 3) + 1,
+    height: file.readUIntLE(27, 3) + 1,
+  }
+}
+
 describe('the two sides of the product, on the landing page', () => {
-  it('has every picture it names, for each width and theme', () => {
+  it('has every picture it names, with as many pixels as it says', () => {
     for (const { name } of SIDES) {
       for (const size of SIZES) {
         for (const theme of ['light', 'dark'] as const) {
           const path = screenPath(name, size, theme)
           // Tests run from the root of the repository
-          expect(existsSync(join(process.cwd(), 'public', path)), path).toBe(
-            true
-          )
+          const file = readFileSync(join(process.cwd(), 'public', path))
+          expect(webpSize(file), path).toEqual(SCREEN_SIZES[size])
         }
       }
     }

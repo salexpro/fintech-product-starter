@@ -10,7 +10,7 @@
 // the leak scan asks for a new picture to be approved.
 //
 // Use a demo that has just been reset. What visitors did shows up in it.
-import { chromium, type Browser } from '@playwright/test'
+import { chromium, type Browser, type BrowserContext } from '@playwright/test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
@@ -37,7 +37,29 @@ const FIRST_SCREENS: readonly {
 /** How wide the window is for each picture. Its height follows. */
 const WINDOW = { wide: 1200, narrow: 390 } as const
 
-const QUALITY = 88
+const QUALITY = 0.88
+
+/** The browser draws the picture again, since it can write webp. */
+async function toWebp(context: BrowserContext, png: Buffer) {
+  const page = await context.newPage()
+  const url = await page.evaluate(
+    async ({ source, quality }) => {
+      const image = new Image()
+      image.src = source
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      canvas.getContext('2d')!.drawImage(image, 0, 0)
+      return canvas.toDataURL('image/webp', quality)
+    },
+    {
+      source: `data:image/png;base64,${png.toString('base64')}`,
+      quality: QUALITY,
+    }
+  )
+  return Buffer.from(url.slice(url.indexOf(',') + 1), 'base64')
+}
 
 /** Enters as the person, and gives back their session. */
 async function enter(browser: Browser, person: string) {
@@ -78,14 +100,12 @@ async function take(
     await page.addStyleTag({
       content: '[data-demo-banner], nextjs-portal { display: none !important }',
     })
-    const devtools = await context.newCDPSession(page)
-    const { data } = await devtools.send('Page.captureScreenshot', {
-      format: 'webp',
-      quality: QUALITY,
-    })
+    // Playwright's own picture has the scale of the window. The one of the
+    // browser's devtools, which can write webp, has one pixel for one
+    const webp = await toWebp(context, await page.screenshot())
     const file = join('public', screenPath(side, size, theme))
     await mkdir(dirname(file), { recursive: true })
-    await writeFile(file, Buffer.from(data, 'base64'))
+    await writeFile(file, webp)
     console.log(file)
   } finally {
     await context.close()
