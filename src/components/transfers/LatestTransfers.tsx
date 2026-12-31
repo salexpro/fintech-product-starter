@@ -1,11 +1,11 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
 
 import { Card, CardTitle } from '@acme/ui'
 import { latestTransfersQueryOptions } from '~components/activity/activity-queries'
 import { CompactRow } from '~components/activity/CompactRow'
+import { AppLink as Link } from '~components/app/AppLink'
 import { FailedCard } from '~components/app/FailedCard'
 import { showsLoadError } from '~lib/api/polling'
 
@@ -29,7 +29,7 @@ export function LatestTransfers() {
   if (!latest.data || latest.data.transfers.length === 0) return null
   return (
     <Card padding="none" className="overflow-hidden">
-      <div className="flex items-baseline justify-between px-5 pt-5 pb-3 sm:px-6">
+      <div className="flex items-baseline justify-between px-4 py-4 sm:px-6">
         <CardTitle as="h2">Latest transfers</CardTitle>
         <Link
           href="/app/transfers"

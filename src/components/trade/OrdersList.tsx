@@ -89,9 +89,9 @@ export function OrdersList() {
                 minHeight="13rem"
                 loadingLabel="Loading your orders"
                 loading={
-                  <div className="flex flex-col gap-7 px-5 py-4 sm:px-6">
+                  <div className="flex flex-col gap-8 px-4 py-4 sm:px-6">
                     {Array.from({ length: 4 }, (_, index) => (
-                      <Skeleton key={index} className="h-9 w-full" />
+                      <Skeleton key={index} className="h-8 w-full" />
                     ))}
                   </div>
                 }

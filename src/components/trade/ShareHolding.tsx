@@ -54,16 +54,13 @@ export function ShareHolding({ symbol }: { symbol: InstrumentSymbol }) {
   ].filter((figure) => figure.value)
 
   return (
-    <Card padding="none" className="gap-4 p-5 sm:p-6">
+    <Card padding="none" className="gap-4 p-4 sm:p-6">
       <CardTitle as="h2">You hold</CardTitle>
       <dl className="grid grid-cols-3 items-end gap-4 sm:gap-x-6">
         {figures.map((figure) => (
           <div
             key={figure.label}
-            className={cn(
-              'flex flex-col gap-0.5',
-              figure.isWide && 'col-span-2'
-            )}
+            className={cn('flex flex-col gap-1', figure.isWide && 'col-span-2')}
           >
             <dt className="text-caption text-fg-muted">{figure.label}</dt>
             <dd className="text-body font-semibold text-fg tabular-nums sm:text-h4">

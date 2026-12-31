@@ -5,6 +5,7 @@ import {
   freeFrom,
   heldLine,
   nextLevelLine,
+  restLine,
   roomLine,
   roomReason,
   roomRefusal,
@@ -123,6 +124,46 @@ describe('the line under an amount', () => {
     )
     expect(none({ stop: 'DEPOSIT_NOT_CLEARED' })).toBe(
       'You cannot send anything now.'
+    )
+  })
+})
+
+describe('the line under what can leave of a balance', () => {
+  const next = { at: new Date('2026-12-29T14:04:10.001Z'), more: 500_00n }
+  const line = (room: RoomWordsInput['room'], has: bigint) =>
+    restLine(words({ room }), has)
+
+  it('says how much more there is, and from when it can leave', () => {
+    // A new deposit that is held whole
+    const held = { now: 0n, stop: 'DEPOSIT_NOT_CLEARED', next } as const
+    expect(line(held, 500_00n)).toBe('$500.00 can leave from December 29.')
+    // A limit lets a part of it go on that day
+    expect(line({ ...held, stop: 'LIMIT_24_HOURS' }, 900_00n)).toBe(
+      '$900.00 cannot leave yet. From December 29, $500.00 of it can.'
+    )
+    // No date is known
+    expect(line({ ...held, next: null }, 900_00n)).toBe(
+      '$900.00 cannot leave yet.'
+    )
+  })
+
+  it('says that money from a sale is that', () => {
+    expect(
+      line({ now: 100_00n, stop: 'SALE_NOT_SETTLED', next }, 600_00n)
+    ).toBe(
+      'Another $500.00 can leave from December 29, when the broker has paid for shares you sold.'
+    )
+  })
+
+  it('says nothing when all of it can, and after a recovery why none can', () => {
+    expect(line({ now: 500_00n, stop: 'BALANCE', next: null }, 500_00n)).toBe(
+      null
+    )
+    expect(line({ now: 900_00n, stop: 'LIMIT_24_HOURS', next }, 500_00n)).toBe(
+      null
+    )
+    expect(line({ now: 0n, stop: 'RECOVERY_HOLD', next }, 500_00n)).toBe(
+      'You got back into your account a short while ago. To keep your money safe, none of it leaves yet. You can send $500.00 from December 29.'
     )
   })
 })

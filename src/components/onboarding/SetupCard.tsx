@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 
 import {
@@ -9,6 +8,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { BUSINESS_STATUS_COPY } from '~domain/business/status'
 import type { CustomerKind } from '~domain/customers/customer'
 import {
@@ -62,7 +62,7 @@ export function SetupCard({
   const copy = copyOf(kind)[status]
   const { title, body } = cardCopy(status, kind)
   return (
-    <Card data-status={status} padding="none" className="gap-4 p-5 sm:p-6">
+    <Card data-status={status} padding="none" className="gap-4 p-4 sm:p-6">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle as="h2">{title}</CardTitle>

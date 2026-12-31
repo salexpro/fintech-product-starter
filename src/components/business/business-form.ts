@@ -2,6 +2,7 @@ import {
   applicantInputSchema,
   businessDetailsSchema,
   businessDraftSchema,
+  personInputSchema,
   type BusinessDetailsInput,
   type BusinessDraftInput,
 } from '~domain/business/details'
@@ -159,6 +160,24 @@ export function draftOf(values: BusinessValues): Built<BusinessDraftInput> {
   return parsed.success
     ? { ok: true, request: parsed.data }
     : { ok: false, errors: errorsOf(parsed.error.issues) }
+}
+
+/**
+ * The body of the save behind Next: every part that is whole by now. A
+ * part further on may be half answered, and is left out without a word.
+ */
+export function wholePartsOf(values: BusinessValues): BusinessDraftInput {
+  const applicant = applicantInputSchema.safeParse(
+    applicantRequest(values.applicant)
+  )
+  return businessDraftSchema.parse({
+    company: values.company || null,
+    applicant: applicant.success ? applicant.data : null,
+    people: peopleRequest(values).filter(
+      (person) => personInputSchema.safeParse(person).success
+    ),
+    noOwnerReason: values.noOwnerReason || null,
+  })
 }
 
 /** The body of a sending, held to the rules of ownership as well. */

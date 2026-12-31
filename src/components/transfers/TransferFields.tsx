@@ -15,7 +15,7 @@ import {
 } from '@acme/ui'
 import { useDemoCaps } from '~components/demo/demo-caps'
 import { RoomNote } from '~components/limits/RoomNote'
-import { useMostNow } from '~components/limits/use-room'
+import { useCanLeave, useMostNow } from '~components/limits/use-room'
 import { demoTransferHint } from '~domain/demo/limits'
 import { ASSETS } from '~domain/money/assets'
 import { describeFundingSource } from '~domain/transfers/funding-sources'
@@ -60,6 +60,7 @@ export function TransferFields({
   const sources = useQuery(fundingSourcesQueryOptions)
   const demoCaps = useDemoCaps()
   const mostNow = useMostNow(kind, 'USD', available)
+  const canLeave = useCanLeave('USD', available)
   const accountError =
     errors.fundingSourceId ??
     (sources.isError
@@ -72,14 +73,19 @@ export function TransferFields({
   const amountError = errors.amount ?? pasteNote
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       <Field
         label="Amount"
         hint={
           <>
             {demoCaps ? demoTransferHint(kind, 'USD') : limitsHint(kind, 'USD')}
             {!amountError && (
-              <RoomNote kind={kind} asset="USD" amount={amount} />
+              <RoomNote
+                kind={kind}
+                asset="USD"
+                amount={amount}
+                available={canLeave && available}
+              />
             )}
           </>
         }
@@ -102,9 +108,9 @@ export function TransferFields({
           currencySymbol={usd.symbol}
           currencyKind={usd.kind}
           maxDecimals={usd.scale}
-          available={available}
+          available={canLeave ?? available}
+          availableLabel={canLeave === undefined ? undefined : 'Can leave now'}
           maxAmount={mostNow}
-          availableLabel={available === undefined ? undefined : 'Available'}
           disabled={disabled}
           placeholder="0.00"
         />

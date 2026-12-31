@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -10,6 +10,7 @@ import { registerStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
 import { DepositForm } from './DepositForm'
 import {
   destination,
+  everyAction,
   fillTransfer,
   json,
   problem,
@@ -23,7 +24,10 @@ import { WithdrawForm } from './WithdrawForm'
 // How much may move, under the amount of both forms and before anything is
 // sent. The words are tested in src/domain/limits/copy.test.ts.
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => '/app/transfers',
+}))
 
 const never = () => new Promise<Response>(() => {})
 const fetchMock = vi.fn<typeof fetch>(never)
@@ -63,11 +67,51 @@ const detail = 'Your limit is $10,000.00 in 24 hours. You can send $5.00 now.'
 const refused = () => problem(409, 'LIMIT_REACHED', { detail })
 
 describe('the withdrawal form', () => {
-  it('says under the amount how much may leave now', () => {
-    const limits = withdrawalRoom({ now: '120.00' })
-    renderWith(<WithdrawForm />, seededClient({ limits }))
+  it('says of a deposit that is still held when it can leave, and not that it is available', () => {
+    const limits = withdrawalRoom({
+      now: '0.00',
+      stop: 'DEPOSIT_NOT_CLEARED',
+      next: { at: '2099-01-04T12:00:00.000Z', more: '500.00' },
+    })
+    renderWith(<WithdrawForm />, seededClient({ limits, available: '500.00' }))
+    expect(screen.getByText('0.00 USD').parentElement).toHaveTextContent(
+      'Can leave now 0.00 USD'
+    )
+    expect(screen.queryByText(/^Available/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Max' })).toBeDisabled()
     expect(amount()).toHaveAccessibleDescription(
-      'From $1.00 to $10,000.00 per withdrawal. You can send $120.00 now.'
+      'From $1.00 to $10,000.00 per withdrawal. $500.00 can leave from January 4.'
+    )
+  })
+
+  it('says only what can leave when that is all there is', () => {
+    const limits = withdrawalRoom({ now: '500.00', stop: 'BALANCE' })
+    renderWith(<WithdrawForm />, seededClient({ limits, available: '500.00' }))
+    expect(screen.getByText('500.00 USD').parentElement).toHaveTextContent(
+      'Can leave now 500.00 USD'
+    )
+    expect(amount()).toHaveAccessibleDescription(
+      'From $1.00 to $10,000.00 per withdrawal.'
+    )
+  })
+
+  it.each([
+    ['it is not known what can leave', { limits: undefined }],
+    [
+      'the account is paused',
+      {
+        capabilities: everyAction({
+          allowed: false,
+          reason: 'ACCOUNT_RESTRICTED',
+        }),
+      },
+    ],
+  ])('says what they have, and no more, while %s', (_, options) => {
+    const client = seededClient({ available: '500.00', ...options })
+    if ('limits' in options) client.removeQueries({ queryKey: limitsQueryKey })
+    renderWith(<WithdrawForm />, client)
+    expect(screen.getByText('500.00 USD').parentElement).toHaveTextContent(
+      'Available 500.00 USD'
     )
   })
 
@@ -109,7 +153,7 @@ describe('the withdrawal form', () => {
     renderWith(<WithdrawForm />, client)
     await userEvent.click(screen.getByRole('radio', { name: /To an address/ }))
     expect(amount()).toHaveAccessibleDescription(
-      /You can send 30\.00 ACUSD now\.$/
+      /per withdrawal\. Another 870\.00 ACUSD cannot leave yet\.$/
     )
     await userEvent.type(amount(), '31')
     expect(
@@ -127,6 +171,32 @@ describe('the withdrawal form', () => {
     expect(await screen.findByText(detail)).toHaveAttribute('role', 'alert')
     expect(amount()).toBeInvalid()
     expect(sent('GET')).toContain('/api/v1/me/limits')
+  })
+})
+
+describe('either form once the session has ended', () => {
+  it.each([
+    ['a deposit', <DepositForm key="deposit" />],
+    ['a withdrawal', <WithdrawForm key="withdrawal" />],
+  ])('leads from %s to sign in, and back', async (_, form) => {
+    fetchMock.mockImplementation(async (input) => {
+      const { method, url } =
+        input instanceof Request ? input : { method: 'GET', url: String(input) }
+      if (method === 'POST') {
+        return problem(401, 'UNAUTHENTICATED', {
+          detail: 'Sign in to continue.',
+        })
+      }
+      // Asked whether the session is still there, after the refusal
+      return url.includes('/api/auth/') ? json(null) : never()
+    })
+    renderWith(form, seededClient())
+    await fillTransfer('25.00')
+    await press()
+    const alert = await screen.findByRole('alert')
+    expect(
+      within(alert).getByRole('link', { name: 'Sign in to continue.' })
+    ).toHaveAttribute('href', '/sign-in?next=%2Fapp%2Ftransfers')
   })
 })
 

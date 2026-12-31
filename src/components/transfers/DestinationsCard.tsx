@@ -27,7 +27,9 @@ import {
   useFocusAfter,
 } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
+import { ErrorWords } from '~components/auth/ErrorWords'
 import { useMe } from '~components/auth/use-me'
+import { checksumAddress } from '~domain/transfers/destinations'
 import { describeHolder, type Counterparty } from '~domain/travel-rule/details'
 import { api } from '~lib/api/client'
 import { errorMessage } from '~lib/api/errors'
@@ -56,10 +58,28 @@ const whenFormat = new Intl.DateTimeFormat('en-US', {
   timeStyle: 'short',
 })
 
+/** The line of one address. On a phone what can be done stands below it. */
+const ROW =
+  'flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-4 first:border-t-0 sm:px-6'
+
 function waitingTime(hours: number): string {
   if (hours === 0) return 'A new address can be used at once.'
   const span = hours === 1 ? 'an hour' : `${hours} hours`
   return `A new address can be used ${span} after you add it. That gives you time to notice one you did not add.`
+}
+
+/** The place of one address until it is there, as high as it will be. */
+function DestinationPlaceholder() {
+  return (
+    <li className={ROW}>
+      <span className="flex flex-col gap-1">
+        <Skeleton className="h-5 w-28" />
+        <Skeleton className="h-4 w-72 max-w-full" />
+        <Skeleton className="h-4 w-40" />
+      </span>
+      <Skeleton className="h-8 w-32" />
+    </li>
+  )
 }
 
 /** One address on the list, with a way to take it off. */
@@ -94,8 +114,8 @@ function DestinationRow({
   })
 
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-4 first:border-t-0 sm:px-6">
-      <span className="flex min-w-0 flex-col gap-0.5">
+    <li className={ROW}>
+      <span className="flex min-w-0 flex-col gap-1">
         <span className="text-body-sm font-medium text-fg">
           {destination.label}
         </span>
@@ -138,7 +158,7 @@ function DestinationRow({
       </span>
       {remove.isError && (
         <p role="alert" className="w-full text-caption text-danger-100">
-          {errorMessage(remove.error)}
+          <ErrorWords error={remove.error} />
         </p>
       )}
     </li>
@@ -193,7 +213,7 @@ function AddDestination({
         title: 'Add an address',
         facts: [
           { label: 'Name', value: request.label },
-          { label: 'Address', value: request.address },
+          { label: 'Address', value: checksumAddress(request.address) },
         ],
       },
     }),
@@ -226,7 +246,7 @@ function AddDestination({
     <form
       ref={formRef}
       noValidate
-      className="flex flex-col gap-4 border-t border-border px-5 py-5 sm:px-6"
+      className="flex flex-col gap-4 border-t border-border p-4 sm:p-6"
       onSubmit={(event) => {
         event.preventDefault()
         if (busy) return
@@ -322,7 +342,7 @@ function AddDestination({
           />
           {form.formError && (
             <p role="alert" className="text-body-sm text-danger-100">
-              {form.formError}
+              <ErrorWords error={form.failure} />
             </p>
           )}
           <StepUpButton
@@ -348,16 +368,27 @@ function AddDestination({
  * `labelChoices` makes the name of a new address a choice from a list
  * and `recipientChoices` the name of who receives there (see
  * AddDestination). Leave them out to let the customer type.
+ *
+ * The addresses do not come with the page: with them the API asks a vendor
+ * who can receive, and a customer who sends to their bank should not wait for
+ * that. The page says how many there are, so the card has its height.
  */
 export function DestinationsCard({
+  count = 1,
+  coolOffHours = null,
   labelChoices = null,
   recipientChoices = null,
 }: {
+  /** How many addresses there are, until they are here. */
+  count?: number
+  /** How long a new one waits, as the page knows it. */
+  coolOffHours?: number | null
   labelChoices?: readonly string[] | null
   recipientChoices?: readonly string[] | null
 } = {}) {
   const destinations = useQuery(destinationsQueryOptions)
   const list = destinations.data?.destinations ?? []
+  const waits = destinations.data?.coolOffHours ?? coolOffHours
   const headingId = useId()
   const focusAfter = useFocusAfter()
   const announce = useAnnounce()
@@ -371,7 +402,7 @@ export function DestinationsCard({
 
   return (
     <Card padding="none" className="overflow-hidden">
-      <CardHeader className="px-5 pt-5 pb-3 sm:px-6">
+      <CardHeader className="px-4 py-4 sm:px-6">
         <CardTitle
           as="h2"
           id={headingId}
@@ -381,10 +412,7 @@ export function DestinationsCard({
           Your addresses
         </CardTitle>
         <CardDescription>
-          Where you can send ACUSD.{' '}
-          {destinations.data
-            ? waitingTime(destinations.data.coolOffHours)
-            : null}
+          Where you can send ACUSD. {waits === null ? null : waitingTime(waits)}
         </CardDescription>
       </CardHeader>
       <ContentState
@@ -400,9 +428,16 @@ export function DestinationsCard({
         minHeight="6rem"
         loadingLabel="Loading your addresses"
         loading={
-          <div className="px-5 pb-4 sm:px-6">
-            <Skeleton className="h-10 w-full" />
-          </div>
+          count === 0 ? (
+            // As high as the words that say there is none
+            <div className="h-40" />
+          ) : (
+            <ul>
+              {Array.from({ length: count }, (_, index) => (
+                <DestinationPlaceholder key={index} />
+              ))}
+            </ul>
+          )
         }
         error={{
           title: 'Your addresses did not load',

@@ -1,7 +1,7 @@
-import Link from 'next/link'
 import type { ReactNode } from 'react'
 
 import { cn } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { When } from '~components/app/When'
 
 export interface MovementRowProps {
@@ -47,7 +47,7 @@ export function MovementRow({
     <Link
       href={href}
       className={cn(
-        'grid h-17 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-5 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+        'grid h-17 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-4 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
         'sm:h-16 sm:grid-cols-[minmax(0,1fr)_9rem_7rem_9rem] sm:gap-x-6 sm:px-6',
         className
       )}

@@ -1,5 +1,4 @@
 import { ArrowRight } from 'lucide-react'
-import Link from 'next/link'
 import type { Ref } from 'react'
 
 import {
@@ -11,6 +10,7 @@ import {
   CardTitle,
   LoadingSpinner,
 } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { ONBOARDING_BADGE_TONES } from '~components/onboarding/OnboardingStatusCard'
 import {
   CUSTOMER_KYB_REJECT_COPY,

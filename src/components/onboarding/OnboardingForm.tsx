@@ -18,6 +18,7 @@ import {
   SelectValue,
   useFocusAfter,
 } from '@acme/ui'
+import { ErrorWords } from '~components/auth/ErrorWords'
 import {
   EMPLOYMENT_STATUS_LABELS,
   EMPLOYMENT_STATUSES,
@@ -35,7 +36,7 @@ import {
   type OnboardingDraftInput,
 } from '~domain/onboarding/answers'
 import { api } from '~lib/api/client'
-import { errorMessage, isApiError } from '~lib/api/errors'
+import { isApiError } from '~lib/api/errors'
 import {
   createIdempotencyKeys,
   sendWithIdempotencyKey,
@@ -255,7 +256,7 @@ export function OnboardingForm({
       id={ANSWERS_ANCHOR}
       noValidate
       aria-label="Your answers"
-      className="flex scroll-mt-24 flex-col gap-5"
+      className="flex scroll-mt-24 flex-col gap-6"
       onSubmit={(event: FormEvent) => {
         event.preventDefault()
         void run('sent')
@@ -405,7 +406,7 @@ export function OnboardingForm({
 
       {failed && Object.keys(fieldErrors).length === 0 && (
         <p role="alert" className="text-body-sm text-danger-100">
-          {errorMessage(failed)}
+          <ErrorWords error={failed} />
         </p>
       )}
 

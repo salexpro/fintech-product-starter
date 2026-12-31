@@ -59,7 +59,7 @@ export function ShareCard({
   return (
     <Card
       padding="none"
-      className="grid gap-x-6 p-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:p-6"
+      className="grid gap-x-6 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:p-6"
     >
       <div className="flex flex-col gap-1">
         {price ? (
@@ -83,7 +83,7 @@ export function ShareCard({
                 {ARROW_OF[change.direction]}
               </span>
               <PriceChange change={change} />{' '}
-              <span className="ml-0.5 text-fg-muted">
+              <span className="ml-1 text-fg-muted">
                 {CHART_RANGE_WORDS[shown]}
               </span>
             </>
@@ -108,7 +108,7 @@ export function ShareCard({
         }
         minHeight="17.5rem"
         loadingLabel="Loading the chart"
-        loading={<Skeleton className="mt-7 h-60 w-full" />}
+        loading={<Skeleton className="mt-8 h-60 w-full" />}
         error={{
           title: 'The chart did not load',
           description: errorMessage(history.error, 'Try again in a moment.'),

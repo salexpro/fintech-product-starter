@@ -254,10 +254,10 @@ describe('DepositForm', () => {
       })
     )
     expect(submit()).toBeDisabled()
-    expect(
-      screen.getByText(
-        'Finish verification first. Until then you cannot move money.'
-      )
-    ).toBeInTheDocument()
+    // The page says it over the form. Here it is for a screen reader
+    expect(submit().closest('fieldset')).toHaveAccessibleDescription(
+      'Finish verification first. Until then you cannot move money.'
+    )
+    expect(screen.queryByRole('note')).toBeNull()
   })
 })

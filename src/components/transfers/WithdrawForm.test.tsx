@@ -224,7 +224,7 @@ describe('WithdrawForm', () => {
     )
   })
 
-  it('fills in with Max what may leave now, and still says what they have', async () => {
+  it('says what can leave now and what cannot yet, and fills the first in with Max', async () => {
     renderWith(
       <WithdrawForm onCreated={vi.fn()} />,
       seededClient({
@@ -232,7 +232,12 @@ describe('WithdrawForm', () => {
         limits: withdrawalRoom({ now: '942.74' }),
       })
     )
-    expect(screen.getByText('2,500.00 USD')).toBeVisible()
+    expect(screen.getByText('942.74 USD').parentElement).toHaveTextContent(
+      'Can leave now 942.74 USD'
+    )
+    expect(
+      screen.getByText(/^Another \$1,557\.26 cannot leave yet\./)
+    ).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: 'Max' }))
     expect(screen.getByLabelText('Amount')).toHaveValue('942.74')
     expect(submit()).toHaveTextContent('Withdraw $942.74')
@@ -310,9 +315,11 @@ describe('WithdrawForm', () => {
       })
     )
     expect(submit()).toBeDisabled()
-    expect(
-      screen.getByText(/Set up an authenticator app first/)
-    ).toBeInTheDocument()
+    // The page says it over the form. Here it is for a screen reader
+    expect(submit().closest('fieldset')).toHaveAccessibleDescription(
+      /Set up an authenticator app first/
+    )
+    expect(screen.queryByRole('note')).toBeNull()
   })
 })
 
@@ -421,7 +428,12 @@ describe('WithdrawForm, to an address', () => {
     })
     renderWith(<WithdrawForm onCreated={vi.fn()} />, client)
     await userEvent.click(screen.getByRole('radio', { name: /To an address/ }))
-    expect(screen.getByText('25.00 ACUSD')).toBeVisible()
+    expect(screen.getByText('9.50 ACUSD').parentElement).toHaveTextContent(
+      'Can leave now 9.50 ACUSD'
+    )
+    expect(
+      screen.getByText('Another 15.50 ACUSD cannot leave yet.')
+    ).toBeVisible()
     await userEvent.click(screen.getByRole('button', { name: 'Max' }))
     expect(submit()).toHaveTextContent('Send 9.50 ACUSD')
   })

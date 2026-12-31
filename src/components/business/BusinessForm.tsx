@@ -18,6 +18,7 @@ import {
   Typography,
   useFocusAfter,
 } from '@acme/ui'
+import { ErrorWords } from '~components/auth/ErrorWords'
 import type { KybChangeRequest } from '~domain/business/application'
 import {
   AUTHORITIES,
@@ -46,7 +47,7 @@ import {
   RESIDENCE_COUNTRY_LABELS,
 } from '~domain/onboarding/answers'
 import { api } from '~lib/api/client'
-import { errorMessage, isApiError } from '~lib/api/errors'
+import { isApiError } from '~lib/api/errors'
 import {
   createIdempotencyKeys,
   sendWithIdempotencyKey,
@@ -64,6 +65,7 @@ import {
   stepErrors,
   stepOfErrors,
   valuesOf,
+  wholePartsOf,
   type BusinessValues,
   type FormStep,
   type HoldingValues,
@@ -175,7 +177,7 @@ function HoldingFields({
   const own = self ? 'your' : 'their'
   return (
     <>
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid gap-6 sm:grid-cols-2">
         <Choice
           label={self ? 'Your share' : 'Their share'}
           error={errors[`${path}.shareBps`]}
@@ -242,8 +244,11 @@ export interface BusinessFormProps {
   application: BusinessApplicationData | null
   /** The share at which a person counts as an owner. */
   thresholdBps: number
-  /** Called once the server took a save or a sending. */
-  onDone: (how: 'saved' | 'sent') => Promise<void>
+  /**
+   * Called once the server took a save or a sending. `kept` is the save
+   * behind Next, which the applicant did not ask for.
+   */
+  onDone: (how: 'kept' | 'saved' | 'sent') => Promise<void>
 }
 
 /**
@@ -252,8 +257,10 @@ export interface BusinessFormProps {
  * from a made-up register, so nothing about a real one is typed.
  *
  * A step is checked when the applicant goes on, and all of them on the
- * sending. Save for later keeps the parts answered so far. The answer of
- * the server is what the page shows next: `onDone` reads it.
+ * sending. Going on also saves what is whole, behind the next step, so a
+ * reload or the browser's Back loses no finished step. Save for later
+ * keeps the parts answered so far. The answer of the server is what the
+ * page shows next: `onDone` reads it.
  */
 export function BusinessForm({
   name,
@@ -274,23 +281,33 @@ export function BusinessForm({
     save: createIdempotencyKeys<BusinessDraftInput>(),
     send: createIdempotencyKeys<BusinessDetailsInput>(),
   }))
+  // The saves behind Next go one after the other, so the last one stands
+  const keeping = useRef(Promise.resolve())
+  /** What the server holds, or null to read it off the application. */
+  const kept = useRef<string | null>(null)
   const form = useRef<HTMLFormElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const focusAfter = useFocusAfter()
 
+  const putDraft = (body: BusinessDraftInput) =>
+    sendWithIdempotencyKey(keys.save, body, (header) =>
+      api.PUT('/api/v1/business/draft', { params: { header }, body })
+    )
   const save = useMutation({
     ...writePolicy('saveBusinessDraft'),
-    mutationFn: (body: BusinessDraftInput) =>
-      sendWithIdempotencyKey(keys.save, body, (header) =>
-        api.PUT('/api/v1/business/draft', { params: { header }, body })
-      ),
+    mutationFn: async (body: BusinessDraftInput) => {
+      await keeping.current
+      return putDraft(body)
+    },
   })
   const send = useMutation({
     ...writePolicy('submitBusiness'),
-    mutationFn: (body: BusinessDetailsInput) =>
-      sendWithIdempotencyKey(keys.send, body, (header) =>
+    mutationFn: async (body: BusinessDetailsInput) => {
+      await keeping.current
+      return sendWithIdempotencyKey(keys.send, body, (header) =>
         api.POST('/api/v1/business/submit', { params: { header }, body })
-      ),
+      )
+    },
   })
   const { guard, inFlight } = useSubmitGuard()
   const busy = inFlight || save.isPending || send.isPending
@@ -351,11 +368,32 @@ export function BusinessForm({
       save.reset()
       send.reset()
       try {
-        if (how === 'saved') await save.mutateAsync(built.request)
-        else await send.mutateAsync(built.request as BusinessDetailsInput)
+        if (how === 'saved') {
+          await save.mutateAsync(built.request)
+          kept.current = JSON.stringify(wholePartsOf(values))
+        } else await send.mutateAsync(built.request as BusinessDetailsInput)
         await onDone(how)
       } catch (error) {
         if (isApiError(error)) refuse({ ...error.fieldErrors })
+      }
+    })
+  }
+
+  /** Saves what is whole, if it changed. The next step does not wait. */
+  const keep = () => {
+    const request = wholePartsOf(values)
+    const body = JSON.stringify(request)
+    const before =
+      kept.current ?? JSON.stringify(wholePartsOf(valuesOf(application)))
+    if (body === before) return
+    kept.current = body
+    keeping.current = keeping.current.then(async () => {
+      try {
+        await putDraft(request)
+        void onDone('kept')
+      } catch {
+        // The next save or the sending carries it all, and says what is wrong
+        kept.current = null
       }
     })
   }
@@ -365,6 +403,7 @@ export function BusinessForm({
     if (step === 'people') return void attempt('sent')
     const found = stepErrors(step, values)
     if (Object.keys(found).length > 0) return refuse(found)
+    keep()
     goTo(FORM_STEPS[at + 1])
   }
 
@@ -378,7 +417,7 @@ export function BusinessForm({
       id={BUSINESS_FORM_ANCHOR}
       noValidate
       aria-label="Business application"
-      className="flex scroll-mt-24 flex-col gap-5"
+      className="flex scroll-mt-24 flex-col gap-6"
       onSubmit={onSubmit}
     >
       <div className="flex flex-col gap-1">
@@ -458,9 +497,9 @@ export function BusinessForm({
           {values.people.map((person, index) => (
             <fieldset
               key={person.key}
-              className="flex min-w-0 flex-col gap-5 rounded-card border border-border p-4"
+              className="flex min-w-0 flex-col gap-6 border-t border-border pt-4"
             >
-              <legend className="px-1 text-label text-fg">
+              <legend className="pr-2 text-label text-fg">
                 Person {index + 1}
               </legend>
               <Choice
@@ -564,7 +603,13 @@ export function BusinessForm({
 
       {failed && Object.keys(errors).length === 0 && (
         <p role="alert" className="text-body-sm text-danger-100">
-          {errorMessage(failed)}
+          <ErrorWords error={failed} />
+        </p>
+      )}
+
+      {step === 'company' && application === null && (
+        <p className="text-body-sm text-fg-muted">
+          Next saves this as a business account. That cannot change later.
         </p>
       )}
 

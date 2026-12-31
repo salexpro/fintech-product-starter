@@ -1,7 +1,6 @@
 'use client'
 
 import { ArrowRight } from 'lucide-react'
-import Link from 'next/link'
 import { useRef, useState, type ReactNode } from 'react'
 
 import {
@@ -12,12 +11,13 @@ import {
   CardTitle,
   useFocusAfter,
 } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 
 /**
  * The first question of onboarding: who the account is for. A person
  * goes on here, and a business has a page of its own. Asking changes
- * nothing. The first save decides, and it cannot be undone, which the
- * card says.
+ * nothing. The first save decides, which for a business is the first Next,
+ * and it cannot be undone, which the card says.
  */
 export function ApplyingFor({ children }: { children: ReactNode }) {
   const [myself, setMyself] = useState(false)
@@ -36,7 +36,7 @@ export function ApplyingFor({ children }: { children: ReactNode }) {
         <CardTitle as="h2">Who is this account for?</CardTitle>
         <CardDescription>
           An account is for one or the other, and cannot change once you have
-          saved an application. For both, use two sign-ins.
+          started an application. For both, use two sign-ins.
         </CardDescription>
       </CardHeader>
       <div className="flex flex-col gap-2 sm:flex-row">

@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 
+import { useHydrated } from '@acme/ui'
 import {
   INELIGIBLE_REASON_COPY,
   type Action,
@@ -54,14 +55,17 @@ export const CAPABILITY_UNKNOWN_MESSAGE =
  * them if it is not.
  *
  * It fails closed. While the answer is unknown, or could not be loaded,
- * the action is not allowed.
+ * the action is not allowed. Neither is it until the page is live, although
+ * the answer comes with it: a form that is open in the server's HTML could
+ * be sent by the browser itself, past all that the page does on a submit.
  */
 export function useCapability(action: Action): CapabilityState {
   const { data, isPending, isError } = useCapabilities()
+  const isLive = useHydrated()
   const capability = data?.capabilities[action]
 
   if (capability?.allowed) {
-    return { allowed: true, pending: false, reason: null, message: null }
+    return { allowed: isLive, pending: !isLive, reason: null, message: null }
   }
   if (capability) {
     return {

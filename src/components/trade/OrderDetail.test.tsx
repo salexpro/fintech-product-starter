@@ -153,6 +153,22 @@ describe('OrderDetail', () => {
     ])
   })
 
+  it('says what is still set aside once a part has filled', () => {
+    renderDetail({
+      order: order({
+        state: 'partially_filled',
+        displayState: 'partially_filled',
+        filledQuantity: '1.000000',
+        filledAmount: '128.50',
+      }),
+      fills: [{ ...fill, quantity: '1.000000', amount: '128.50' }],
+    })
+    // $261.94 less what the fill cost
+    expect(screen.getByText('Set aside').parentElement).toHaveTextContent(
+      '$133.44'
+    )
+  })
+
   it('shows a filled order with its fill, and loads the balances again', () => {
     const { invalidate } = renderDetail({
       order: order({

@@ -100,7 +100,7 @@ export function BackupCodeForm({
 
   return (
     <AuthCard title="Sign in with a backup code">
-      <form noValidate className="flex flex-col gap-5" onSubmit={submit}>
+      <form noValidate className="flex flex-col gap-6" onSubmit={submit}>
         <BackupCodeField
           takesFocus
           value={code}

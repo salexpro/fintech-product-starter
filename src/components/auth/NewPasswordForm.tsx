@@ -70,7 +70,7 @@ const readChange = (): Changed | null => {
 function PasswordChanged({ isAppOn }: { isAppOn: boolean }) {
   return (
     <AuthCard title="Your password is changed">
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-6">
         <p role="status" className="text-body">
           Every other session has ended. The link you came with has done its
           work.
@@ -99,7 +99,7 @@ function PasswordChanged({ isAppOn }: { isAppOn: boolean }) {
 /** The link was used, is too old, or was cut in two by a mail program. */
 function DeadLink() {
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       <p role="alert" className="text-body">
         This link does not work any more. A link works once, and not for long.
       </p>
@@ -234,7 +234,7 @@ export function NewPasswordForm({ holdHours }: { holdHours: number }) {
   }
 
   return card(
-    <form noValidate className="flex flex-col gap-5" onSubmit={submit}>
+    <form noValidate className="flex flex-col gap-6" onSubmit={submit}>
       <Field
         label="New password"
         hint={`At least ${PASSWORD_MIN_LENGTH} characters.`}

@@ -110,15 +110,15 @@ function expectTabsWithPanels() {
 }
 
 describe('ConvertForm', () => {
-  it('names the demo cap in the hint in demo mode, and nothing otherwise', () => {
+  it('names the limits in the hint, and the demo cap as the largest in demo mode', () => {
     const { unmount } = renderForm({ demoCaps: true })
     expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
-      'One dollar is one ACUSD. Whole cents only. At most $2,000.00 per conversion in the demo.'
+      'From $1.00 to $2,000.00 per conversion in the demo. One dollar is one ACUSD, in whole cents.'
     )
     unmount()
     renderForm()
     expect(screen.getByLabelText('Amount')).toHaveAccessibleDescription(
-      'One dollar is one ACUSD. Whole cents only.'
+      'From $1.00 to $100,000.00 per conversion. One dollar is one ACUSD, in whole cents.'
     )
   })
 
@@ -274,6 +274,12 @@ describe('ConvertForm', () => {
     expect(button()).toHaveAccessibleDescription(
       'Your account is paused. You can see everything and move nothing. Contact support.'
     )
+    // On screen the line over the page says it, and nothing here repeats it
+    expect(
+      screen.getByText(
+        'Your account is paused. You can see everything and move nothing. Contact support.'
+      )
+    ).toHaveClass('sr-only')
   })
 
   it('loads the balances again after a 409 for missing money, and says it once', async () => {

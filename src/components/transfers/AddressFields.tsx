@@ -15,7 +15,7 @@ import {
 } from '@acme/ui'
 import { useDemoCaps } from '~components/demo/demo-caps'
 import { RoomNote } from '~components/limits/RoomNote'
-import { useMostNow } from '~components/limits/use-room'
+import { useCanLeave, useMostNow } from '~components/limits/use-room'
 import { demoTransferHint } from '~domain/demo/limits'
 import { ASSETS } from '~domain/money/assets'
 import { describeDestination } from '~domain/transfers/destinations'
@@ -61,6 +61,7 @@ export function AddressFields({
   const destinations = useQuery(destinationsQueryOptions)
   const demoCaps = useDemoCaps()
   const mostNow = useMostNow('withdrawal', 'ACUSD', available)
+  const canLeave = useCanLeave('ACUSD', available)
   const list = destinations.data?.destinations ?? []
   const none = destinations.isSuccess && list.length === 0
   const addressError =
@@ -75,7 +76,7 @@ export function AddressFields({
   const amountError = errors.amount ?? pasteNote
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       <Field
         label="Amount"
         hint={
@@ -84,7 +85,12 @@ export function AddressFields({
               ? demoTransferHint('withdrawal', 'ACUSD')
               : limitsHint('withdrawal', 'ACUSD')}
             {!amountError && (
-              <RoomNote kind="withdrawal" asset="ACUSD" amount={amount} />
+              <RoomNote
+                kind="withdrawal"
+                asset="ACUSD"
+                amount={amount}
+                available={canLeave && available}
+              />
             )}
           </>
         }
@@ -106,9 +112,9 @@ export function AddressFields({
           currency={acusd.code}
           currencyKind={acusd.kind}
           maxDecimals={acusd.scale}
-          available={available}
+          available={canLeave ?? available}
+          availableLabel={canLeave === undefined ? undefined : 'Can leave now'}
           maxAmount={mostNow}
-          availableLabel={available === undefined ? undefined : 'Available'}
           disabled={disabled}
           placeholder="0.00"
         />

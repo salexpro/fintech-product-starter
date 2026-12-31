@@ -143,7 +143,7 @@ describe('OrderForm', () => {
   it('names the demo cap on shares in demo mode, and nothing otherwise', () => {
     const { unmount } = renderForm({ demoCaps: true })
     expect(sharesField()).toHaveAccessibleDescription(
-      'At most 25 shares per order in the demo.'
+      /At most 25 shares per order in the demo\.$/
     )
     unmount()
     renderForm()
@@ -173,8 +173,18 @@ describe('OrderForm', () => {
       unmount()
       return value
     }
-    expect(await max(false)).toBe('40.500000')
-    expect(await max(true)).toBe('25.000000')
+    expect(await max(false)).toBe('40.50')
+    expect(await max(true)).toBe('25.00')
+  })
+
+  it('says the cash there is to buy with, and the shares there are to sell', async () => {
+    renderForm({ dollars: '1234.50', shares: '3.000000' })
+    expect(sharesField()).toHaveAccessibleDescription('Available 1,234.50 USD')
+    await userEvent.click(screen.getByRole('tab', { name: 'Sell' }))
+    expect(screen.queryByText(/USD$/)).toBeNull()
+    expect(screen.getByText(/^You can sell/)).toHaveTextContent(
+      'You can sell 3.00 ACME'
+    )
   })
 
   it('renders the panel of each side under its tab', async () => {
@@ -293,6 +303,19 @@ describe('OrderForm', () => {
     expect(button()).toHaveTextContent('Buy ACME')
     expect(quoteReads).toBe(2)
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('leaves it to the line over the page to say that the account is paused', async () => {
+    renderForm({
+      facts: {
+        customer: { status: 'restricted', verifiedAt: new Date() },
+        secondFactor: true,
+      },
+    })
+    const reason = await screen.findByText(
+      'Your account is paused. You can see everything and move nothing. Contact support.'
+    )
+    expect(reason).toHaveClass('sr-only')
   })
 
   it('is closed, with the reason, for an account that may not trade', async () => {

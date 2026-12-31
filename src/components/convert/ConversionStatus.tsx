@@ -28,10 +28,11 @@ import {
   type ConversionDisplayState,
 } from '~domain/conversions/conversion'
 import { StaleNotice } from '~components/trade/StaleNotice'
+import { useEndsHere } from '~components/app/use-ends-here'
 import { errorMessage } from '~lib/api/errors'
 import { showsLoadError } from '~lib/api/polling'
 
-import { conversionQueryOptions, recentConversionsQueryKey } from './queries'
+import { conversionQueryOptions, conversionsListQueryKey } from './queries'
 import type { ApiConversion, ApiTimelineEntry } from './types'
 
 const PILL_OF: Record<ConversionDisplayState, StatusPillStatus> = {
@@ -106,7 +107,7 @@ export function ConversionSummary({
     <AmountDisplay value={conversion.usdAmount} symbol="$" />
   )
   return (
-    <Card padding="none" className="gap-4 p-5 sm:p-6">
+    <Card padding="none" className="gap-4 p-4 sm:p-6">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle
@@ -178,13 +179,14 @@ export function ConversionStatus({
   const state = conversion.data?.conversion.state
   const final = state !== undefined && isConversionFinal(state)
 
+  useEndsHere(state && isConversionFinal(state))
   const refreshed = useRef<string | null>(null)
   useEffect(() => {
     if (!final || refreshed.current === conversionId) return
     refreshed.current = conversionId
     void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
     void queryClient.invalidateQueries({ queryKey: portfolioQueryKey })
-    void queryClient.invalidateQueries({ queryKey: recentConversionsQueryKey })
+    void queryClient.invalidateQueries({ queryKey: conversionsListQueryKey })
   }, [final, conversionId, queryClient])
 
   return (

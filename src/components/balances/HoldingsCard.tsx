@@ -1,7 +1,6 @@
 'use client'
 
 import { WalletMinimal } from 'lucide-react'
-import Link from 'next/link'
 
 import {
   AmountDisplay,
@@ -12,6 +11,7 @@ import {
   ContentState,
   Skeleton,
 } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import {
   changeOf,
   gainOnCost,
@@ -64,7 +64,7 @@ function HoldingRow({ position }: { position: ApiPosition }) {
       {/* Takes the room the figures leave, and is cut before they are */}
       <th
         scope="row"
-        className="h-15 w-full max-w-0 py-2.5 pr-3 pl-5 text-left font-normal sm:pl-6"
+        className="h-15 w-full max-w-0 py-2 pr-3 pl-4 text-left font-normal sm:pl-6"
       >
         <span className="flex items-center gap-3">
           <AssetMark
@@ -121,7 +121,7 @@ function HoldingRow({ position }: { position: ApiPosition }) {
           </span>
         )}
       </td>
-      <td className="pr-5 pl-3 text-right whitespace-nowrap sm:pr-6">
+      <td className="pr-4 pl-3 text-right whitespace-nowrap sm:pr-6">
         <span className="flex flex-col items-end">
           {value === null ? (
             <span className="text-body-sm text-fg-muted">No price now</span>
@@ -167,7 +167,7 @@ export function HoldingsCard({ className }: { className?: string }) {
   const rows = portfolio.data?.positions.filter(isShown) ?? []
   return (
     <Card padding="none" className={cn('overflow-hidden', className)}>
-      <CardTitle as="h2" className="px-5 pt-5 pb-3 sm:px-6">
+      <CardTitle as="h2" className="px-4 py-4 sm:px-6">
         What you hold
       </CardTitle>
       <ContentState
@@ -183,7 +183,7 @@ export function HoldingsCard({ className }: { className?: string }) {
         minHeight="12rem"
         loadingLabel="Loading what you hold"
         loading={
-          <div className="flex flex-col gap-3 px-5 pb-6 sm:px-6">
+          <div className="flex flex-col gap-3 px-4 pb-6 sm:px-6">
             {Array.from({ length: 3 }, (_, index) => (
               <Skeleton key={index} className="h-12 w-full" />
             ))}

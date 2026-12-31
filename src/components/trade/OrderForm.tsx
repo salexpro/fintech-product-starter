@@ -23,6 +23,7 @@ import {
   type PasteRefusal,
 } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
+import { ErrorWords } from '~components/auth/ErrorWords'
 import { useCapability } from '~components/auth/use-capabilities'
 import {
   balancesQueryKey,
@@ -53,7 +54,7 @@ import {
   type OrderType,
 } from '~domain/orders/order'
 import { api } from '~lib/api/client'
-import { errorMessage, isApiError } from '~lib/api/errors'
+import { isApiError } from '~lib/api/errors'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
 import { showsLoadError } from '~lib/api/polling'
 import { writePolicy } from '~lib/api/query-policy'
@@ -210,10 +211,8 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
   })
   const estimate = orderEstimate(values, { symbol, quotePrice })
   const fieldErrors = fieldErrorsOf(place.error)
-  const formError =
-    place.isError && Object.keys(fieldErrors).length === 0
-      ? errorMessage(place.error)
-      : null
+  const failure =
+    place.isError && Object.keys(fieldErrors).length === 0 ? place.error : null
 
   const change = (patch: Partial<OrderFormValues>) => {
     if (place.isError) place.reset()
@@ -253,6 +252,12 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
     (balance) => balance.asset.code === symbol
   )
   const sellable = values.side === 'sell' ? held?.available : undefined
+  // An asset the customer never held is not listed: they have none
+  const cash =
+    values.side === 'buy' && balances.data
+      ? (balances.data.balances.find(({ asset }) => asset.code === 'USD')
+          ?.available ?? '0.00')
+      : undefined
 
   // What sits under the Buy and Sell tabs
   const panel = (
@@ -277,7 +282,25 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
 
       <Field
         label="Shares"
-        hint={demoCaps ? DEMO_ORDER_HINT : undefined}
+        hint={
+          cash || demoCaps ? (
+            <>
+              {cash && (
+                <span className="block text-fg-muted">
+                  Available{' '}
+                  <AmountDisplay
+                    value={cash}
+                    currency="USD"
+                    minDecimals={2}
+                    maxDecimals={2}
+                    className="text-fg"
+                  />
+                </span>
+              )}
+              {demoCaps && DEMO_ORDER_HINT}
+            </>
+          ) : undefined
+        }
         error={errorOf('quantity')}
       >
         <AmountInput
@@ -351,24 +374,25 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
       <ActionGate action="trade" hint="none">
         <OrderButton
           view={view}
+          isReasonAbove={trade.reason === 'ACCOUNT_RESTRICTED'}
           onRetry={() => failed.forEach((query) => void query.refetch())}
         />
       </ActionGate>
-      {formError && (
+      {failure && (
         <p role="alert" className="text-body-sm text-danger-100">
-          {formError}
+          <ErrorWords error={failure} />
         </p>
       )}
     </>
   )
 
   return (
-    <Card padding="none" className="gap-4 p-5 sm:p-6">
+    <Card padding="none" className="gap-4 p-4 sm:p-6">
       <form
         ref={form}
         noValidate
         onSubmit={submit}
-        className="flex flex-col gap-5"
+        className="flex flex-col gap-6"
       >
         <Tabs
           value={values.side}
@@ -388,7 +412,7 @@ export function OrderForm({ symbol }: { symbol: InstrumentSymbol }) {
             <TabsContent
               key={side}
               value={side}
-              className="mt-5 flex flex-col gap-5"
+              className="mt-6 flex flex-col gap-6"
             >
               {panel}
             </TabsContent>

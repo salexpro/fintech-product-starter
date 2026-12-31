@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import type { ReactNode, Ref } from 'react'
 
@@ -11,6 +10,7 @@ import {
   CardTitle,
   LoadingSpinner,
 } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import {
   CUSTOMER_DECLINE_REASON_COPY,
   type CustomerDeclineReason,

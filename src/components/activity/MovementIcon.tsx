@@ -17,8 +17,8 @@ const ICON_OF: Record<MovementDirection, LucideIcon> = {
 }
 
 /**
- * The round icon in front of a movement. It is beside the words and the
- * sign that say the same, so a screen reader does not hear it.
+ * The icon in front of a movement. It is beside the words and the sign that
+ * say the same, so a screen reader does not hear it.
  */
 export function MovementIcon({
   direction,
@@ -32,10 +32,8 @@ export function MovementIcon({
     <span
       aria-hidden
       className={cn(
-        'grid size-9 shrink-0 place-items-center rounded-pill [&_svg]:size-4.5',
-        direction === 'in'
-          ? 'bg-brand-subtle text-brand-fg'
-          : 'bg-surface-muted text-fg-muted',
+        'grid shrink-0 place-items-center [&_svg]:size-5',
+        direction === 'in' ? 'text-brand-fg' : 'text-fg-muted',
         className
       )}
     >

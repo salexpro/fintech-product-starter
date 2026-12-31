@@ -14,6 +14,7 @@ import {
   useFocusAfter,
 } from '@acme/ui'
 import { capabilitiesQueryKey } from '~components/auth/use-capabilities'
+import { useEndsHere } from '~components/app/use-ends-here'
 import { NO_OWNER_REASON_LABELS } from '~domain/business/details'
 import {
   BUSINESS_STATUS_COPY,
@@ -129,6 +130,8 @@ export function BusinessFlow({
 
   // What the customer may do follows from the verification
   const approved = view.status === 'approved'
+  // The other pages say what is still to do, drawn on the server
+  useEndsHere(approved)
   useEffect(() => {
     if (approved) {
       void queryClient.invalidateQueries({ queryKey: capabilitiesQueryKey })
@@ -180,6 +183,7 @@ export function BusinessFlow({
             onDone={async (how) => {
               const { data } = await query.refetch()
               if (data) heard.current = data.status
+              if (how === 'kept') return
               setStartingAgain(false)
               if (how === 'sent') focusAfter(heading)
               announce(

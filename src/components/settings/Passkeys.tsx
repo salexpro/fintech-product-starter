@@ -26,7 +26,9 @@ import {
   StepUpButton,
   useAnnounce,
   useFocusAfter,
+  useHydrated,
 } from '@acme/ui'
+import { ErrorWords } from '~components/auth/ErrorWords'
 import { MAX_PASSKEYS, PASSKEY_NAME_MAX } from '~domain/passkeys/passkey'
 import { $api, api } from '~lib/api/client'
 import { errorMessage } from '~lib/api/errors'
@@ -60,6 +62,19 @@ const passkeysQueryOptions = $api.queryOptions(
 )
 
 const dateFormat = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' })
+const serverDateFormat = new Intl.DateTimeFormat('en-US', {
+  dateStyle: 'medium',
+  timeZone: 'UTC',
+})
+
+/**
+ * A day. The server does not know the zone of the reader, so it writes the
+ * day in UTC, and the browser writes its own once the page is live.
+ */
+function Day({ at }: { at: string }) {
+  const format = useHydrated() ? dateFormat : serverDateFormat
+  return <time dateTime={at}>{format.format(new Date(at))}</time>
+}
 
 /** After a change: the list, and the ways the step-up dialog offers. */
 function useReload() {
@@ -131,7 +146,9 @@ function RenameForm({
         className="min-w-48 flex-1"
         error={
           rename.isError ? (
-            <span role="alert">{errorMessage(rename.error)}</span>
+            <span role="alert">
+              <ErrorWords error={rename.error} />
+            </span>
           ) : undefined
         }
       >
@@ -223,12 +240,12 @@ function PasskeyRow({
         />
       ) : (
         <>
-          <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="flex min-w-0 flex-col gap-1">
             <span className="text-body-sm font-medium [overflow-wrap:anywhere] text-fg">
               {passkey.name}
             </span>
             <span className="text-caption text-fg-muted">
-              Added {dateFormat.format(new Date(passkey.createdAt))}.{' '}
+              Added <Day at={passkey.createdAt} />.{' '}
               {passkey.synced
                 ? 'Synced between your devices.'
                 : 'On one device.'}
@@ -259,7 +276,7 @@ function PasskeyRow({
       )}
       {remove.isError && !isStepUpCancelled(remove.error) && (
         <p role="alert" className="w-full text-caption text-danger-100">
-          {errorMessage(remove.error)}
+          <ErrorWords error={remove.error} />
         </p>
       )}
       <ConfirmDialog
@@ -307,6 +324,8 @@ export function Passkeys({
   const passkeys = useQuery(passkeysQueryOptions)
   const list = passkeys.data?.passkeys ?? []
   const supported = usePasskeySupport(canAdd)
+  // The server cannot know, so it does not say that there are none
+  const isLive = useHydrated()
   const [optionKeys] = useState(() =>
     createIdempotencyKeys<Record<string, never>>()
   )
@@ -424,7 +443,7 @@ export function Passkeys({
           Set up an authenticator app first. Its code protects adding a passkey,
           and it is your way in if you lose one.
         </p>
-      ) : !supported ? (
+      ) : isLive && !supported ? (
         <p className="text-body-sm text-fg-muted">
           This browser has no passkeys, so none can be added here.
         </p>

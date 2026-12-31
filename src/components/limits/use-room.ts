@@ -3,9 +3,15 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { useHydrated } from '@acme/ui'
+import { useCapability } from '~components/auth/use-capabilities'
 import { useDemoCaps } from '~components/demo/demo-caps'
 import { demoTransferCap } from '~domain/demo/limits'
-import { roomLine, roomRefusal, type RoomWordsInput } from '~domain/limits/copy'
+import {
+  restLine,
+  roomLine,
+  roomRefusal,
+  type RoomWordsInput,
+} from '~domain/limits/copy'
 import { ASSETS } from '~domain/money/assets'
 import { atMost, parseDecimal } from '~domain/money/decimal'
 import { inDollars } from '~domain/money/dollars'
@@ -56,6 +62,11 @@ export interface RoomNow {
   /** "You can send $942.74 now. $500.00 more from December 29." */
   line: string
   /**
+   * What of a balance, in minor units, cannot leave yet, and from when it
+   * can. Null when all of it can.
+   */
+  restOf: (has: bigint) => string | null
+  /**
    * What to say of an amount, in minor units, that there is no room for.
    * Null for one there is room for.
    */
@@ -81,8 +92,26 @@ export function useRoom(
     // A limit is said when somebody meets it. That nothing leaves at all is
     // said before they have typed a word
     line: stop === 'RECOVERY_HOLD' ? roomRefusal(words) : roomLine(words),
+    restOf: (has) => restLine(words, has),
     refusalFor: (units) => (units > now ? roomRefusal(words) : null),
   }
+}
+
+/**
+ * What can leave now of what the customer has, for the line under the amount
+ * of a withdrawal. A decimal string, and undefined while it is not known, and
+ * for somebody who may send nothing at all, such as from a paused account.
+ */
+export function useCanLeave(
+  asset: TransferAsset,
+  available: string | undefined
+): string | undefined {
+  const room = useRoom('withdrawal', asset)
+  const isClosed = useCapability('withdraw').reason !== null
+  if (!room || isClosed || available === undefined) return undefined
+  return room.most === null
+    ? available
+    : atMost(available, ASSETS[asset].scale, [room.most])
 }
 
 /** The most one transfer may be, as the hint of the field says it. */

@@ -2,7 +2,6 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { SearchX } from 'lucide-react'
-import Link from 'next/link'
 import { useEffect } from 'react'
 
 import {
@@ -18,10 +17,12 @@ import {
   Skeleton,
   Timeline,
 } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { Columns } from '~components/app/Columns'
 import { stepTime, When } from '~components/app/When'
 import { balancesQueryKey } from '~components/balances/balances-query'
 import { portfolioQueryKey } from '~components/balances/portfolio-queries'
+import { useEndsHere } from '~components/app/use-ends-here'
 import { displayCopyFor } from '~domain/transfers/display'
 import {
   FAILURE_ACTION_LABELS,
@@ -223,6 +224,7 @@ export function TransferStatusView({
     isApiError(query.error) &&
     query.error.status === 404
 
+  useEndsHere(transfer?.final)
   useEffect(() => {
     if (!final) return
     void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
@@ -276,7 +278,7 @@ export function TransferStatusView({
       {transfer && query.data && (
         <Columns
           aside={
-            <Card padding="none" className="gap-5 p-5 sm:p-6">
+            <Card padding="none" className="gap-4 p-4 sm:p-6">
               <CardTitle as="h2">Steps</CardTitle>
               <Timeline
                 steps={transferSteps(transfer, query.data.timeline)}
@@ -285,7 +287,7 @@ export function TransferStatusView({
             </Card>
           }
         >
-          <Card padding="none" className="gap-5 p-5 sm:p-6">
+          <Card padding="none" className="gap-4 p-4 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-4">
                 <TransferIcon kind={transfer.kind} />
@@ -301,7 +303,7 @@ export function TransferStatusView({
             <div aria-live="polite">
               <Explanation transfer={transfer} waits={waitsUntil !== null} />
             </div>
-            <InfoList className="border-t border-border pt-5">
+            <InfoList className="border-t border-border pt-4">
               {transfer.fundingSource && (
                 <InfoRow
                   label={transfer.kind === 'deposit' ? 'From' : 'To'}
@@ -314,7 +316,7 @@ export function TransferStatusView({
                   value={
                     // The whole address, so a person can check every
                     // character of where the money went
-                    <span className="flex flex-col items-end gap-0.5">
+                    <span className="flex flex-col items-end gap-1">
                       <span>{transfer.destination.label}</span>
                       <span className="font-mono text-caption [overflow-wrap:anywhere] text-fg-muted">
                         {transfer.destination.address}

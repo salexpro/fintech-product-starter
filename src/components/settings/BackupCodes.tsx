@@ -4,9 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { ContentState, Skeleton, StepUpButton } from '@acme/ui'
+import { ErrorWords } from '~components/auth/ErrorWords'
 import { BACKUP_CODE_COUNT } from '~domain/recovery/backup-codes'
 import { $api } from '~lib/api/client'
-import { errorMessage } from '~lib/api/errors'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
 import { readPolicy, writePolicy } from '~lib/api/query-policy'
 import { isStepUpCancelled } from '~lib/auth/step-up-ui'
@@ -94,13 +94,13 @@ export function BackupCodes() {
           New codes end the ones you have.
         </p>
       )}
-      <p aria-live="polite" className="text-body-sm text-fg-muted">
+      <p aria-live="polite" className="text-body-sm text-fg-muted empty:-mt-3">
         {cancelled && 'Nothing was changed.'}
         {isLost && 'The new codes got lost on the way. Make them once more.'}
       </p>
       {renew.isError && !cancelled && (
         <p role="alert" className="text-body-sm text-danger-100">
-          {errorMessage(renew.error)}
+          <ErrorWords error={renew.error} />
         </p>
       )}
     </div>

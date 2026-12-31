@@ -11,11 +11,12 @@ import {
   useFocusAfter,
 } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
+import { ErrorWords } from '~components/auth/ErrorWords'
 import { useDemoCaps } from '~components/demo/demo-caps'
 import { limitsQueryKey } from '~components/limits/limits-query'
 import { useRoom } from '~components/limits/use-room'
 import { api } from '~lib/api/client'
-import { errorMessage, isApiError } from '~lib/api/errors'
+import { isApiError } from '~lib/api/errors'
 import {
   createIdempotencyKeys,
   sendWithIdempotencyKey,
@@ -114,11 +115,11 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
     ? deposit.error.fieldErrors
     : {}
   const errors = { ...serverErrors, ...checkErrors }
-  const formError =
+  const failure =
     deposit.error &&
     (!isApiError(deposit.error) ||
       Object.keys(deposit.error.fieldErrors).length === 0)
-      ? errorMessage(deposit.error)
+      ? deposit.error
       : null
   const busy = inFlight || deposit.isPending || deposit.isSuccess
 
@@ -148,7 +149,7 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
         void guard(() => deposit.mutateAsync(parsed.data)).catch(focusOnProblem)
       }}
     >
-      <ActionGate action="deposit">
+      <ActionGate action="deposit" hint="above">
         <div className="flex flex-col gap-6">
           <TransferFields
             kind="deposit"
@@ -165,9 +166,9 @@ export function DepositForm({ onCreated }: TransferFormProps = {}) {
             errors={errors}
             disabled={busy}
           />
-          {formError && (
+          {failure && (
             <p role="alert" className="text-body-sm text-danger-100">
-              {formError}
+              <ErrorWords error={failure} />
             </p>
           )}
           <Button type="submit" size="lg" fullWidth loading={busy}>

@@ -15,6 +15,7 @@ import {
 } from '~lib/api/polling'
 import { readPolicy } from '~lib/api/query-policy'
 
+import { TRANSFERS_PER_PAGE } from './list-size'
 import {
   bodyOf,
   newestMovingOf,
@@ -31,13 +32,11 @@ import {
 import { TransferStatusPill } from './TransferStatusPill'
 import { StaleNotice } from './TransferStatusView'
 
-const PAGE_SIZE = 20
-
 /** One page of the list, after the cursor given, or the first. */
 async function fetchPage(cursor: string | null): Promise<TransferPage> {
   const { data } = await api.GET('/api/v1/transfers', {
     params: {
-      query: { limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) },
+      query: { limit: TRANSFERS_PER_PAGE, ...(cursor ? { cursor } : {}) },
     },
   })
   return bodyOf(data)
@@ -129,9 +128,9 @@ export function TransferList() {
         minHeight="13rem"
         loadingLabel="Loading your transfers"
         loading={
-          <div className="flex flex-col gap-7 px-5 py-4 sm:px-6">
+          <div className="flex flex-col gap-8 px-4 py-4 sm:px-6">
             {Array.from({ length: 5 }, (_, index) => (
-              <Skeleton key={index} className="h-9 w-full" />
+              <Skeleton key={index} className="h-8 w-full" />
             ))}
           </div>
         }
@@ -151,7 +150,7 @@ export function TransferList() {
         }}
       >
         {stale && (
-          <div className="border-b border-border px-5 py-3 sm:px-6">
+          <div className="border-b border-border px-4 py-3 sm:px-6">
             <StaleNotice />
           </div>
         )}
@@ -168,7 +167,7 @@ export function TransferList() {
                 detail={counterpartyOf(transfer)}
                 shortDetail={counterpartyOf(transfer, { short: true })}
                 at={transfer.createdAt}
-                status={<TransferStatusPill state={transfer.state} />}
+                status={<TransferStatusPill quiet state={transfer.state} />}
                 amount={<TransferAmount transfer={transfer} />}
               />
             </li>

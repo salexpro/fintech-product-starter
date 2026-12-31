@@ -14,10 +14,12 @@ export interface ActionGateProps {
   children: ReactNode
   /**
    * Where the reason is shown when the action is not open. `below`
-   * shows the sentence under the controls. `none` shows nothing, for a
-   * caller that places it itself with useCapability.
+   * shows the sentence under the controls. `above` is for a page that says
+   * it over the form already (GateNotice): here it is for a screen reader
+   * alone. `none` shows nothing, for a caller that places it itself with
+   * useCapability.
    */
-  hint?: 'below' | 'none'
+  hint?: 'below' | 'above' | 'none'
   className?: string
 }
 
@@ -45,7 +47,8 @@ export interface ActionGateProps {
  * never disabled, and placed before the controls in the reading order,
  * so a screen reader reaches it first. It is also the description of
  * the fieldset, a group, which a screen reader announces on the way in.
- * On screen it shows under the controls.
+ * On screen it shows under the controls. That the account is paused is said
+ * over every page already, so here it is the description alone.
  *
  * A link is not a form control and stays live, so put the action
  * behind a button.
@@ -54,8 +57,8 @@ export interface ActionGateProps {
  * asks requireCapability on the write itself, and a person who gets
  * past this gate by editing the page is refused there.
  *
- * It fails closed: while the answer is unknown, on the server too, or
- * could not be loaded, the children are disabled.
+ * It fails closed: until the page is live, and while the answer is unknown
+ * or could not be loaded, the children are disabled.
  */
 export function ActionGate({
   action,
@@ -65,7 +68,12 @@ export function ActionGate({
 }: ActionGateProps) {
   const { allowed, pending, reason, message } = useCapability(action)
   const hintId = useId()
-  const shown = hint === 'below' && !allowed && message !== null
+  const says = hint !== 'none' && !allowed ? message : null
+  // Said over every page of the app already (PausedLine). Here it is for a
+  // screen reader alone, on the way into the controls
+  const isOverPage =
+    reason === 'ACCOUNT_RESTRICTED' || (hint === 'above' && reason !== null)
+  const shown = says !== null && !isOverPage
 
   return (
     <div
@@ -84,7 +92,10 @@ export function ActionGate({
         disabled={!allowed}
         aria-busy={pending || undefined}
         aria-describedby={shown ? hintId : undefined}
-        className="m-0 min-w-0 border-0 p-0"
+        aria-description={isOverPage ? (says ?? undefined) : undefined}
+        // Open in a moment, so it looks open. If the moment gets long, it does
+        // not: a form that takes no press has to look like one
+        className="m-0 min-w-0 border-0 p-0 aria-busy:animate-closed-late"
       >
         {children}
       </fieldset>

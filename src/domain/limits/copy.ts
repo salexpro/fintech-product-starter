@@ -97,6 +97,30 @@ export function roomLine(input: RoomWordsInput): string {
     : line
 }
 
+/**
+ * What of a balance cannot leave yet, for the line under what can: "Another
+ * $500.00 can leave from December 29." Null when all of it can. That nothing
+ * leaves after a recovery comes with its reason.
+ */
+export function restLine(input: RoomWordsInput, has: bigint): string | null {
+  const { asset, room, now, timeZone } = input
+  if (room.stop === 'RECOVERY_HOLD') return roomRefusal(input)
+  const rest = has - room.now
+  if (room.stop === 'BALANCE' || rest <= 0n) return null
+  const sum = `${room.now > 0n ? 'Another ' : ''}${formatMoney(rest, asset)}`
+  const later = `${sum} cannot leave yet.`
+  if (!room.next) return later
+  const { at, more } = room.next
+  const from = `${freeFrom(at, now, timeZone)}${
+    room.stop === 'SALE_NOT_SETTLED'
+      ? ', when the broker has paid for shares you sold'
+      : ''
+  }`
+  return more >= rest
+    ? `${sum} can leave from ${from}.`
+    : `${later} From ${from}, ${formatMoney(more, asset)} of it can.`
+}
+
 /** Why more than that cannot move. */
 export function roomReason({
   asset,

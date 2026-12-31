@@ -2,7 +2,6 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleAlert } from 'lucide-react'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useId, useRef, useState } from 'react'
 
@@ -15,12 +14,14 @@ import {
   useAnnounce,
   useFocusAfter,
 } from '@acme/ui'
+import { ErrorWords } from '~components/auth/ErrorWords'
+import { AppLink as Link } from '~components/app/AppLink'
 import {
   SANDBOX_CHECK_OUTCOMES,
   type SandboxCheckOutcome,
 } from '~domain/onboarding/sandbox'
+import { forgetOldPages } from '~lib/after-write'
 import { api } from '~lib/api/client'
-import { errorMessage } from '~lib/api/errors'
 import {
   createIdempotencyKeys,
   sendWithIdempotencyKey,
@@ -130,6 +131,7 @@ export function SandboxCheck({
       // which still offers to finish it, until its next poll. Dropped,
       // the page starts from the answer the server renders for it.
       queryClient.removeQueries({ queryKey: onboardingQueryKey })
+      forgetOldPages()
       router.push('/app/onboarding')
     },
   })
@@ -141,7 +143,7 @@ export function SandboxCheck({
   )
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       <InfoCard tone="warning" title="Sandbox: this is not a real check">
         This page stands in for the identity provider&apos;s own check. It reads
         no document and stores nothing about you. Pick how the check ends, and
@@ -220,7 +222,7 @@ export function SandboxCheck({
           )}
           {pick.isError && (
             <p role="alert" className="text-body-sm text-danger-100">
-              {errorMessage(pick.error)}
+              <ErrorWords error={pick.error} />
             </p>
           )}
           <Button

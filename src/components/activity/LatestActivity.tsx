@@ -2,7 +2,6 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { History } from 'lucide-react'
-import Link from 'next/link'
 import { useEffect, useRef, type ReactNode } from 'react'
 
 import {
@@ -14,6 +13,7 @@ import {
   ContentState,
   Skeleton,
 } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { portfolioQueryKey } from '~components/balances/portfolio-queries'
 import { conversionTitle } from '~components/convert/ConversionStatus'
 import { OrderAmount, orderWords } from '~components/trade/order-row'
@@ -129,7 +129,7 @@ export function LatestActivity({ className }: { className?: string }) {
 
   return (
     <Card padding="none" className={cn('overflow-hidden', className)}>
-      <div className="flex items-baseline justify-between px-5 pt-5 pb-3 sm:px-6">
+      <div className="flex items-baseline justify-between px-4 py-4 sm:px-6">
         <CardTitle as="h2">Latest activity</CardTitle>
         {status !== 'empty' && (
           <Link
@@ -146,7 +146,7 @@ export function LatestActivity({ className }: { className?: string }) {
         minHeight="12rem"
         loadingLabel="Loading the latest"
         loading={
-          <div className="flex flex-col gap-3 px-5 pb-6 sm:px-6">
+          <div className="flex flex-col gap-3 px-4 pb-6 sm:px-6">
             {Array.from({ length: 5 }, (_, index) => (
               <Skeleton key={index} className="h-10 w-full" />
             ))}

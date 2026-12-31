@@ -1,16 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { gainOf, negative, shareOf, subtract } from './sums'
+import { changeOf, gainOf, negative, shareOf, subtract } from './sums'
 import { history } from './test-portfolio'
 
 describe('sums over dollars as the API sends them', () => {
-  it('subtracts to the cent, however large the amounts', () => {
-    expect(subtract('1666.30', '1560.00')).toBe('106.30')
+  it('subtracts to the cent', () => {
+    expect(subtract('57.37', '28.13')).toBe('29.24')
     expect(subtract('1.10', '2.60')).toBe('-1.50')
-    // Past what a number holds exactly
-    expect(subtract('90071992547409930.01', '0.02')).toBe(
-      '90071992547409929.99'
-    )
   })
 
   it('turns an amount into the same one on its way out', () => {
@@ -26,10 +22,38 @@ describe('sums over dollars as the API sends them', () => {
   })
 })
 
+describe('how much more there is than at the start of the range', () => {
+  const at = (total: string) => ({ at: '2026-03-01T10:00:00.000Z', total })
+
+  it('counts from the first point, to the cent, however large the amounts', () => {
+    const past = { ...history(), since: null }
+    expect(changeOf({ ...past, points: [at('1560.00')] }, '1666.30')).toBe(
+      '106.30'
+    )
+    expect(changeOf({ ...past, points: [at('2.60')] }, '1.10')).toBe('-1.50')
+    // Past what a number holds exactly
+    expect(
+      changeOf({ ...past, points: [at('0.02')] }, '90071992547409930.01')
+    ).toBe('90071992547409929.99')
+  })
+
+  it('counts from nothing for an account younger than the range', () => {
+    const young = { ...history(), since: '2026-02-27T10:00:00.000Z' }
+    expect(changeOf({ ...young, points: [at('20.00')] }, '50.00')).toBe('50.00')
+  })
+})
+
 describe('what the prices did to the total', () => {
   it('adds up with what came in and what went out to the change on screen', () => {
     // 1500.00 + 200.00 - 40.00 + 6.30 is the 1666.30 above the chart
     expect(gainOf(history(), '1666.30')).toBe('6.30')
+  })
+
+  it('adds up for an account that has less than it began with', () => {
+    // 1500.00 - 900.00 - 12.40 is the 587.60 above the chart
+    const down = history({ moneyIn: '0.00', moneyOut: '900.00' })
+    expect(changeOf(down, '587.60')).toBe('-912.40')
+    expect(gainOf(down, '587.60')).toBe('-12.40')
   })
 
   it('counts from nothing for an account that began inside the range', () => {

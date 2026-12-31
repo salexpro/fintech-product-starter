@@ -1,7 +1,7 @@
-import Link from 'next/link'
 import type { ReactNode } from 'react'
 
 import { cn, type StatusPillStatus } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { When } from '~components/app/When'
 
 /** Where something stands, in the kit's states and the flow's words. */
@@ -46,10 +46,12 @@ export function CompactRow({
 }) {
   return (
     <Link
+      inMenu
       href={href}
-      className="flex h-15 items-center gap-3 border-t border-border px-5 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-6"
+      className="flex h-15 items-center gap-3 border-t border-border px-4 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-6"
     >
-      {icon}
+      {/* As wide as the mark of a share, so the words of all rows line up */}
+      <span className="grid w-9 shrink-0 place-items-center">{icon}</span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-label text-fg">{title}</span>
         <span className="flex min-w-0 text-caption text-fg-muted">

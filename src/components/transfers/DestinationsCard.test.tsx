@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { checksumAddress } from '~domain/transfers/destinations'
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import { stepUpStore } from '~lib/auth/step-up-store'
 import { registerStepUpUi, type StepUpOutcome } from '~lib/auth/step-up-ui'
@@ -115,6 +116,25 @@ describe('DestinationsCard', () => {
     expect(writes()).toEqual([])
   })
 
+  it('refuses an address whose capitals do not fit, and asks for no code', async () => {
+    renderCard([])
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Name'), 'Mine')
+    // Ends in d in the example of EIP-55
+    await user.type(
+      screen.getByLabelText('Address'),
+      '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAee'
+    )
+    await ownWallet()
+    await user.click(screen.getByRole('button', { name: /Add address/ }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This address has a typo. Copy it again.'
+    )
+    expect(prompt).not.toHaveBeenCalled()
+    expect(writes()).toEqual([])
+  })
+
   it('asks for a code, then adds the address under a key', async () => {
     fetchMock.mockImplementation(async (input) =>
       (input as Request).method === 'POST'
@@ -138,7 +158,7 @@ describe('DestinationsCard', () => {
         title: 'Add an address',
         facts: [
           { label: 'Name', value: 'My wallet' },
-          { label: 'Address', value: address },
+          { label: 'Address', value: checksumAddress(address) },
         ],
       },
     })

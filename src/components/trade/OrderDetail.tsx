@@ -2,7 +2,6 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { SearchX } from 'lucide-react'
-import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 
 import {
@@ -23,10 +22,14 @@ import {
   useFocusAfter,
   type TimelineStep,
 } from '@acme/ui'
+import { ErrorWords } from '~components/auth/ErrorWords'
+import { AppLink as Link } from '~components/app/AppLink'
 import { Columns } from '~components/app/Columns'
 import { stepTime, When } from '~components/app/When'
 import { balancesQueryKey } from '~components/balances/balances-query'
 import { portfolioQueryKey } from '~components/balances/portfolio-queries'
+import { subtract } from '~components/balances/sums'
+import { useEndsHere } from '~components/app/use-ends-here'
 import { INSTRUMENTS, SHARE_SCALE } from '~domain/money/assets'
 import { isOrderFinal } from '~domain/orders/order'
 import { api } from '~lib/api/client'
@@ -92,7 +95,7 @@ function Fills({ fills, symbol }: { fills: ApiOrderFill[]; symbol: string }) {
         {fills.map((fill) => (
           <li
             key={fill.id}
-            className="flex flex-col gap-0.5 border-t border-border py-2 first:border-t-0"
+            className="flex flex-col gap-1 border-t border-border py-2 first:border-t-0"
           >
             <p className="text-body-sm text-fg">
               {shares(fill.quantity, symbol)} at {price(fill.price)}
@@ -195,7 +198,7 @@ function CancelButton({
       </Button>
       {cancel.isError && (
         <p role="alert" className="text-body-sm text-danger-100">
-          {errorMessage(cancel.error)}
+          <ErrorWords error={cancel.error} />
         </p>
       )}
     </div>
@@ -225,13 +228,13 @@ export function OrderSummary({
   return (
     <Columns
       aside={
-        <Card padding="none" className="gap-5 p-5 sm:p-6">
+        <Card padding="none" className="gap-4 p-4 sm:p-6">
           <CardTitle as="h2">Steps</CardTitle>
           <Timeline steps={orderSteps(order, timeline)} formatTime={stepTime} />
         </Card>
       }
     >
-      <Card padding="none" className="gap-5 p-5 sm:p-6">
+      <Card padding="none" className="gap-4 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <AssetMark code={order.symbol} kind="equity" />
@@ -247,7 +250,7 @@ export function OrderSummary({
           <StatusPill status={pill.status} label={pill.label} />
         </div>
         <p className="text-body-sm text-fg-muted">{orderStatusText(order)}</p>
-        <InfoList className="border-t border-border pt-5">
+        <InfoList className="border-t border-border pt-4">
           <InfoRow
             label="Shares"
             numeric
@@ -270,12 +273,12 @@ export function OrderSummary({
             numeric
             value={price(order.quotePrice)}
           />
-          {/* Once the order ends, what was set aside has come back */}
+          {/* Each fill takes its cost from it, and the end gives back the rest */}
           {order.side === 'buy' && open && (
             <InfoRow
               label="Set aside"
               numeric
-              value={dollars(order.lockedAmount)}
+              value={dollars(subtract(order.lockedAmount, order.filledAmount))}
             />
           )}
           <InfoRow
@@ -309,7 +312,7 @@ export function OrderSummary({
       </Card>
 
       {fills.length > 0 && (
-        <Card padding="none" className="gap-3 p-5 sm:p-6">
+        <Card padding="none" className="gap-3 p-4 sm:p-6">
           <CardTitle as="h2">Fills</CardTitle>
           <Fills fills={fills} symbol={order.symbol} />
         </Card>
@@ -341,6 +344,7 @@ export function OrderDetail({ orderId }: { orderId: string }) {
         ? 'error'
         : 'ready'
 
+  useEndsHere(state && isOrderFinal(state))
   // Once per order that ends while it is on screen
   const refreshed = useRef(false)
   useEffect(() => {

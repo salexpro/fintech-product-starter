@@ -49,13 +49,13 @@ function SetupKey({ value }: { value: string }) {
   }
 
   return (
-    <div className="flex flex-col items-start gap-1.5">
+    <div className="flex flex-col items-start gap-2">
       <span id={labelId} className="text-label">
         Setup key
       </span>
       <p
         aria-labelledby={labelId}
-        className="w-full rounded-control border border-border-strong bg-surface-muted px-3 py-2 font-mono text-body-sm break-words text-fg select-all"
+        className="w-full rounded-control bg-surface-muted px-3 py-2 font-mono text-body-sm break-words text-fg select-all"
       >
         {grouped(value)}
       </p>

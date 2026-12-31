@@ -14,6 +14,7 @@ import {
   useFocusAfter,
 } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
+import { ErrorWords } from '~components/auth/ErrorWords'
 import { useDemoCaps } from '~components/demo/demo-caps'
 import { useMe } from '~components/auth/use-me'
 import {
@@ -221,7 +222,7 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
         })
       }}
     >
-      <ActionGate action="withdraw">
+      <ActionGate action="withdraw" hint="above">
         <div className="flex flex-col gap-6">
           <RadioCardGroup
             value={rail}
@@ -284,7 +285,7 @@ export function WithdrawForm({ onCreated }: TransferFormProps = {}) {
           )}
           {form.formError && (
             <p role="alert" className="text-body-sm text-danger-100">
-              {form.formError}
+              <ErrorWords error={form.failure} />
             </p>
           )}
           <StepUpButton

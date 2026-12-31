@@ -4,8 +4,8 @@ import { useMutation } from '@tanstack/react-query'
 import { useState, useSyncExternalStore } from 'react'
 
 import { StepUpButton } from '@acme/ui'
+import { ErrorWords } from '~components/auth/ErrorWords'
 import { api } from '~lib/api/client'
-import { errorMessage } from '~lib/api/errors'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
 import { writePolicy } from '~lib/api/query-policy'
 import { sendWrite } from '~lib/api/write'
@@ -78,7 +78,7 @@ export function OtherSessions() {
       >
         Sign out other sessions
       </StepUpButton>
-      <p aria-live="polite" className="min-h-5 text-body-sm text-fg-muted">
+      <p aria-live="polite" className="text-body-sm text-fg-muted empty:-mt-3">
         {revoke.isSuccess &&
           count !== undefined &&
           (count === 0
@@ -88,7 +88,7 @@ export function OtherSessions() {
       </p>
       {revoke.isError && !cancelled && (
         <p role="alert" className="text-body-sm text-danger-100">
-          {errorMessage(revoke.error)}
+          <ErrorWords error={revoke.error} />
         </p>
       )}
     </div>

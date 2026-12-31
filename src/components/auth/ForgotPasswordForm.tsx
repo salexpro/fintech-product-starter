@@ -45,7 +45,7 @@ export function ForgotPasswordForm() {
 
   if (sentTo) {
     return (
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-6">
         <p ref={answer} tabIndex={-1} className="text-body outline-none">
           If there is an account for{' '}
           <strong className="font-medium break-all">{sentTo}</strong>, a link is
@@ -68,7 +68,7 @@ export function ForgotPasswordForm() {
   }
 
   return (
-    <form noValidate className="flex flex-col gap-5" onSubmit={submit}>
+    <form noValidate className="flex flex-col gap-6" onSubmit={submit}>
       <Field
         label="Email"
         error={error ? <span role="alert">{error}</span> : undefined}

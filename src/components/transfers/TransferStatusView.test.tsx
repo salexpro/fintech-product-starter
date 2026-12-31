@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { balancesQueryKey } from '~components/balances/balances-query'
-import { IN_REVIEW_COPY } from '~domain/transfers/display'
+import { IN_REVIEW_COPY, TAKEN_BACK_COPY } from '~domain/transfers/display'
 import { POLL_FAST_MS, POLL_SLOWEST_MS } from '~lib/api/polling'
 
 import {
@@ -124,6 +124,23 @@ describe('TransferStatusView', () => {
       ).toHaveAttribute('href', expect.stringMatching(/^mailto:/))
     })
 
+    it('promises nothing for one that a freeze stopped, and says it was not sent', () => {
+      lookedAfter(5 * 60)
+      renderView(transfer({ kind: 'withdrawal', state: 'stopped' }), [
+        step('Withdrawal requested', 'attention', 1),
+      ])
+      expect(screen.getByText('Stopped')).toBeVisible()
+      expect(
+        screen.getByText(/^This payment is stopped and has not been sent\./)
+      ).toBeVisible()
+      expect(screen.queryByText('Should be sent')).toBeNull()
+      expect(screen.queryByText('Processing')).toBeNull()
+      // No step to come: how it ends is not known
+      expect(
+        within(screen.getByRole('list')).getAllByRole('listitem')
+      ).toHaveLength(1)
+    })
+
     it('says when it was, once it is there', () => {
       renderView(
         transfer({
@@ -192,6 +209,16 @@ describe('TransferStatusView', () => {
     ])
     expect(screen.getAllByText('In review').length).toBeGreaterThan(0)
     expect(screen.getByText(IN_REVIEW_COPY)).toBeInTheDocument()
+  })
+
+  it('says of a deposit in review that the bank took it back', () => {
+    renderView(transfer({ state: 'in_review' }), [
+      step('Money arrived', 'done', 1),
+      step('In review', 'attention', 2),
+    ])
+    expect(screen.getByText(TAKEN_BACK_COPY)).toBeInTheDocument()
+    expect(screen.queryByText(IN_REVIEW_COPY)).toBeNull()
+    expect(screen.queryByText('Should arrive')).toBeNull()
   })
 
   it('tells a returned deposit what happened to the money and what to do', () => {

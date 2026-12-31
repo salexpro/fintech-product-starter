@@ -21,12 +21,14 @@ import {
   type PasteRefusal,
 } from '@acme/ui'
 import { ActionGate } from '~components/auth/ActionGate'
+import { ErrorWords } from '~components/auth/ErrorWords'
 import { useCapability } from '~components/auth/use-capabilities'
 import {
   balancesQueryKey,
   balancesQueryOptions,
 } from '~components/balances/balances-query'
 import {
+  CONVERSION_HINT,
   CONVERSION_DIRECTIONS,
   CONVERSION_ERROR_CODES,
   conversionButtonState,
@@ -42,7 +44,7 @@ import {
 import { ASSETS } from '~domain/money/assets'
 import { atMost } from '~domain/money/decimal'
 import { api } from '~lib/api/client'
-import { errorMessage, isApiError } from '~lib/api/errors'
+import { isApiError } from '~lib/api/errors'
 import { createIdempotencyKeys } from '~lib/api/idempotency'
 import { showsLoadError } from '~lib/api/polling'
 import { writePolicy } from '~lib/api/query-policy'
@@ -58,7 +60,7 @@ import {
   readCents,
   type ConvertFormValues,
 } from './conversion-facts'
-import { recentConversionsQueryKey } from './queries'
+import { conversionsListQueryKey } from './queries'
 import type { ApiConversion } from './types'
 
 type ConversionBody = ReturnType<typeof conversionRequestOf>
@@ -131,7 +133,7 @@ export function ConvertForm({
     onSuccess: ({ conversion }) => {
       void queryClient.invalidateQueries({ queryKey: balancesQueryKey })
       void queryClient.invalidateQueries({
-        queryKey: recentConversionsQueryKey,
+        queryKey: conversionsListQueryKey,
       })
       setValues((current) => ({ ...current, amount: '' }))
       onCreated(conversion)
@@ -173,10 +175,8 @@ export function ConvertForm({
   )
   const amountError =
     amountErrorOf(create.error) ?? refused ?? (pressed ? view.problem : null)
-  const formError =
-    create.isError && !amountErrorOf(create.error)
-      ? errorMessage(create.error)
-      : null
+  const failure =
+    create.isError && !amountErrorOf(create.error) ? create.error : null
   const mint = values.direction === 'mint'
 
   const change = (patch: Partial<ConvertFormValues>) => {
@@ -205,9 +205,9 @@ export function ConvertForm({
     <>
       <Field
         label="Amount"
-        hint={`One dollar is one ACUSD. Whole cents only.${
-          demoCaps ? ` ${DEMO_CONVERSION_HINT}` : ''
-        }`}
+        hint={`${
+          demoCaps ? DEMO_CONVERSION_HINT : CONVERSION_HINT
+        } One dollar is one ACUSD, in whole cents.`}
         error={amountError && <span role="alert">{amountError}</span>}
       >
         <AmountInput
@@ -274,9 +274,12 @@ export function ConvertForm({
             <p
               id={reasonId}
               aria-live="polite"
-              // A short wait is not worth a line that comes and goes
+              // A short wait is not worth a line that comes and goes, and that
+              // the account is paused is said over the page already
               className={
-                view.state === 'loading' || view.state === 'checking'
+                view.state === 'loading' ||
+                view.state === 'checking' ||
+                convert.reason === 'ACCOUNT_RESTRICTED'
                   ? 'sr-only'
                   : 'text-body-sm text-fg-muted'
               }
@@ -295,21 +298,21 @@ export function ConvertForm({
           )}
         </div>
       </ActionGate>
-      {formError && (
+      {failure && (
         <p role="alert" className="text-body-sm text-danger-100">
-          {formError}
+          <ErrorWords error={failure} />
         </p>
       )}
     </>
   )
 
   return (
-    <Card padding="none" className="gap-4 p-5 sm:p-6">
+    <Card padding="none" className="gap-4 p-4 sm:p-6">
       <form
         ref={form}
         noValidate
         onSubmit={submit}
-        className="flex flex-col gap-5"
+        className="flex flex-col gap-6"
       >
         <Tabs
           value={values.direction}
@@ -332,7 +335,7 @@ export function ConvertForm({
             <TabsContent
               key={direction}
               value={direction}
-              className="mt-5 flex flex-col gap-5"
+              className="mt-6 flex flex-col gap-6"
             >
               {panel}
             </TabsContent>

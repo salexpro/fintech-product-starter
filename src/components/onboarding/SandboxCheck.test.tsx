@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LiveRegion } from '@acme/ui'
 
 import { onboardingQueryKey, type OnboardingData } from './onboarding-query'
+import { knowTab } from '~lib/after-write'
 import { SandboxCheck, type SandboxCheckProps } from './SandboxCheck'
 
 const push = vi.fn()
@@ -91,8 +92,12 @@ describe('SandboxCheck', () => {
     )
     const { client } = renderCheck()
     let heldOnTheWay: unknown = 'not asked'
+    // The page it goes to may have been read before the check
+    const dropPages = vi.fn()
+    const done = knowTab({ dropPages, markOld: vi.fn(), askAgain: vi.fn() })
     push.mockImplementation(() => {
       heldOnTheWay = client.getQueryData(onboardingQueryKey)
+      expect(dropPages).toHaveBeenCalledOnce()
     })
 
     await userEvent.click(screen.getByRole('radio', { name: /Approve/ }))
@@ -101,6 +106,7 @@ describe('SandboxCheck', () => {
     )
 
     await vi.waitFor(() => expect(push).toHaveBeenCalledWith('/app/onboarding'))
+    done()
     // The page then starts from the server's answer, not from a copy
     // that still offers to finish the check
     expect(heldOnTheWay).toBeUndefined()

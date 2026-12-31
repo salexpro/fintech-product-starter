@@ -16,7 +16,9 @@ vi.mock('~lib/api/client', () => ({
 }))
 const ask = vi.hoisted(() => vi.fn())
 vi.mock('@simplewebauthn/browser', () => ({ startAuthentication: ask }))
+vi.mock('next/navigation', () => ({ usePathname: () => '/app/withdraw' }))
 
+import { ApiError } from '~lib/api/errors'
 import {
   getStepUpUi,
   type StepUpChallenge,
@@ -84,6 +86,26 @@ const passkeyButton = () =>
   screen.findByRole('button', { name: 'Use a passkey' })
 
 describe('what the step-up dialog asks for', () => {
+  it('leads to sign in when the session has ended', async () => {
+    post.mockRejectedValue(
+      new ApiError(401, {
+        type: 'about:blank',
+        title: 'Unauthorized',
+        status: 401,
+        code: 'UNAUTHENTICATED',
+        detail: 'Sign in to continue.',
+      })
+    )
+    open()
+    await userEvent.type(
+      await screen.findByLabelText('Authenticator code'),
+      '418207'
+    )
+    expect(
+      await screen.findByRole('link', { name: 'Sign in to continue.' })
+    ).toHaveAttribute('href', '/sign-in?next=%2Fapp%2Fwithdraw')
+  })
+
   it('names the amount and who gets it, and asks for a code for that alone', async () => {
     const settled = open()
     const dialog = await screen.findByRole('dialog', {

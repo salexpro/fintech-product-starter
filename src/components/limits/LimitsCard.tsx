@@ -48,7 +48,7 @@ export function LimitsCard({ kind }: { kind: TransferKind }) {
     ),
   ].filter((note) => typeof note === 'string')
   return (
-    <Card padding="none" className="gap-5 p-5 sm:p-6">
+    <Card padding="none" className="gap-4 p-4 sm:p-6">
       <CardTitle as="h2">Your limits</CardTitle>
       <LimitBars kind={kind} limits={data} />
       {notes.map((note) => (

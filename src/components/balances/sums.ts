@@ -14,19 +14,23 @@ export function subtract(from: string, amount: string): string {
 /** The same amount on its way out: "150.00" as "-150.00". */
 export const negative = (amount: string): string => written(-cents(amount))
 
+/** What the total did over the range. Nothing was there before an account younger than it. */
+const changed = ({ points, since }: ApiPortfolioHistory, total: string) =>
+  cents(total) - (since === null ? cents(points[0]?.total ?? '0.00') : 0n)
+
+/** How much more or less there is than at the start of the range. */
+export const changeOf = (history: ApiPortfolioHistory, total: string) =>
+  written(changed(history, total))
+
 /**
  * What the prices did to the total over the range, up to the total on
  * screen. The history says it up to its own last point, which is up to a
  * minute old, and the three figures have to add up to what is shown.
  */
-export function gainOf(
-  { points, since, moneyIn, moneyOut }: ApiPortfolioHistory,
-  total: string
-): string {
-  const first = points[0]?.total ?? '0.00'
-  const start = since === null ? cents(first) : 0n
-  return written(cents(total) - start - cents(moneyIn) + cents(moneyOut))
-}
+export const gainOf = (history: ApiPortfolioHistory, total: string) =>
+  written(
+    changed(history, total) - cents(history.moneyIn) + cents(history.moneyOut)
+  )
 
 /** What part of `total` an amount is, in percent with one decimal: "12.6". */
 export function shareOf(amount: string, total: string): string {

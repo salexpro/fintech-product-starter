@@ -25,7 +25,7 @@ import {
 
 import { MoneyFigure } from './MoneyFigure'
 import type { ApiPortfolioHistory } from './portfolio-queries'
-import { gainOf, negative, subtract } from './sums'
+import { changeOf, gainOf, negative } from './sums'
 import {
   FIRST_RANGE,
   pointsOf,
@@ -58,7 +58,7 @@ function WhatMoved({
         {figures.map(({ label, value, isGain }) => (
           <div
             key={label}
-            className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-1.5"
+            className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-2"
           >
             <dt>{label}</dt>
             <dd>
@@ -84,14 +84,14 @@ function WhatMoved({
 
 /**
  * What the customer has in all: the first thing the home page says. Before
- * the first money there is no line to draw and no day to compare with, so
+ * the first money there is no line to draw and nothing to compare with, so
  * it says only that.
  */
 export function TotalCard({ className }: { className?: string }) {
   const [range, setRange] = useState<TotalRange>(FIRST_RANGE)
   const portfolio = usePortfolio()
   const history = usePortfolioHistory(range, portfolio.data)
-  const { total, dayAgo } = portfolio.data ?? {}
+  const total = portfolio.data?.total
   // A line that is behind ends where it was read, and not at the total
   const points = history.data
     ? pointsOf(history.data, history.isBehind ? undefined : portfolio.data)
@@ -105,7 +105,7 @@ export function TotalCard({ className }: { className?: string }) {
     <Card
       padding="none"
       className={cn(
-        'grid gap-x-6 p-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:p-6',
+        'grid gap-x-6 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:p-6',
         className
       )}
     >
@@ -119,21 +119,21 @@ export function TotalCard({ className }: { className?: string }) {
             Not known right now
           </p>
         ) : (
-          <Skeleton className="my-1.5 h-8 w-56 sm:h-11" />
+          <Skeleton className="my-1 h-9 w-56 sm:h-12" />
         )}
         <p className="min-h-5 text-body-sm text-fg-muted">
           {isNew
             ? 'Your total and how it changes show here once money has come in.'
             : total &&
-              dayAgo && (
+              history.data && (
                 <>
                   <AmountDisplay
-                    value={subtract(total, dayAgo.total)}
+                    value={changeOf(history.data, total)}
                     symbol="$"
                     sign="always"
                     className="font-medium text-fg"
                   />{' '}
-                  {CHART_RANGE_WORDS['1D']}
+                  {CHART_RANGE_WORDS[shown]}
                 </>
               )}
         </p>
@@ -185,7 +185,11 @@ export function TotalCard({ className }: { className?: string }) {
           {history.data && (
             <WhatMoved
               history={history.data}
-              total={points[points.length - 1].value}
+              // The one above the chart, so the figures add up to its change.
+              // Not while money has just come in that the history does not have
+              total={
+                (!history.isBehind && total) || points[points.length - 1].value
+              }
             />
           )}
         </>

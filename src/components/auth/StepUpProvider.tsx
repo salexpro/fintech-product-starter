@@ -1,26 +1,24 @@
 'use client'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import Link from 'next/link'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { cn, InfoList, InfoRow, StepUpDialog } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { DemoCodeHelp } from '~components/demo/DemoCodeHelp'
 import { STEP_UP_SCOPE_LABELS } from '~domain/step-up/policy'
 import { $api, api } from '~lib/api/client'
 import { readPolicy } from '~lib/api/query-policy'
 import type { StepUpGrant, StepUpMethods } from '~lib/api/types'
-import {
-  answerWithPasskey,
-  passkeyMessage,
-  usePasskeySupport,
-} from '~lib/auth/passkeys'
+import { answerWithPasskey, usePasskeySupport } from '~lib/auth/passkeys'
 import {
   registerStepUpUi,
   verifiedBy,
   type StepUpChallenge,
   type StepUpOutcome,
 } from '~lib/auth/step-up-ui'
+
+import { ErrorWords } from './ErrorWords'
 
 const methodsQueryOptions = $api.queryOptions(
   'get',
@@ -204,7 +202,7 @@ export function StepUpProvider({
         }
         onUsePasskey={withPasskey ? verifyByPasskey : undefined}
         codeField={withCode || !withPasskey}
-        describeError={passkeyMessage}
+        describeError={(error) => <ErrorWords error={error} />}
         codeHelp={
           demoCodes ? (field) => <DemoCodeHelp fill={field.fill} /> : undefined
         }

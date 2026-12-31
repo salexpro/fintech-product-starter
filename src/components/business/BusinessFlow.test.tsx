@@ -131,6 +131,7 @@ describe('the business form', () => {
     expect(screen.getByText(/it was dissolved/)).toBeVisible()
     await press('Next')
     expect(await screen.findByRole('heading', { name: 'You' })).toBeVisible()
+    const before = await writes()
 
     await press('Next')
     expect(
@@ -140,7 +141,130 @@ describe('the business form', () => {
     expect(
       screen.getByRole('combobox', { name: /Country you live in/ })
     ).toHaveFocus()
-    expect(await writes()).toEqual([])
+    expect(await writes()).toEqual(before)
+  })
+
+  it('says before the first Next that it makes this a business account, and not after', () => {
+    const words = /^Next saves this as a business account\./
+    const { unmount } = renderFlow(empty)
+    expect(screen.getByText(words)).toBeVisible()
+    unmount()
+    renderFlow(viewOf({ status: 'in_progress' }))
+    expect(screen.queryByText(words)).toBeNull()
+  })
+
+  describe('saves a finished step on Next, without a word', () => {
+    const draft = (company: string, patch = {}) => ({
+      call: 'PUT /api/v1/business/draft',
+      body: {
+        company,
+        applicant: null,
+        people: [],
+        noOwnerReason: null,
+        ...patch,
+      },
+    })
+    const saved = () => json({ applicationId: ID, status: 'in_progress' })
+
+    it('goes on without waiting for the server', async () => {
+      renderFlow(empty)
+      await choose(/^Company/, 'Example Bakery Lda')
+      // The server never answers here
+      await press('Next')
+      expect(screen.getByRole('heading', { name: 'You' })).toBeVisible()
+      expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled()
+      expect(await writes()).toEqual([draft('example_bakery')])
+    })
+
+    it('says nothing of it, and stays on the step', async () => {
+      renderFlow(empty)
+      fetchMock.mockImplementation(async (input) =>
+        (input as Request).method === 'PUT'
+          ? saved()
+          : json(viewOf({ application: { ...application, people: [] } }))
+      )
+      await choose(/^Company/, 'Example Bakery Lda')
+      await press('Next')
+      await screen.findByRole('heading', {
+        name: 'Finish your business application',
+      })
+      // Long enough for an announcement to be there, if there were one
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+      expect(screen.getByRole('heading', { name: 'You' })).toBeVisible()
+    })
+
+    it('leaves out a later step that is half answered, and shows no error for it', async () => {
+      renderFlow(empty)
+      fetchMock.mockImplementation(async (input) =>
+        (input as Request).method === 'PUT' ? saved() : never()
+      )
+      await choose(/^Company/, 'Example Bakery Lda')
+      await press('Next')
+      await choose(/Country you live in/, 'Portugal')
+      await press('Back')
+      await choose(/^Company/, 'Example Studio Ltd')
+      await press('Next')
+      await waitFor(async () =>
+        expect(await writes()).toEqual([
+          draft('example_bakery'),
+          draft('example_studio'),
+        ])
+      )
+      expect(screen.queryByRole('alert')).toBeNull()
+      // It is still in the form
+      expect(
+        screen.getByRole('combobox', { name: /Country you live in/ })
+      ).toHaveTextContent('Portugal')
+    })
+
+    it('saves nothing again that has not changed', async () => {
+      renderFlow(viewOf())
+      await press('Next')
+      await press('Next')
+      expect(await writes()).toEqual([])
+    })
+
+    it('sends one after the other, so an early save never lands on a later one', async () => {
+      renderFlow(viewOf())
+      let answer: (response: Response) => void = () => {}
+      fetchMock.mockImplementation((input) =>
+        (input as Request).method === 'PUT'
+          ? new Promise((resolve) => (answer = resolve))
+          : never()
+      )
+      await choose(/^Company/, 'Example Studio Ltd')
+      await press('Next')
+      await choose(/^Your share/, '50%')
+      await press('Next')
+      await press('Send for checking')
+      expect((await writes()).map(({ call }) => call)).toEqual([
+        'PUT /api/v1/business/draft',
+      ])
+      answer(saved())
+      await waitFor(async () => expect(await writes()).toHaveLength(2))
+      answer(saved())
+      await waitFor(async () =>
+        expect((await writes()).map(({ call }) => call)).toEqual([
+          'PUT /api/v1/business/draft',
+          'PUT /api/v1/business/draft',
+          'POST /api/v1/business/submit',
+        ])
+      )
+    })
+
+    it('says nothing when it fails either, and saves again on the next one', async () => {
+      renderFlow(empty)
+      fetchMock.mockImplementation(async () => json({ status: 503 }, 503))
+      await choose(/^Company/, 'Example Bakery Lda')
+      await press('Next')
+      await waitFor(async () => expect(await writes()).toHaveLength(1))
+      await press('Back')
+      await press('Next')
+      await waitFor(async () => expect(await writes()).toHaveLength(2))
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.getByRole('heading', { name: 'You' })).toBeVisible()
+    })
   })
 
   it('sends the whole application, and shows what the server says after', async () => {
@@ -216,7 +340,9 @@ describe('the business form', () => {
     expect(
       await screen.findByText(/list at least one senior manager/)
     ).toBeVisible()
-    expect(await writes()).toEqual([])
+    expect((await writes()).map(({ call }) => call)).not.toContain(
+      'POST /api/v1/business/submit'
+    )
   })
 
   it('refuses more than the whole of a business', async () => {

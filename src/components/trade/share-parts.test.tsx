@@ -239,9 +239,9 @@ describe('the list of shares', () => {
     expect(await screen.findByText('$128.40')).toBeVisible()
     // The place stays, and does not pulse on
     await vi.waitFor(() =>
-      expect(
-        container.querySelector('a .motion-safe\\:animate-pulse')
-      ).toHaveClass('invisible')
+      expect(container.querySelector('a .animate-placeholder')).toHaveClass(
+        'invisible'
+      )
     )
     expect(container.textContent).not.toContain('%')
   })

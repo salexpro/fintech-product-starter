@@ -18,9 +18,12 @@ import type { OrderButtonView } from '~domain/orders/button'
 export function OrderButton({
   view,
   onRetry,
+  isReasonAbove = false,
 }: {
   view: OrderButtonView
   onRetry?: () => void
+  /** The page has said the reason already: it is for a screen reader then. */
+  isReasonAbove?: boolean
 }) {
   const reasonId = useId()
   return (
@@ -40,7 +43,11 @@ export function OrderButton({
           id={reasonId}
           aria-live="polite"
           // A short wait is not worth a line that comes and goes
-          className={view.busy ? 'sr-only' : 'text-body-sm text-fg-muted'}
+          className={
+            view.busy || isReasonAbove
+              ? 'sr-only'
+              : 'text-body-sm text-fg-muted'
+          }
         >
           {view.reason}
         </p>

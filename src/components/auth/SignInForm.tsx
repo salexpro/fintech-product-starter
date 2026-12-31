@@ -124,7 +124,7 @@ export function SignInForm({
       <AuthCard title={TITLE}>
         <form
           noValidate
-          className="flex flex-col gap-5"
+          className="flex flex-col gap-6"
           onSubmit={(event) => {
             event.preventDefault()
             void submitCode(code)
@@ -193,7 +193,7 @@ export function SignInForm({
     >
       <form
         noValidate
-        className="flex flex-col gap-5"
+        className="flex flex-col gap-6"
         onSubmit={submitPassword}
       >
         {error && (

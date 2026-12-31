@@ -59,19 +59,30 @@ const figure = (label: string) =>
   screen.getByText(label, { selector: 'dt' }).nextElementSibling
 
 describe('TotalCard', () => {
-  it('says the total, how far it is from a day ago, and what moved it', () => {
+  it('says the total, how it changed over the range, and what moved it', () => {
     renderCard({ portfolio: portfolio(), history: history() })
     expect(
       screen.getByRole('heading', { name: 'Total' }).parentElement
     ).toHaveTextContent('$1,666.30')
-    expect(screen.getByText('past day')).toHaveTextContent('+$106.30 past day')
-    // 200.00 less 40.00 and 6.30 more is the change from 1,500.00
+    expect(screen.getByText('past month')).toHaveTextContent(
+      '+$166.30 past month'
+    )
+    // 200.00 less 40.00 and 6.30 more is that change from 1,500.00
     expect(figure('Money in')).toHaveTextContent('+$200.00')
     expect(figure('Money out')).toHaveTextContent('−$40.00')
     expect(figure('From prices')).toHaveTextContent('+$6.30')
     expect(
       screen.getByRole('slider', { name: 'Your total, past month' })
     ).toBeVisible()
+  })
+
+  it('has figures that add up to the change also when the line was read a moment later', () => {
+    const later = history()
+    later.points[2] = { at: '2026-03-01T10:00:09.000Z', total: '1673.80' }
+    renderCard({ portfolio: portfolio(), history: later })
+    // 200.00 less 40.00 and 6.30, and not the 13.80 up to the line's own end
+    expect(screen.getByText('past month')).toHaveTextContent('+$166.30')
+    expect(figure('From prices')).toHaveTextContent('+$6.30')
   })
 
   it('says since when for an account younger than the range', () => {
@@ -100,6 +111,9 @@ describe('TotalCard', () => {
       await screen.findByRole('slider', { name: 'Your total, past 3 months' })
     ).not.toHaveAttribute('aria-busy')
     expect(figure('Money in')).toHaveTextContent('+$900.00')
+    // The change is that of the line
+    expect(screen.getByText('past 3 months')).toBeVisible()
+    expect(screen.queryByText('past month')).toBeNull()
   })
 
   it('never takes money that has just arrived for a gain', async () => {
@@ -122,7 +136,7 @@ describe('TotalCard', () => {
         })
       )
     })
-    expect(await screen.findByText('past day')).toHaveTextContent('+$606.30')
+    expect(await screen.findByText('past month')).toHaveTextContent('+$666.30')
     // The line is still the one from before, and speaks for itself
     expect(figure('From prices')).toHaveTextContent('+$6.30')
     expect(figure('Money in')).toHaveTextContent('+$200.00')
@@ -177,10 +191,10 @@ describe('TotalCard', () => {
     })
     expect(screen.getByText('$0.00')).toBeInTheDocument()
     expect(screen.getByText(/show here once money has come in/)).toBeVisible()
-    // Nothing to choose a range of, and no day to compare with
+    // Nothing to choose a range of, and nothing to compare with
     expect(screen.queryByRole('radio')).toBeNull()
     expect(screen.queryByRole('slider')).toBeNull()
-    expect(screen.queryByText('past day')).toBeNull()
+    expect(screen.queryByText('past month')).toBeNull()
     expect(screen.queryByText('Money in')).toBeNull()
   })
 
@@ -205,7 +219,7 @@ describe('TotalCard', () => {
       history: history(),
     })
     expect(screen.getByText('Not known right now')).toBeVisible()
-    expect(screen.queryByText('past day')).toBeNull()
+    expect(screen.queryByText('past month')).toBeNull()
   })
 
   it('says so when nothing loaded, and tries the chart again on request', async () => {

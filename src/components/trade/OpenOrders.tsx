@@ -2,9 +2,9 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight } from 'lucide-react'
-import Link from 'next/link'
 
 import { AmountDisplay, Card, CardTitle, StatusPill } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { FailedCard } from '~components/app/FailedCard'
 import { When } from '~components/app/When'
 import { SHARE_SCALE, type InstrumentSymbol } from '~domain/money/assets'
@@ -20,7 +20,7 @@ function OpenOrderRow({ order }: { order: ApiOrder }) {
     <li>
       <Link
         href={`/app/orders/${order.id}`}
-        className="flex min-h-15 items-center gap-4 border-t border-border px-5 py-2.5 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-6"
+        className="flex min-h-15 items-center gap-4 border-t border-border px-4 py-2 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-6"
       >
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="text-label text-fg">
@@ -62,7 +62,7 @@ export function OpenOrders({ symbol }: { symbol: InstrumentSymbol }) {
   if (!open.data || open.data.orders.length === 0) return null
   return (
     <Card padding="none" className="overflow-hidden">
-      <CardTitle as="h2" className="px-5 pt-5 pb-3 sm:px-6">
+      <CardTitle as="h2" className="px-4 py-4 sm:px-6">
         Open orders
       </CardTitle>
       <ul>

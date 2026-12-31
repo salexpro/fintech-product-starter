@@ -138,13 +138,15 @@ describe('ActionGate', () => {
     )
     expect(pending.querySelector('fieldset')).toHaveAttribute('disabled')
 
+    // Open to them, and still closed until the page is live
     const open = serverMarkup(
       <ActionGate action="withdraw">
         <button>Withdraw</button>
       </ActionGate>,
       ready
     )
-    expect(open.querySelector('fieldset')).not.toHaveAttribute('disabled')
+    expect(open.querySelector('fieldset')).toHaveAttribute('disabled')
+    expect(open.querySelector('[role="note"]')).toBeNull()
   })
 
   it('lets nothing inside be set off while it is closed', async () => {
@@ -263,37 +265,45 @@ describe('ActionGate', () => {
     }
   })
 
-  it.each(INELIGIBLE_REASONS)('has a sentence for %s', (reason) => {
-    const facts: Record<typeof reason, EligibilityFacts> = {
-      CUSTOMER_REQUIRED: { customer: null, secondFactor: true },
-      ACCOUNT_CLOSED: {
-        customer: { status: 'closed', verifiedAt },
-        secondFactor: true,
-      },
-      ACCOUNT_RESTRICTED: {
-        customer: { status: 'restricted', verifiedAt },
-        secondFactor: true,
-      },
-      IDENTITY_NOT_VERIFIED: {
-        customer: { status: 'active', verifiedAt: null },
-        secondFactor: true,
-      },
-      IDENTITY_DECLINED: {
-        customer: { status: 'active', verifiedAt: null },
-        secondFactor: true,
-        identityDeclined: true,
-      },
-      SECOND_FACTOR_REQUIRED: { ...ready, secondFactor: false },
+  it.each(INELIGIBLE_REASONS)(
+    'has a sentence for %s, or the page has it',
+    (reason) => {
+      const facts: Record<typeof reason, EligibilityFacts> = {
+        CUSTOMER_REQUIRED: { customer: null, secondFactor: true },
+        ACCOUNT_CLOSED: {
+          customer: { status: 'closed', verifiedAt },
+          secondFactor: true,
+        },
+        ACCOUNT_RESTRICTED: {
+          customer: { status: 'restricted', verifiedAt },
+          secondFactor: true,
+        },
+        IDENTITY_NOT_VERIFIED: {
+          customer: { status: 'active', verifiedAt: null },
+          secondFactor: true,
+        },
+        IDENTITY_DECLINED: {
+          customer: { status: 'active', verifiedAt: null },
+          secondFactor: true,
+          identityDeclined: true,
+        },
+        SECOND_FACTOR_REQUIRED: { ...ready, secondFactor: false },
+      }
+      const { container } = renderGate(
+        <ActionGate action="withdraw">
+          <button>Withdraw</button>
+        </ActionGate>,
+        facts[reason]
+      )
+      expect(container.firstElementChild).toHaveAttribute('data-reason', reason)
+      if (reason === 'ACCOUNT_RESTRICTED') {
+        // Said over the page already, and not once more at each form
+        expect(screen.queryByRole('note')).toBeNull()
+      } else {
+        expect(screen.getByText(INELIGIBLE_REASON_COPY[reason])).toBeVisible()
+      }
     }
-    const { container } = renderGate(
-      <ActionGate action="withdraw">
-        <button>Withdraw</button>
-      </ActionGate>,
-      facts[reason]
-    )
-    expect(screen.getByText(INELIGIBLE_REASON_COPY[reason])).toBeVisible()
-    expect(container.firstElementChild).toHaveAttribute('data-reason', reason)
-  })
+  )
 
   it('fails closed while the answer is not known, and says nothing yet', () => {
     renderGate(

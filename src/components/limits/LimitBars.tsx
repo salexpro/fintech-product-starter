@@ -53,7 +53,8 @@ export function LimitBars({
           >
             <div
               className={cn(
-                'flex flex-wrap items-baseline justify-between gap-x-4 text-body-sm',
+                // Under each other on a phone, where only the shorter would fit
+                'flex flex-col text-body-sm sm:flex-row sm:items-baseline sm:justify-between sm:gap-4',
                 inline && 'sm:contents'
               )}
             >

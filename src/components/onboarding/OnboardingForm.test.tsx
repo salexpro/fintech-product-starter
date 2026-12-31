@@ -116,6 +116,29 @@ describe('OnboardingForm', () => {
     expect(onDone).not.toHaveBeenCalled()
   })
 
+  it('leads to the sign-in when the session has ended meanwhile', async () => {
+    // The client looks once more whether the session is there: a new answer each time
+    fetchMock.mockImplementation(async () =>
+      json(
+        {
+          type: 'about:blank',
+          title: 'Unauthorized',
+          status: 401,
+          code: 'UNAUTHENTICATED',
+          detail: 'Sign in to continue.',
+        },
+        401
+      )
+    )
+    renderForm()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Save for later' })
+    )
+    expect(
+      await screen.findByRole('link', { name: 'Sign in to continue.' })
+    ).toHaveAttribute('href', expect.stringContaining('/sign-in?next='))
+  })
+
   it('moves to the first question left open, and ties each message to its question', async () => {
     renderForm()
     await userEvent.click(

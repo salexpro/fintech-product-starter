@@ -2,7 +2,6 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { LineChart as LineChartIcon } from 'lucide-react'
-import Link from 'next/link'
 
 import {
   AmountDisplay,
@@ -13,6 +12,7 @@ import {
   Skeleton,
   Sparkline,
 } from '@acme/ui'
+import { AppLink as Link } from '~components/app/AppLink'
 import { isZero } from '~components/balances/display'
 import { usePortfolio } from '~components/balances/use-portfolio'
 import { SHARE_SCALE } from '~domain/money/assets'
@@ -44,7 +44,7 @@ function InstrumentRow({ instrument }: { instrument: ApiInstrument }) {
     <li>
       <Link
         href={`/app/trade/${symbol}`}
-        className="grid min-h-18 grid-cols-[minmax(0,1fr)_3.5rem_4rem] items-center gap-3 border-t border-border px-5 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:grid-cols-[minmax(0,1fr)_10rem_9rem] sm:gap-8 sm:px-6"
+        className="grid min-h-18 grid-cols-[minmax(0,1fr)_3.5rem_4rem] items-center gap-3 border-t border-border px-4 outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:grid-cols-[minmax(0,1fr)_10rem_9rem] sm:gap-8 sm:px-6"
       >
         <span className="flex min-w-0 items-center gap-3">
           <AssetMark code={symbol} kind="equity" className="max-sm:hidden" />

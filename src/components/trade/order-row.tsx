@@ -74,7 +74,7 @@ export function OrderRow({ order }: { order: ApiOrder }) {
       }
       shortDetail={INSTRUMENTS[order.symbol].name}
       at={order.createdAt}
-      status={<StatusPill {...orderPill(order.displayState)} />}
+      status={<StatusPill quiet {...orderPill(order.displayState)} />}
       amount={<OrderAmount order={order} />}
     />
   )

@@ -1,10 +1,10 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import Link from 'next/link'
 
 import { Card, CardTitle } from '@acme/ui'
 import { latestOrdersQueryOptions } from '~components/activity/activity-queries'
+import { AppLink as Link } from '~components/app/AppLink'
 import { FailedCard } from '~components/app/FailedCard'
 import { showsLoadError } from '~lib/api/polling'
 
@@ -19,7 +19,7 @@ export function LatestOrders() {
   if (!latest.data || latest.data.orders.length === 0) return null
   return (
     <Card padding="none" className="overflow-hidden">
-      <div className="flex items-baseline justify-between px-5 pt-5 pb-3 sm:px-6">
+      <div className="flex items-baseline justify-between px-4 py-4 sm:px-6">
         <CardTitle as="h2">Your orders</CardTitle>
         <Link
           href="/app/orders"

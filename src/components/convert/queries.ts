@@ -4,9 +4,16 @@ import {
   isConversionFinal,
   isConversionState,
 } from '~domain/conversions/conversion'
-import { $api } from '~lib/api/client'
+import { $api, api } from '~lib/api/client'
 import { pollInterval, stopOnClientError } from '~lib/api/polling'
 import { readPolicy } from '~lib/api/query-policy'
+
+import type { ApiConversion } from './types'
+
+export interface ConversionsPage {
+  conversions: ApiConversion[]
+  nextCursor: string | null
+}
 
 /** What the interval of one conversion is worked out from. */
 interface ConversionAnswer {
@@ -48,12 +55,45 @@ export function conversionQueryOptions(conversionId: string) {
   )
 }
 
-/** The latest conversions of the customer. */
-export const recentConversionsQueryOptions = $api.queryOptions(
+/**
+ * As many as the page brings: LATEST, which cannot be imported here, since
+ * its file draws with this one.
+ */
+const FIRST_CONVERSIONS = 5
+
+/** What the page comes with (formState): the first few of the list. */
+export const firstConversionsQueryOptions = $api.queryOptions(
   'get',
   '/api/v1/conversions',
-  { params: { query: { limit: 5 } } },
+  { params: { query: { limit: FIRST_CONVERSIONS } } },
   readPolicy('listConversions')
 )
 
-export const recentConversionsQueryKey = recentConversionsQueryOptions.queryKey
+/** Rows that "Show more" adds. */
+const MORE_CONVERSIONS = 20
+
+/** The conversions of the customer, newest first: a few, and then more. */
+export const conversionsListQueryOptions = {
+  queryKey: ['conversions', 'list'] as const,
+  initialPageParam: null as string | null,
+  queryFn: async ({
+    pageParam,
+  }: {
+    pageParam: string | null
+  }): Promise<ConversionsPage> => {
+    const { data } = await api.GET('/api/v1/conversions', {
+      params: {
+        query: pageParam
+          ? { limit: MORE_CONVERSIONS, cursor: pageParam }
+          : { limit: FIRST_CONVERSIONS },
+      },
+    })
+    // The client throws for every failure, so a page is always there
+    if (!data) throw new Error('The conversions response had no body')
+    return data
+  },
+  getNextPageParam: (page: ConversionsPage) => page.nextCursor,
+  ...readPolicy('listConversions'),
+}
+
+export const conversionsListQueryKey = conversionsListQueryOptions.queryKey

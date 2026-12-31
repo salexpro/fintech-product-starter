@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from 'react'
 
 import {
   Card,
-  CardDescription,
   CardHeader,
   CardTitle,
   Timeline,
@@ -14,6 +13,7 @@ import {
   type TimelineStep,
 } from '@acme/ui'
 import { capabilitiesQueryKey } from '~components/auth/use-capabilities'
+import { useEndsHere } from '~components/app/use-ends-here'
 import type { InfoRequest } from '~domain/onboarding/answers'
 import {
   ONBOARDING_STATUS_COPY,
@@ -110,6 +110,8 @@ export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
   // What the person may do follows from the verification. Read it again
   // once the server says it happened.
   const approved = view.status === 'approved'
+  // The other pages say what is still to do, drawn on the server
+  useEndsHere(approved)
   useEffect(() => {
     if (approved) {
       void queryClient.invalidateQueries({ queryKey: capabilitiesQueryKey })
@@ -128,30 +130,29 @@ export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
             : 'This page could not check for news just now. It tries again by itself.'}
         </p>
       )}
-      <OnboardingStatusCard
-        view={view}
-        formShown={showForm}
-        headingRef={heading}
-        onStartAgain={() => {
-          setStartingAgain(true)
-          // The button is gone once the form is open: the form's first
-          // question takes focus
-          focusAfter(() =>
-            document
-              .getElementById(ANSWERS_ANCHOR)
-              ?.querySelector<HTMLElement>('[role="combobox"]')
-          )
-        }}
-      />
+      {/* Before the start there is nothing to say but the form itself */}
+      {view.status !== 'not_started' && (
+        <OnboardingStatusCard
+          view={view}
+          formShown={showForm}
+          headingRef={heading}
+          onStartAgain={() => {
+            setStartingAgain(true)
+            // The button is gone once the form is open: the form's first
+            // question takes focus
+            focusAfter(() =>
+              document
+                .getElementById(ANSWERS_ANCHOR)
+                ?.querySelector<HTMLElement>('[role="combobox"]')
+            )
+          }}
+        />
+      )}
 
       {showForm && (
         <Card>
           <CardHeader>
             <CardTitle as="h2">Your answers</CardTitle>
-            <CardDescription>
-              A few questions every money app has to ask. Then a short identity
-              check, and a decision.
-            </CardDescription>
           </CardHeader>
           <OnboardingForm
             // A new application starts from the last answers, as a
@@ -181,7 +182,11 @@ export function OnboardingFlow({ name, initial }: OnboardingFlowProps) {
 
       <Card>
         <CardHeader>
-          <CardTitle as="h2">What happened so far</CardTitle>
+          <CardTitle as="h2">
+            {view.timeline.length > 0
+              ? 'What happened so far'
+              : 'What happens next'}
+          </CardTitle>
         </CardHeader>
         <Timeline steps={stepsOf(view)} />
       </Card>
