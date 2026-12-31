@@ -13,9 +13,8 @@ Do this first, before you look at anything else. It can be undone.
 3. Read the answer. It lists what was on its way, with what becomes of each.
 
 From then on no payout, order or conversion of this account goes out, and every
-session of it is over. If the answer takes some seconds,
-a call to a provider is under way and the freeze waits for it. A payment that
-comes after your press does not go out before it.
+session of it is over. If the freeze takes some seconds, it is waiting for a call to a
+provider. After 15 seconds it answers that the account is busy: press again.
 
 Do not set the status in the database by hand. That leaves the sessions open and
 the orders at the broker, and writes nothing down.
@@ -39,7 +38,7 @@ the orders at the broker, and writes nothing down.
 - Do not tell the customer why the account is paused if it may be a case. Ask
   whoever decides about reports to the authorities first.
 
-## 4. Let it go on
+## 4. Unfreeze it
 
 1. Make sure that only the customer can sign in: a new password, their own
    authenticator app, and no passkey they do not know. Take the second factor
@@ -50,7 +49,7 @@ the orders at the broker, and writes nothing down.
    first.
 2. Decide about each parked payout. Fail the ones that were not theirs, which
    gives the money back.
-3. An admin asks to let the account go on, with a reason.
+3. An admin asks to unfreeze the account, with a reason.
 4. Somebody else opens the request under `/ops/approvals`, asks how step 1 was
    done, and approves.
 

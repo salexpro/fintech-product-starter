@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-12-24
+
 ## Context
 
 The console counts what waits, and only for somebody who opens it. The worst

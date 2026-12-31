@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-11-29
+
 ## Context
 
 A session says who signed in, perhaps hours ago. Some actions need more

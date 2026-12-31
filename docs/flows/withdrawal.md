@@ -1,25 +1,13 @@
 # Withdrawal
 
-A customer sends dollars to a linked bank account, or ACUSD to an
-address outside the platform. The amount is locked in the transaction
-of the request, so it cannot be spent twice while screening and the
-payout run. The transfer says "processing" until the money has left
-([ADR 0012](../adr/0012-no-optimistic-ui-for-money.md)).
+A customer sends dollars to a linked bank account, or ACUSD to an address
+outside the platform. The amount is locked in the transaction of the request, so
+it cannot be spent twice while screening and the payout run.
 
-- Rules: `src/domain/transfers`
-- Writes, handlers and sweepers: `src/server/transfers`
-- Screening: `screen` in `src/server/compliance/screening.ts`
-- The bank: the `rails` provider, [docs/providers/rails.md](../providers/rails.md)
-- Sends on chain: the `custody` provider, [docs/providers/custody.md](../providers/custody.md)
-- Routes: `POST /api/v1/withdrawals`, `GET /api/v1/transfers`,
-  `GET /api/v1/transfers/{transferId}`, `GET /api/v1/funding-sources`,
-  and for addresses `GET` and `POST /api/v1/destinations` and
-  `DELETE /api/v1/destinations/{destinationId}`
-- Screens: `/app/withdraw`, `/app/transfers`, `/app/transfers/{id}`
-
-Much of it works as a deposit does: the status sweeper, the retry lane
-and what the customer sees. [The deposit flow](deposit.md) has the
-detail. This page is about what is different.
+It shares its rules (`src/domain/transfers`), its status sweeper and its retry
+lane with [the deposit](deposit.md). What follows is what differs. Dollars go
+out through [`rails`](../providers/rails.md), ACUSD through
+[`custody`](../providers/custody.md).
 
 ## The steps
 
@@ -30,13 +18,13 @@ stateDiagram-v2
     created --> exchanging: screening is clear, to an address
     created --> held: screening holds it
     created --> failed: the address was removed
-    held --> submitting: a person releases it, to a bank
-    held --> exchanging: a person releases it, to an address
-    held --> rejected: a person rejects it
+    held --> submitting: released, to a bank
+    held --> exchanging: released, to an address
+    held --> rejected: a reviewer rejects it
     held --> failed: the address was removed
     exchanging --> submitting: its Travel Rule record is satisfied
     exchanging --> failed: the provider declined, or the address was removed
-    exchanging --> rejected: a person rejects the record
+    exchanging --> rejected: a reviewer rejects the record
     submitting --> submitted: the bank takes the payout
     submitting --> failed: the bank refuses the first try
     submitted --> settled: the money left
@@ -46,212 +34,113 @@ stateDiagram-v2
     created --> parked: the retry lane ran out
     submitting --> parked: the retries ran out, one was refused, the customer cannot be paid, or a removed address on a later try
     submitted --> parked
-    parked --> settled: a person learns the bank paid it
+    parked --> settled: the bank turns out to have paid it
 ```
 
-| State        | What it means                             | Ledger                                   |
-| ------------ | ----------------------------------------- | ---------------------------------------- |
-| `created`    | The customer asked                        | `withdrawal.locked`: available to locked |
-| `held`       | Screening wants a person to look first    | Still locked                             |
-| `exchanging` | Waits for its Travel Rule record          | Still locked                             |
-| `submitting` | Cleared, and about to go to the bank      | Still locked                             |
-| `submitted`  | The bank took the payout                  | Still locked                             |
-| `settled`    | The money left the platform               | `withdrawal.settled`: locked leaves      |
-| `rejected`   | A person refused it in a review. An end   | Lock reverted                            |
-| `failed`     | It was refused, failed or stopped. An end | Lock reverted                            |
-| `returned`   | The payout came back. An end              | Settlement, if any, and lock reverted    |
-| `parked`     | Background work stopped. A person decides | Left as it was: the amount stays locked  |
+The money stays in `locked` from the request until the end. `settled` posts
+`withdrawal.settled`. `rejected`, `failed` and `returned` give it back. A
+`parked` one keeps its lock until an admin decides.
 
 ## The request
 
-`POST /api/v1/withdrawals` is behind step-up. Each withdrawal needs a
-fresh code from the authenticator app, asked for this amount and this
-payee: the grant for `withdrawal:create` is spent by the write it unlocks,
-in the same transaction. If the write fails, the grant is not spent.
+`POST /api/v1/withdrawals` is behind step-up, with a fresh code for this amount
+and this payee. The grant is spent in the transaction of the write, so a write
+that fails keeps it ([step-up](../step-up.md)).
 
-In one transaction the route:
+The route checks that the customer may withdraw, which takes a second factor
+too, and the amount: 1.00 to 10,000.00. It writes the row, the transition, the
+audit row and `transfer.created`, and posts the lock last. These refuse it, all
+with 409, and nothing is written:
 
-1. asks `requireCapability(db, session, 'withdraw')`. Withdrawing also
-   needs a second factor set up,
-2. checks the amount, 1.00 to 10,000.00 dollars, then whether there is room
-   for it, and the account,
-3. writes the row as `created`,
-4. records the first transition, an audit row and `transfer.created`,
-5. posts `withdrawal.locked`, as the last write of the withdrawal,
-6. answers 201 with the transfer, which is `processing`.
+| Code                         | Why                                                       |
+| ---------------------------- | --------------------------------------------------------- |
+| `INSUFFICIENT_FUNDS`         | More than the customer has                                |
+| `LIMIT_REACHED`              | A velocity limit, over 24 hours or 30 days                |
+| `DEPOSIT_NOT_CLEARED`        | The bank can still take the deposit back                  |
+| `SALE_NOT_SETTLED`           | The broker has not paid for the shares yet                |
+| `RECOVERY_HOLD`              | [Recovery](../auth/recovery.md) of the account, for a day |
+| `DESTINATION_COOLING_OFF`    | The address is too new                                    |
+| `DESTINATION_DETAILS_NEEDED` | The address has no Travel Rule details                    |
 
-There is room for what the customer has, less what their limits, new
-deposits and sales that have not settled keep back
-([what may leave](../limits.md)). Without it the answer is 409:
-`LIMIT_REACHED` for a limit of 24 hours or 30 days, `DEPOSIT_NOT_CLEARED`
-for money the bank can still take back, `SALE_NOT_SETTLED` for money the
-broker has not paid yet, and `RECOVERY_HOLD` for a day after somebody got
-back into the account ([recovery](../auth/recovery.md)). Each says how much
-may leave now and when more may. For more than the customer has it is
-409 `INSUFFICIENT_FUNDS`, and the ledger refuses the lock too, should an
-order have taken the money in between.
-
-After each of these nothing is written and the grant is kept. Sent again
-under the same key once there is room, the same request goes through.
+The answers for a limit, a deposit, a sale and a recovery say how much may leave
+now and when more may ([limits](../limits.md)). Sent again under the same key
+once there is room, the same request goes through.
 
 ## Screening
 
-The first handler of a withdrawal asks `screen(tx, request, context)`
-whether it may go ahead, with the customer, the amount and the linked
-account as the counterparty.
+The first handler asks `screen(tx, request, context)`.
 
-- **Clear**: a send to an address waits for its Travel Rule record
-  first ([below](#the-travel-rule)). A bank payout moves to
-  `submitting` and the payout event, `transfer.cleared`, is appended. Its handler hands the payout to the
-  bank under the key of the step, `payout:<transferId>` (`providerKey`),
-  never the event id, so any event that runs the payout again reaches
-  the same payout.
-- **Hold**: the transfer moves to `held` and stores the hold's id. The
-  reason goes into the transitions log for staff. Nothing more happens
-  until a person decides.
+- **Clear**: a bank payout moves to `submitting`, and its handler hands it to
+  the bank under `payout:<transferId>`. A send to an address first waits for its
+  [Travel Rule record](#the-travel-rule).
+- **Hold**: the transfer waits in `held` until a reviewer decides
+  ([screening holds](screening-holds.md)). There is no deadline.
 
-The holds module tells the transfer what a person decided with one
-outbox event on the transfer's own aggregate,
-`transfer.screening.decided`, whose payload holds the hold's id and the
-resolution. Its handler, `onScreeningDecided` in
-`src/server/transfers/handlers.ts`, registered in `screeningHandlers`
-in the same file, reads the payload with `screeningEventPayload` and
-passes it on by the resolution:
+The decision comes back as one event, `transfer.screening.decided`. Its handler
+acts only on a transfer that is still `held`, by the hold the event names. The
+state is read before the payload, so a decision that arrives twice or late does
+nothing and cannot die and block the transfer's later events. If the event dies
+while the transfer is held, the money stays locked, and the sweeper counts the
+transfer as `stuck` until the event is requeued.
 
-| Resolution | Function              | What it does                                                           |
-| ---------- | --------------------- | ---------------------------------------------------------------------- |
-| `released` | `onScreeningReleased` | On, as if screening had cleared it. A removed address fails it instead |
-| `rejected` | `onScreeningRejected` | `held` to `rejected`, the lock reverted                                |
-
-Each locks the transfer first and acts only on one that is still
-`held`, by the hold the payload names. A transfer that is no longer
-held does nothing, so a decision that arrives twice, or the other
-decision arriving later, changes nothing. The state is read before the
-payload: a decision for a transfer that has moved on changes nothing
-whatever it carries, so even one that cannot be read never dies and
-never holds back the transfer's later events, such as its status
-checks. For a transfer that is still held, a payload that cannot be
-read, or a decision for another hold, is a bug on one side of the seam
-and throws.
-
-A held withdrawal has no deadline of its own: it waits for a person.
-If the event that carries their decision dies, the transfer stays in
-review with its money locked. The status sweeper counts it as `stuck`
-in every run until the event is requeued
-([runbook](../runbooks/stuck-background-work.md)).
-
-### What the customer is told
-
-A held withdrawal is `in_review`, with the same sentence whatever the
-reason. Telling a customer why a transfer is under review can be an
-offence, so the words must not let them work it out: no reason, no
-rule, no hint of what was looked at. A withdrawal rejected after a
-review is shown as a plain failure, `NOT_COMPLETED`, in the same words
-as a failure nobody can explain. The timeline shows "In review" and
-then "Withdrawal not completed", and nothing of the hold.
+The customer reads "In review", in the same words whatever the reason, and after
+a rejection a plain `NOT_COMPLETED`. Telling a customer why a transfer is under
+review can be an offence.
 
 ## When the bank sends it back
 
-A payout the receiving bank sends back is undone: the settlement, if
-there was one, and then the lock. The money is in the customer's
-available balance again. Unlike a late deposit return, this can never
-be refused for lack of funds, since it only gives money back.
+The settlement is undone, if there was one, and then the lock. Unlike a returned
+deposit, this can never be refused for lack of funds.
 
 ## To an address
 
-The same machine and the same journals carry a send of ACUSD to an
-address outside the platform. The transfer's rail is `chain` and its
-asset ACUSD. `withdrawal.settled` moves the tokens from the customer's
-locked bucket to `plat:external`: they still exist, at an address the
-platform does not hold.
-
-The body of `POST /api/v1/withdrawals` names the place: a
-`fundingSourceId` for a bank account, a `destinationId` for an address.
-The amount is in the asset of that choice, ACUSD with six decimals,
-from 1.000000 to 10,000.000000.
+The same machine and journals carry a send of ACUSD, with the rail `chain`. The
+body names a `destinationId` in place of a `fundingSourceId`, and the amount has
+six decimals. Settling moves the tokens to `plat:external`: they still exist, at
+an address the platform does not hold. A confirmed send is final and is not
+watched for a return.
 
 ### The list of addresses
 
-A customer keeps a list of addresses (`withdrawal_destinations`). An
-address is `0x` and 40 hexadecimal characters, stored in lower case,
-and the one of all zeros is refused. Each has a short label.
+An address is `0x` and 40 hexadecimal characters, stored in lower case. Mixed
+case is a checksum ([EIP-55](https://eips.ethereum.org/EIPS/eip-55)): one that
+does not fit is a typo, and the form and the route refuse it. Screens and the API
+show every address with its capitals.
 
-- **Adding one** is `POST /api/v1/destinations`, behind step-up for
-  `destination:add`, for a customer who may withdraw. It writes an
-  audit row at `high` severity: a new place for money to go is the
-  first thing an account takeover adds.
-- **The questions.** Adding one asks who holds the wallet and who
-  receives there, for [the Travel Rule](travel-rule.md#the-questions).
-  An address from before the app asked cannot be sent to: 409
-  `DESTINATION_DETAILS_NEEDED`.
-- **The cool-off.** A new address can be used once
-  `DESTINATION_COOL_OFF_HOURS` have passed, 24 by default. Zero allows
-  it at once. A withdrawal to an address still in its cool-off is
-  refused with 409 `DESTINATION_COOLING_OFF`, and the detail says from
-  when. The person who really owns the account has that long to notice
-  an address they did not add and to remove it.
-- **Removing one** is `DELETE /api/v1/destinations/{destinationId}`.
-  The row stays with a `removed_at`, so a transfer that went to it
-  still says where. The same address can be added again later, and
-  starts a new cool-off.
-- **Removing one stops a send that has not gone out.** Removing an
-  address is the customer's one lever after spotting one they did not
-  add. So at each step before a send is handed to the custodian, after
-  screening clears it, after a person releases its hold, while its
-  Travel Rule record is open and right before the hand-over, the address
-  is looked up again. While something is handed over its row is held
-  `FOR SHARE`, so a removal comes before that or after it. The customer's
-  row is taken first ([the order of locks](../ledger.md#the-order-of-locks)):
-  a send that only waits for its turn does not hold a removal up. A removal
-  also wakes the sends that wait for
-  their record. If it was removed, the send fails with the
-  reason `DESTINATION_REMOVED` and its lock is undone. The customer
-  is told so, with the public code `ADDRESS_REMOVED`: they removed the
-  address themselves, so nothing was sent and the money is available
-  again. A send the custodian took still goes. When an earlier try may
-  have reached the custodian, with no answer, the send is not failed: it
-  is parked with `DESTINATION_REMOVED` and `providerMayHave: true`, and a
-  person asks the custodian first.
-
-The request locks the address row against removal until it commits,
-so an address cannot be removed between the check and the lock of the
-amount.
+- **Adding one** takes a step-up code (`destination:add`) and writes an audit
+  row at `high`: a new payee is the first thing an account takeover adds. It
+  also asks who holds the wallet
+  ([the questions](travel-rule.md#the-questions)).
+- **The cool-off.** A new address can be used after
+  `DESTINATION_COOL_OFF_HOURS`, 24 by default. That is the owner's time to
+  notice one they did not add. Zero turns it off.
+- **Removing one stops a send that has not gone out.** It is the customer's one
+  lever, so the address is looked up again at every step before the hand-over,
+  with its row held `FOR SHARE` while something is handed over. The send fails
+  with `DESTINATION_REMOVED`, and the customer is told so. If an earlier try may
+  have reached the custodian, it is parked instead, and an admin asks the
+  custodian first. A send the custodian took still goes.
 
 ### The Travel Rule
 
-A send to an address waits in `exchanging` until its Travel Rule record
-is satisfied: the provider on the other side has the details, or nothing
-has to be exchanged, or a person says how it was met. The customer reads
-"Checking the recipient's details". The payout handler asks for the
-record again, so no send reaches the custodian without one. It has a
-page of its own: [the Travel Rule](travel-rule.md).
-
-### The send
-
-The payout handler hands the send to the custody provider under the
-same key as a bank payout, `payout:<transferId>`. The answer is the id
-of the send on the network.
-The status sweeper then asks for it as for a bank payout. A confirmed
-send is final: unlike a bank payout, it is not watched for a return.
-A send that fails on the network gives the tokens back.
+A send waits in `exchanging` until its record is satisfied, and the customer
+reads "Checking the recipient's details". The payout handler asks for the record
+again, so no send reaches the custodian without one
+([the Travel Rule](travel-rule.md)).
 
 ## The retry lane
 
-As for a deposit. A bank that is down keeps the transfer in
-`submitting` while the outbox retries the payout. On the last attempt
-the transfer is parked with `PROVIDER_RETRIES_EXHAUSTED`, and the
-amount stays locked: the bank may still have taken the payout, and
-giving the money back on a guess could pay it out twice. The customer
-keeps seeing "processing" until a person has looked.
+A bank that is down keeps the transfer in `submitting` while the outbox retries.
+After the last attempt it is parked with `PROVIDER_RETRIES_EXHAUSTED` and the
+amount stays locked. The bank may have taken the payout, and giving the money
+back on a guess could pay it out twice.
 
-A payout the bank refuses on its first try fails, and the amount is
-given back. A refusal on a later try is parked with `REFUSED_ON_RETRY`
-instead: the first try may have reached the bank and its answer got
-lost. A bank that honours the idempotency key never refuses a payout it
-took, but one that does not could, and the money would go out twice.
+A refusal on the first try fails the payout and gives the money back. **A
+refusal on a later try parks it** with `REFUSED_ON_RETRY`: the first try may
+have reached the bank and only its answer got lost. A bank that honours
+idempotency keys never refuses a payout it took. One that does not could.
 
-A person takes it out of `parked` as for a deposit, from the ops
-console ([leaving parked](deposit.md#leaving-parked)):
+An admin takes it out of `parked` ([how](deposit.md#leaving-parked)):
 
 | Parked from  | May go to                         |
 | ------------ | --------------------------------- |
@@ -259,99 +148,43 @@ console ([leaving parked](deposit.md#leaving-parked)):
 | `submitting` | `submitting`, `settled`, `failed` |
 | `submitted`  | `submitted`, `settled`, `failed`  |
 
-`settled` is for a payout the bank made after all: it posts the
-settlement, and the money is not given back twice. A withdrawal parked
-before screening is never sent on to the payout. One sent back to
-`submitting` gets a new payout event, and the payout is asked for again
-under `payout:<transferId>`: a bank or custodian that took it the
-first time answers with that same payout, and nothing goes out twice.
+- **Back to `submitting`** asks for the payout again under the same key. A bank
+  that took it the first time answers with that payout.
+- **`settled`** is for a payout the bank made after all. The server refuses it
+  for one that never reached the bank.
+- **`failed`** gives the money back. When the park says `providerMayHave: true`,
+  ask the bank first whether it holds a payout under `payout:<transferId>`.
+  Failing one it took gives the customer the money twice, so the server takes it
+  only with the note "Confirmed with the provider".
 
 ## A customer who can no longer be paid
 
-Screening that clears a withdrawal, a person who releases its hold and a
-satisfied Travel Rule record decide about the transfer and not about the
-customer. Right before the
-payout the app looks at the customer again. One who is not `active`, whose
-account was frozen since they asked, or whose user no longer holds the
-`customer` role, is not paid. Nothing is
-sent and the money stays locked. The transfer is parked at `submitting`
-with `CUSTOMER_NOT_PAYABLE`, the customer still sees "processing", and
-a person decides: sending it back to `submitting` pays it out once the
-customer can be paid, and `failed` gives the money back.
+A cleared screening or a released hold decides about the transfer and not about
+the customer. So the payout handler looks at the customer right before it calls
+the provider, and holds their row until the provider has answered. One who is
+not `active`, was frozen since they asked, or lost the `customer` role is not
+paid: the transfer is parked with `CUSTOMER_NOT_PAYABLE` and the money stays
+locked
+([why nothing leaves after a freeze](account-freeze.md#why-nothing-leaves-afterwards)).
 
-The payout handler asks again before it calls the provider, also for a
-payout parked for another reason. It holds the customer's row until the
-provider has answered, so a freeze comes before the call or after it, and the
-payouts of one customer go out one at a time
-([freezing an account](account-freeze.md#why-nothing-leaves-afterwards)). A
-payout sent back to `submitting`
-while the customer still cannot be paid is parked again with
-`CUSTOMER_NOT_PAYABLE`, and nothing is sent. It is never failed there:
-the handler may be running again after a payout the provider took. The
-park's detail says `providerMayHave: true` in that case (a retry, or a
-resumed payout). Before ending such a transfer, a person asks the
-provider whether it holds a payout under the key `payout:<transfer id>`:
-if it does, settle the transfer; only if it does not, fail it. Failing
-a payout the provider took would give the customer the money twice.
-
-The ops console helps with both. On a withdrawal that can go back to
-`submitting`, the page says whether the customer can be paid right now,
-by the same check the payout makes, and warns that carrying on parks it
-again if not. When the park says the provider may have the payout, the
-page says so, with the key to ask under, before anyone fails it. The
-payout handler asks again whether the customer can be paid before it
-calls the provider. The server fails a payout the provider may have
-only with the note "Confirmed with the provider", and never settles one
-that did not reach it ([ops.md](../ops.md#resolving-a-parked-transfer)).
+It is never failed there, because the handler may be running after a payout the
+provider took. The console says whether the customer can be paid right now, by
+the same check, before an admin sends it on
+([resolving a parked transfer](../ops.md#resolving-a-parked-transfer)).
 
 ## Trying it
 
-Sign in as Jordan Lee, give the account a balance with
-`pnpm persona:fund jordan 250.00`, open `/app/withdraw` and send
-`40.00`. The form asks for a code first (`pnpm persona:code jordan`).
-The home page shows the amount as set aside at once, and the transfer
-completes about 20 seconds later.
+As Jordan Lee: `pnpm persona:fund jordan 250.00`, then send `40.00` from
+`/app/withdraw`, with a code from `pnpm persona:code jordan`. It completes in
+about 20 seconds.
 
-`40.17` keeps the bank down: the transfer stays "processing" and is
-parked once the outbox's retries run out, an hour or two later, with
-the money still locked. `40.15` is refused by the bank and the money
-comes back at once. `40.66` is held by screening: the transfer shows
-as in review until Riley Chen releases or rejects it at `/ops/holds`.
+- `40.15` is refused by the bank, and the money comes back at once.
+- `40.17` keeps the bank down: parked an hour or two later.
+- `40.66` is held by screening until Riley Chen decides at `/ops/holds`.
+- For ACUSD, `pnpm persona:fund jordan 50 ACUSD` and choose "To an address". The
+  seeded addresses have no cool-off, and one is on the mock's watch list.
+  [The magic amounts](../providers/custody.md#magic-amounts).
 
-To send ACUSD, give Jordan some with `pnpm persona:fund jordan 50
-ACUSD`, or convert dollars at `/app/convert`. The seed gives Jordan two
-addresses with no cool-off: "Demo wallet", and "Watched wallet", which
-is on the mock screening's watch list, so a send to it is held, and an
-account at a made-up exchange, which then takes its details. An
-address added in the card under the form waits out the cool-off. To
-try one at once, start the app with `DESTINATION_COOL_OFF_HOURS=0`.
-Then choose "To an address" in the form.
-`25.13` fails on the network and the tokens come back. See
-[docs/providers/custody.md](../providers/custody.md#magic-amounts).
-
-## From server code
-
-```ts
-import { createWithdrawal } from '~server/transfers'
-
-await withTx(db, (tx) =>
-  createWithdrawal(tx, {
-    customerId,
-    amount: 40_00n,
-    fundingSourceId: 'fs_demo_savings',
-    actor: { type: 'system' },
-    trigger: 'system',
-    now: new Date(),
-  })
-)
-```
-
-For ACUSD to an address, pass `destinationId` in place of
-`fundingSourceId`, with the amount in minor units of ACUSD.
-
-It locks the amount and throws an `ApiProblem` with the code
-`INSUFFICIENT_FUNDS` when it is not there, `LIMIT_REACHED`,
-`DEPOSIT_NOT_CLEARED` or `SALE_NOT_SETTLED` when there is no room for it,
-`DESTINATION_COOLING_OFF` for an address still in its cool-off, or
-`DESTINATION_DETAILS_NEEDED` for one that says nothing of its holder. It does not check step-up
-or the customer's capability: those belong to the route.
+From server code, call `createWithdrawal` from `~server/transfers` inside
+`withTx`. It locks the amount and throws an `ApiProblem` with a code from the
+table above. It checks neither step-up nor the customer's capability.

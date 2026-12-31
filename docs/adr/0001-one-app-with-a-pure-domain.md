@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-11-29
+
 ## Context
 
 A fintech product has a customer app, an ops console, an API and
@@ -27,11 +29,11 @@ One Next.js app, with the rules kept apart from the framework.
   what is running.
 - **Three layers** under `src`, with imports going one way:
 
-  | Layer        | Holds                                                  | May import         |
-  | ------------ | ------------------------------------------------------ | ------------------ |
-  | `src/domain` | The rules: money, ledger, idempotency, access, step-up | itself and zod     |
-  | `src/lib`    | Code that may run in the browser                       | `domain`           |
-  | `src/server` | Database, auth, HTTP and other server-only code        | `domain` and `lib` |
+  | Layer        | Holds                                                  | May import                      |
+  | ------------ | ------------------------------------------------------ | ------------------------------- |
+  | `src/domain` | The rules: money, ledger, idempotency, access, step-up | itself, zod and `@noble/hashes` |
+  | `src/lib`    | Code that may run in the browser                       | `domain`                        |
+  | `src/server` | Database, auth, HTTP and other server-only code        | `domain` and `lib`              |
 
   `src/app` and `src/components` sit on top and use all three.
 

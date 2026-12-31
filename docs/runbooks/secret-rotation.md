@@ -1,191 +1,94 @@
 # Runbook: rotating a secret
 
-Use this when a secret may have leaked, when someone who knew it
-leaves, or on a schedule. Each section says where the secret lives,
-what changing it does, the steps, and the check at the end.
-
-A setting changes a deployment only when it is built again. Every
-"redeploy" below means: in the Vercel project, redeploy the current
-production deployment, so it is built with the new value. Where the
-settings live is in [docs/deploy.md](../deploy.md).
-
-Never paste a secret into an issue, a commit, a chat or a log. Make new
-ones on your own machine and put them straight into the setting.
+After a leak, when someone who knew it leaves, or on a schedule. A new setting counts
+only once the deployment is built again, so every rotation ends with a redeploy. Make
+secrets on your own machine and paste them straight into the setting, never into an
+issue, a chat or a file.
 
 ## `AUTH_SECRET`
 
-### What it does
+This is the dangerous one. It signs session cookies, encrypts every authenticator
+secret, and is the root of the key that encrypts webhook signing secrets.
 
-Better Auth uses it for two things:
+**If you simply replace it:** everyone is signed out, every authenticator app stops
+working, and every webhook fails with "The signing secret could not be read". Customers
+need a backup code to get in, and then their money is on hold for a day. With real
+people, rotate with versions.
 
-- It **signs the session cookie**. A cookie signed with another secret
-  is not a session.
-- It **encrypts every authenticator secret** in `auth_two_factor`. The app's
-  own step-up check decrypts them with the same key
-  (`src/server/auth/better-auth/second-factor.ts`).
+### With real people
 
-Backup codes do not depend on it. They are hashes with a salt of their own.
+Better Auth reads versioned secrets from `BETTER_AUTH_SECRETS`, as `<version>:<secret>`
+separated by commas. The first one encrypts and signs, the others only decrypt. The
+app does not validate this setting, so try it on a preview with a copy of the data.
 
-The app derives one more key from it, under a label of its own: the
-key that **encrypts the signing secret of every webhook endpoint**
-(`src/server/integrations/secret-box.ts`).
+1. `openssl rand -base64 32`
+2. First rotation: set `BETTER_AUTH_SECRETS` to `1:<new secret>` and leave
+   `AUTH_SECRET` alone. It still opens everything encrypted so far. Later rotations:
+   put the new one in front with the next number and keep the rest.
+3. Redeploy. Everyone signs in again. Authenticators and webhooks keep working.
+4. Drop an old version only when everyone has set up their authenticator since.
 
-### What a rotation does
+If `AUTH_SECRET` itself leaked, this is not enough: whoever has it and a copy of the
+database can still read the authenticator secrets it encrypted, and the webhook secrets
+always depend on it. Then replace it, and give each webhook endpoint a new secret on
+`/ops/integrations`, which you hand to its receiver. There is no overlap, because the
+old secret can no longer be read. Then
+[send again](stuck-background-work.md#5-a-webhook-endpoint-that-keeps-failing) what
+failed.
 
-- **Everyone is signed out**, at once, whichever way you rotate. Their
-  session rows stay until they expire, and are of no use.
-- **Authenticators stop working** if the old secret is simply
-  replaced: a secret encrypted with the old value cannot be read with
-  the new one. Each person would have to set up their authenticator
-  app again, and until then they cannot pass a second factor, at
-  sign-in or for step-up. **A backup code still signs them in**, and leads to
-  setting the app up again. Nothing leaves their account for a day after it.
-- **Webhooks stop going out** if the old secret is simply replaced.
-  Each try fails with "The signing secret could not be read" and sends
-  nothing. An admin gives each endpoint a new secret in
-  `/ops/integrations`, and hands it to the receiver. The old secret no
-  longer opens, so the rotation keeps no overlap whichever is chosen,
-  and the next webhook is signed with the new secret alone. Deliveries
-  that failed meanwhile can be sent again
-  ([the runbook](stuck-background-work.md#5-a-webhook-endpoint-that-keeps-failing)).
-  The app reads `AUTH_SECRET` itself for this key, so a rotation with
-  versions (below), which keeps `AUTH_SECRET`, leaves webhooks working.
+### In the demo
 
-In the demo the second and third points do not matter for long: the
-nightly reset empties the database, writes the personas' authenticator
-secrets again with the new value, and gives the world's webhook
-endpoint a new secret. With real people it matters a great deal, so a
-real product rotates with versions (below).
-
-### Steps, for the demo
-
-1. Make a new secret: `openssl rand -base64 32`.
-2. Set `AUTH_SECRET` to it in the Vercel project, for Production.
-3. Redeploy.
-4. Write the personas' authenticator secrets again with the new value:
-   in GitHub, run the nightly reset workflow by hand, with force, or
-   wait for the nightly run. Until then the demo page refuses the
-   personas with an authenticator, with `DEMO_PERSONA_UNAVAILABLE`:
-   they are not available until the demo starts fresh.
-5. Keep no copy of the secret in a file, and run no script against the
-   demo with it: the route does the work with the deployment's own
-   ([docs/deploy.md](../deploy.md)).
-
-### Steps, with real people
-
-Better Auth reads versioned secrets from `BETTER_AUTH_SECRETS`, as
-`<version>:<secret>` entries separated by commas, the current one
-first. The first one encrypts and signs everything new. The others
-only decrypt. What was encrypted before versions were used is decrypted
-with the plain secret, `AUTH_SECRET`. The app does not read or check
-this setting itself, so try it on a preview with a copy of the data
-before production.
-
-1. Make a new secret: `openssl rand -base64 32`.
-2. The first time, set `BETTER_AUTH_SECRETS` to `1:<new secret>` and
-   leave `AUTH_SECRET` as it is: it still opens everything encrypted
-   so far. On a later rotation, put the new one first with the next
-   version number, and keep the earlier ones after it.
-3. Redeploy. Everyone signs in again. Authenticators keep working.
-4. Drop an old version only once nothing is encrypted with it any more:
-   when every person has set up their authenticator again since.
+1. `openssl rand -base64 32`, set it as `AUTH_SECRET` for Production, redeploy.
+2. Run the nightly reset workflow by hand, with force. Until then the personas with an
+   authenticator are refused with `DEMO_PERSONA_UNAVAILABLE`.
 
 ### Check
 
-- Signed in before the rotation, a browser is now signed out.
-- Sign in as a persona from `/demo` (or as a person with an
-  authenticator), and make a withdrawal: the code is asked for and
-  accepted.
-- `GET /api/health` answers `{"status":"ok","database":"ok"}`.
+An old session is signed out. Someone with an authenticator can sign in and pass the
+code for a withdrawal.
 
 ## `CRON_SECRET`
 
-### Where it lives
+It lives in two places: the deployment (Production, and Preview if previews share the
+database) and wherever your scheduler keeps it. In this repository that is the GitHub
+secret `CRON_SECRET`. The host's own cron sends it by itself.
 
-- In the Vercel project, for Production, and for Preview where the
-  previews share the demo's database. The app checks it on the routes
-  under `/api/cron`, and the platform's cron sends it by itself to the
-  routes `vercel.json` schedules: the daily run and the nightly reset.
-- In the GitHub repository, as the secret `CRON_SECRET`. The tick
-  workflow and the fallback of the nightly reset send it.
+Between the two changes, scheduled calls get 401. A missed run is picked up by the next.
 
-Nothing else keeps it. The demo's scripts are for a database on this
-machine, and take a made-up one of their own: the deployment's is never
-given to a script.
+1. `openssl rand -hex 32`. It travels in a header, so no spaces, and at least 16
+   characters.
+2. Set it in the deployment and redeploy.
+3. Once that is live, set the same value in the scheduler.
 
-### What a rotation does
-
-Between changing the app's value and the repository's, scheduled calls
-from GitHub are refused with 401 and run nothing. A missed tick is
-picked up by the next one, so the order below keeps that gap to a few
-minutes.
-
-### Steps
-
-1. Make a new secret: `openssl rand -hex 32`. It must be 16 or more
-   printable characters, with no spaces: it travels in a header.
-2. Set `CRON_SECRET` in the Vercel project, for Production, and
-   redeploy.
-3. As soon as the deployment is live, set the repository secret
-   `CRON_SECRET` in the repository's settings, under the secrets of
-   Actions, by pasting the same value. Keep no copy in a file.
-
-### Check
-
-- In GitHub, run the Tick workflow by hand. It passes and prints the
-  counts of the run.
-- A call without the secret is refused:
-
-  ```bash
-  curl --request POST --write-out '%{http_code}\n' \
-    https://demo.example.org/api/cron/tick
-  ```
-
-  answers `401`.
-
-- The next day, the daily run shows in the project's cron log with a
-  status of 200.
+**Check:** run the Tick workflow by hand, it prints the counts. A `POST` to
+`/api/cron/tick` without the header answers 401. The next day the daily run shows 200
+in the host's cron log.
 
 ## The database password
 
-### Where it lives
+Part of both `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct). Change both
+or migrations fail on the next deploy.
 
-The password of the database role is part of both connection strings:
-`DATABASE_URL`, through the pooler, and `DATABASE_URL_UNPOOLED`,
-direct. Both are in the Vercel project, and nowhere else.
+**Quick, with a gap:** reset the password in the database's console, set both strings,
+redeploy. Until the new deployment is live, requests fail with 503. That is a minute
+or two.
 
-### What a rotation does
+**Without a gap:**
 
-Once the password is reset, the deployment cannot open a new
-connection until it is redeployed with the new strings. Requests fail
-with 503 `SERVICE_UNAVAILABLE` in between. For the demo that is a
-minute or two. A real product avoids the gap with a second role
-(below).
+1. Make a second login role and make it a member of the owner:
+   `GRANT <owner role> TO <new role>`. Equal rights on the tables are not enough, since
+   only the owner can run the next migration.
+2. Point both strings at it and redeploy.
+3. Once the old deployment has stopped serving, drop the old role, or reset its password
+   and keep it for the next rotation.
 
-### Steps, for the demo
+**Check:** `/api/health` answers `"database":"ok"`, `/api/version` names the new commit,
+and with `MIGRATE_ON_DEPLOY` on, the build log says that migrations are up to date.
 
-1. In the database's console, reset the password of the role the app
-   uses.
-2. Copy the two new connection strings, pooled and direct, into
-   `DATABASE_URL` and `DATABASE_URL_UNPOOLED` in the Vercel project,
-   for Production, and for Preview if previews use the same database.
-3. Redeploy.
+## The others
 
-### Steps, with no gap
-
-1. Make a second role that can log in, and make it a member of the role
-   that owns the tables (`GRANT <owner role> TO <new role>`). A role
-   with only the same rights could read and write, and could not run
-   the next migration on tables it does not own.
-2. Point `DATABASE_URL` and `DATABASE_URL_UNPOOLED` at the new role and
-   redeploy.
-3. Once the old deployment has stopped serving, remove the old role,
-   or reset its password and keep it for the next rotation.
-
-### Check
-
-- `GET /api/health` answers `{"status":"ok","database":"ok"}`.
-- `GET /api/version` names the commit of the new deployment.
-- In GitHub, run the Tick workflow by hand: it passes.
-- With `MIGRATE_ON_DEPLOY` on, the build log of the redeploy says
-  `deploy:migrate: migrations are up to date.`
+- **An API key or a webhook signing secret** is rotated in the console, with an overlap
+  ([rotation](../integrations.md#rotation)).
+- **`ALERT_WEBHOOK_URL` and `HEARTBEAT_URL`** are secrets too. Anyone who has them can
+  post fake alerts, or keep the watcher calm while the app is down. Make a new address at
+  the service, set it, redeploy.

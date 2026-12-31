@@ -1,132 +1,102 @@
 # Runbook: reconciliation
 
-Under "Needs attention" the home of the console has the open breaks as
-"Differences with the bank", and says when the bank's statements do not come
-in. `/ops/reconciliation` has the days and the breaks, and each break says
-what to do. This page is for what the screen cannot do.
-[How it works](../reconciliation.md).
+`/ops/reconciliation` shows the days and the breaks, and each break says what to do.
+This is for what the screen cannot do. [How it works](../reconciliation.md).
+
+Do not edit the tables to make a day agree. Statements refuse it, and anything else you
+change hides the difference.
 
 ## The import has stopped
 
-The page says "The import of bank statements has stopped", and a run
-counts `reconciliation.bank` as `stuck`. A statement did not pass its
-checks. Nothing of it was kept, and the later ones wait.
+A statement failed its checks. Nothing of it was kept, and later ones wait behind it.
 
 ```sql
 SELECT last_sequence, last_error, failures, next_run_at
   FROM recon_sources WHERE source = 'bank';
 ```
 
-| `last_error`                    | What it means                                                 | What to do                                                |
-| ------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------- |
-| `STATEMENT_SEQUENCE_GAP`        | A statement between the last one and this one is missing      | Get the missing one from the bank                         |
-| `STATEMENT_OPENING_MISMATCH`    | It does not open where the last one closed                    | Ask the bank. A correction belongs on a later statement   |
-| `STATEMENT_LINES_DO_NOT_ADD_UP` | Lines are missing, or an amount was read wrong                | Compare the adapter's answer with the bank's own document |
-| `STATEMENT_LINES_INVALID`       | A line has no amount, is outside the period, or repeats an id | The same                                                  |
-| `STATEMENT_CONTENT_CHANGED`     | The bank sent the last statement again with other content     | Ask the bank what changed. The imported one stays         |
-| `STATEMENT_PERIOD_INVALID`      | The period is empty or overlaps the last one                  | Compare the adapter's answer with the bank's own document |
-| `STATEMENT_WRONG_ASSET`         | It is not in dollars                                          | Check which account the adapter reads                     |
+| `last_error`                    | What to do                                                                       |
+| ------------------------------- | -------------------------------------------------------------------------------- |
+| `STATEMENT_SEQUENCE_GAP`        | One is missing in between. Get it from the bank                                  |
+| `STATEMENT_OPENING_MISMATCH`    | It does not open where the last one closed. Ask. Corrections go on a later one   |
+| `STATEMENT_CONTENT_CHANGED`     | The bank resent the last one with other content. Ask what changed. The old stays |
+| `STATEMENT_LINES_DO_NOT_ADD_UP` | Probably the adapter. Compare its output with the bank's own document            |
+| `STATEMENT_LINES_INVALID`       | The same: no amount, a repeated id, or a line outside the period                 |
+| `STATEMENT_PERIOD_INVALID`      | The same: an empty or overlapping period                                         |
+| `STATEMENT_WRONG_ASSET`         | Not in dollars. The adapter reads the wrong account                              |
 
-The check is made again every fifteen minutes, so once the bank or the
-adapter gives a good statement, the import goes on by itself. Do not
-edit the tables: statements refuse it, and a number put in by hand hides
-the gap.
+It tries again every fifteen minutes and goes on by itself.
 
 ## No statement for 36 hours
 
-1. Look at the last run
-   ([ask a run what it did](stuck-background-work.md#ask-a-run-what-it-did)).
-   When no run happens, or the emergency stop is on, start there.
-2. `last_error` with `PROVIDER_UNAVAILABLE` or `PROVIDER_TIMEOUT` means
-   the bank does not answer. It is tried again by itself. Any other
-   code there is a fault of the adapter or its settings.
-3. No error means the bank has not published it. Ask the bank.
+First make sure that
+[runs happen](stuck-background-work.md#ask-a-run-what-it-did) and the emergency stop is
+off. Then read `last_error` as above. `PROVIDER_UNAVAILABLE` or `PROVIDER_TIMEOUT` is
+the bank being down, any other provider code is the adapter or its settings, and no
+error means the bank has not published anything: ask it.
 
-No break opens for a missing statement, so the breaks stay true
-meanwhile. The days after it are not checked.
+No break opens for a missing statement. The days after it are simply unchecked.
 
 ## Booked twice by the bank, or an unknown bank line
 
-Ask the bank about the line, by its reference and the time it was
-booked. When the bank books it back, the opposite line is on a later
-statement as one more unknown bank line. An admin then opens either
-break and presses **Pair with the line that cancels it**.
+Ask the bank, by reference and time. When it books the line back, that shows up as one
+more unknown line. Open either and press **Pair with the line that cancels it**.
+
+Many unknown lines at once, right after a restore, are payouts the backup did not know.
+Stop and go to [restoring a backup](restoring-a-backup.md).
 
 ## Amounts differ
 
-Ask the bank whether it kept a fee. An admin then accepts it. When the
-ledger's side was accepted earlier as missing at the bank, this break
-holds only the line that came since, and is accepted as explained. It stays
-in the difference of every later day, as accepted, since the ledger has
-no account for fees yet.
+Usually a fee. Accept it once the bank confirms. The amount stays in the difference of
+every later day, because the ledger has no account for fees.
 
 ## Missing in the ledger
 
-- **The transfer is parked.** Open it and resolve it the way the bank
-  booked it ([a parked transfer](stuck-background-work.md#a-parked-transfer)).
-  A return the customer cannot cover stays parked until they can.
-- **The order is stuck.** End it at the broker, which books the fills
-  the broker has ([a stuck order](stuck-background-work.md#a-stuck-order)).
-- **The transfer or the order has ended here.** Nothing can book the
-  line. Ask the bank to undo it. A return of the same amount under the
-  same reference cancels it out. If the cause is known and nothing is
-  left to do, an admin accepts it as explained.
-- **The bank returned it, and a person kept the deposit settled.** That is
-  final: do not have the bank asked again. An admin accepts the break as
-  explained. The platform bears the loss.
-- **The bank returned it after the app stopped asking,** and nobody kept it.
-  Look at the bank's reference on the transfer's page. If there is one, have the bank
-  asked once more. The app books the return as it would have in time:
+The bank moved money the ledger has not booked. It depends on our record:
+
+- **The transfer is parked:** resolve it the way the bank booked it
+  ([a parked transfer](stuck-background-work.md#a-parked-transfer)).
+- **The order is stuck:** [end it at the broker](stuck-background-work.md#a-stuck-order),
+  which books the fills.
+- **The transfer or order has ended:** nothing can book the line any more. Ask the bank
+  to undo it. If there is nothing left to do, accept it as explained.
+- **A returned deposit that staff kept settled:** that was final. Accept it. The loss is
+  yours.
+- **A return after the app stopped asking:** if the transfer has a bank reference, have
+  the bank asked once more. The app then books the return, or parks the transfer if the
+  customer has spent the money.
 
   ```sql
   UPDATE transfers SET next_attempt_at = now()
    WHERE id = '<transfer id>' AND state = 'settled';
   ```
 
-  When the customer has spent a returned deposit, the transfer is parked
-  instead, and is resolved from its page.
+- **A return for a transfer without a bank reference:** staff marked it settled after the
+  bank's answer was lost. The update above does nothing here, and
+  [the app cannot book it](../reconciliation.md#a-return-nothing-can-book). For a
+  payout, the money is back with you and you owe it to the customer. For a deposit, the
+  customer still has money the bank took back. Settle that outside the app with finance,
+  then accept the break.
 
-- **The bank returned it, and the transfer has no bank reference.** It is
-  one that staff marked settled after the bank's answer was lost. Do not
-  run the update above: with no reference there is nobody to ask, and it
-  changes nothing. The app cannot book this return
-  ([why](../reconciliation.md#a-return-nothing-can-book)). Raise it with
-  engineering and finance. For a payout, the money is back in the
-  platform's account and the customer is owed it. For a deposit, the customer still has money the
-  bank took back. Once that is settled with the customer outside the app,
-  an admin accepts the break as explained. The amount stays in the
-  difference of every later day.
-
-A check clears the break once the ledger has the journal, within about
-fifteen minutes of background work running.
+The break clears within about fifteen minutes of the ledger having the journal.
 
 ## Missing at the bank
 
-Ask the bank for the movement, by the reference on the transfer's page.
-If a later statement has it, the break clears. If the bank never moved
-the money, the ledger is wrong. This version has no correcting journal,
-so leave the break open, and raise it with engineering and finance: an
-accepted break would say that nothing is left to do.
-On a local database, money from `pnpm persona:fund` ends up here, since
-no bank is behind it.
+Ask the bank by the reference on the transfer. A later statement may still have it. If
+the bank never moved the money, the ledger is wrong, and there is no correcting journal.
+Leave the break open and take it to engineering and finance. Accepting it would say that
+nothing is left to do.
 
 ## A day that is "Not explained"
 
-An amount is left that is no break and does not wait. A side whose time
-has just run out is not the cause: it waits until the next check has
-made a break of it. So it is one of two things:
+An amount that is neither a break nor waiting. Two possible causes:
 
-- The bank and the ledger differed already when the first statement
-  began. The page names the amount, "Of that, from before the first
-  statement", and every day shows it. If the bank had money before the
-  ledger's first journal, it needs an opening journal, through a template
-  of its own and dated before that statement. If not, compare the opening
-  balance with the ledger's movements up to that moment: something from
-  before is missing or wrong on one side. A movement that was on its way
-  then leaves the amount once its line comes.
-- The last check should have opened a break and did not, which is a bug.
-
-List both sides that have neither a match nor a break:
+- **Bank and ledger already differed at the first statement.** The page names the amount,
+  and every day shows it. If the bank had money before the ledger's first journal, the
+  ledger needs an opening journal, dated before that statement and with a template of its
+  own. Otherwise compare the opening balance with everything the ledger moved before it.
+- **The last check should have opened a break and did not.** That is a bug. This lists
+  every side without a match or a break:
 
 ```sql
 SELECT 'bank' AS side, l.id, l.booked_at AS at, l.direction, l.amount, l.kind
@@ -145,8 +115,5 @@ SELECT 'ledger', j.id, j.posted_at,
  ORDER BY at;
 ```
 
-The time of a journal here is when its row was written. The proof goes
-by the record behind it
-([the two sides](../reconciliation.md#the-two-sides)). Rows from the last
-three days are only waiting, and journals from before the first
-statement are in its opening balance.
+Ignore rows from the last three days, which are only waiting, and journals from before
+the first statement, which its opening balance covers.

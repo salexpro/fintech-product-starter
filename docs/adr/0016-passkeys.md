@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-12-21
+
 ## Context
 
 A code from an authenticator app can be typed into a page that looks

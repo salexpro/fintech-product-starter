@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-12-26
+
 ## Context
 
 Somebody who forgot the password or lost the phone was locked out for good. The

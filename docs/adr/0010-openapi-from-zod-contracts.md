@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-11-29
+
 ## Context
 
 An API has three descriptions that should say the same thing: what the

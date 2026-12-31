@@ -1,94 +1,66 @@
 # Freezing an account
 
-An account is taken over at night. Somebody on staff finds the customer,
-sees where the money is and what is on its way, and stops all of it with
-one press. Later somebody else looks at it and lets it go on.
+When an account is taken over, one member of staff finds the customer, sees what
+is under way and freezes the account. Unfreezing takes two.
 
-A frozen account has the status `restricted`. The customer can sign in and
-see everything, and can move nothing. The decision behind it is in
+A frozen account has the status `restricted`: the customer can sign in and see
+everything, and can move nothing. Why it is one and two is in
 [ADR 0026](../adr/0026-one-person-freezes-two-let-it-go-on.md), and what to do
-when it happens is in the runbook
-[An account was taken over](../runbooks/account-takeover.md).
+at night in [the runbook](../runbooks/account-takeover.md).
 
-## Who may
+A reviewer or an admin freezes alone, with a fresh code. An admin asks to
+unfreeze, and it always takes a second approval, whatever `SECOND_APPROVAL_FROM`
+says: that setting is about amounts, and an account has none. Nobody does any of
+it for their own account.
 
-| Action                         | Who               | People                                                |
-| ------------------------------ | ----------------- | ----------------------------------------------------- |
-| Find a customer, open the page | Every staff role  | One                                                   |
-| Freeze                         | Reviewer or admin | One, with a fresh code. Speed matters                 |
-| Let the account go on          | An admin asks     | Always two. Somebody else who may approve confirms it |
-
-Letting an account go on takes a second person whatever
-`SECOND_APPROVAL_FROM` says, also when it is unset. That setting is about
-amounts, and an account has none. Nobody freezes, asks or approves for their
-own account: to them it does not exist.
-
-The reason comes from a list in `src/domain/customers/freeze.ts`, and goes
-into the audit log and the story on the page. The customer is told that the
-account is paused, in one line over every page of the app
-(`src/components/app/PausedLine.tsx`), and never why.
+The reason comes from a list (`src/domain/customers/freeze.ts`) and goes into
+the audit log. The customer is told that the account is paused, in one line over
+every page, and never why.
 
 ## What a freeze does
 
-`POST /api/ops/v1/customers/{customerId}/freeze`, in one transaction:
+In one transaction it locks the customer's row, sets the status, counts the
+freeze (`customers.freezes`), writes an audit row at `critical`, ends every
+session and every step-up grant, and asks for a cancel of each open order. The
+answer lists everything that is under way and what becomes of it.
 
-1. Lock the customer's row. This waits for a call to a provider that is
-   under way for this customer, and for what stood in line before it (see
-   below).
-2. Check the version the person looked at, their role, and that it is not
-   their own account.
-3. Set the status and count the freeze (`customers.freezes`). Write the
-   move, and an audit row at `critical`.
-4. End every session of the customer, and every code they have given.
-5. Append one `order.account_paused` event for each open order, whose
-   handler asks the broker to cancel it.
-6. Answer with everything that is under way, and what becomes of it.
-
-It moves no money by itself and does not ask the ledger, so it works while
-TigerBeetle is down.
+It moves no money and does not ask the ledger, so it works while TigerBeetle is
+down.
 
 ## Why nothing leaves afterwards
 
-Checking "is the account active" and then calling the bank is not enough.
-Somebody can freeze the account between the two, and the money leaves after
-they were told that it cannot. So the question comes with a lock
+Checking "is the account active" and then calling the bank is not enough. A
+freeze can land between the two, and the money leaves after staff were told that
+it cannot. So the question comes with a lock
 (`src/server/customers/standing.ts`):
 
-- Whoever hands something to a provider takes the customer's row, and makes
-  the call in the same transaction.
-- A freeze takes the same row.
+- Whoever hands something to a provider takes the customer's row and makes the
+  call in the same transaction.
+- A freeze takes the same row, and so does a request of the customer.
 
-One of the two is first. Either the call is over before the freeze commits,
-or the call is not made. A request of the customer takes the row too
-(`requireCapability`): it is in before the freeze, which then stops it, or it
-is refused with `ACCOUNT_RESTRICTED`.
+One of them is first. Either the call is over before the freeze commits, or it
+is not made. Everyone takes the row alone and stands in line
+([the order of locks](../ledger.md#the-order-of-locks)), so new payouts cannot
+keep a freeze waiting. The price is that the provider calls for one customer go
+one at a time.
 
-Nobody shares the row, so they stand in line in the order they came
-([the order of locks](../ledger.md#the-order-of-locks)). A payout or a request
-that comes while a freeze waits does not go before it, however many there are.
-The price is that the calls for one customer go one at a time.
-
-A provider that hangs holds a freeze up until the deadline of the call, five
-seconds for a bank, a custodian, the broker and the issuer
-(`PROVIDER_DEADLINE_MS`). What stood in line before the freeze has its turn
-first: at most one call for each run of background work, and what the customer
-had asked for by then. After a deadline nobody here knows whether the provider
-took it. The freeze goes through, and the answer says so: `unknown`.
-
-`src/server/customers/freeze.integration.test.ts` takes everything a customer
-can have under way to every step it can be at, freezes the account there, and
-checks each call to a provider against the state that anybody else could read
-at that moment.
+A provider that hangs holds a freeze up until the deadline of its call, five
+seconds (`PROVIDER_DEADLINE_MS`). After that nobody here knows whether the
+provider took it. The freeze goes through, and the answer says so: `unknown`.
 
 One call is still made for a frozen account, and it brings money in. A deposit
-that the bank was asked for without an answer is asked for again under the same
-key. The bank may have it, and then its money comes and needs a record.
+the bank may already have is asked for again under the same key, because its
+money will come and needs a record.
 
 ## What becomes of each thing
 
-The page shows the first sentence while the account is active, and the second
-once it is frozen. The table is held to `src/domain/customers/under-way.ts` by
-a test.
+The console shows the first sentence before a freeze and the second after it.
+
+The customer reads "Stopped" on a withdrawal that is certain not to have gone
+out, and that stays after unfreezing until staff decide. One that may have left
+stays "Processing", since nobody can say that it was not sent
+(`src/server/transfers/hand-over.ts`). Partners and webhooks still say
+`processing`.
 
 | What       | Where it is                           | Effect    | Before                                                                                       | After                                                                                        |
 | ---------- | ------------------------------------- | --------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -112,79 +84,51 @@ a test.
 | Conversion | `locked` after a try                  | `stays`   | An earlier try may have reached the issuer. If it did, it finishes and stays in the account. | An earlier try may have reached the issuer. If it did, it finishes and stays in the account. |
 | Conversion | `submitted`                           | `stays`   | The issuer has it. It finishes, and stays in the account.                                    | The issuer has it. It finishes, and stays in the account.                                    |
 
-A payout that stops is parked as `CUSTOMER_NOT_PAYABLE`, with its money still
-set aside. An order, a conversion and a deposit that stop end with
-`ACCOUNT_PAUSED` or `ACCOUNT_FROZEN`, and give everything back.
+A payout that stops is parked with `CUSTOMER_NOT_PAYABLE`, its money still
+locked. An order, a conversion or a deposit that stops ends with
+`ACCOUNT_PAUSED` or `ACCOUNT_FROZEN` and gives everything back. A send that has
+not told the other provider who the customer is does not do so any more. Its
+record waits for a reviewer.
 
-A send that has not told the other provider who the customer is does not do so
-once the account was frozen, also when the account goes on before its turn
-comes. Its record waits for a person as `CUSTOMER_NOT_PAYABLE`.
-
-## Letting the account go on
+## Unfreezing
 
 `POST /api/ops/v1/customers/{customerId}/unfreeze` files a request
-([second approval](second-approval.md)) and changes nothing. Once somebody
-else approves it:
+([second approval](second-approval.md)). When someone else approves it, the
+status is `active` again, and every session ends once more: whoever was in the
+account could have signed in again while it was frozen.
 
-- The status is `active` again, with the move, both people and an audit row.
-- Every session ends once more. Whoever was in the account could sign in
-  again while it was frozen, and would still be there when money can leave.
-- **No payment goes out by that.** Whoever was in there may have asked for
-  what was on its way. Every transfer, order and conversion keeps how often
-  the account had been frozen when it was asked for
-  (`customer_freezes`). When the customer's count is higher at the hand-over,
-  it stops, also after the account goes on.
+**No payment goes out by unfreezing.** The thief may have asked for what was on
+its way. Every transfer, order and conversion remembers how often the account
+had been frozen when it was asked for (`customer_freezes`), and one with a lower
+count than the customer's stops at the hand-over.
 
-Parked payouts stay parked and are listed on the page. A person sends each one
-on from the page of the transfer, or gives the money back. Sending one on is a
-decision about that payment, so it keeps the count of that moment. A freeze
-that comes later stops it again.
+Parked payouts stay parked and are listed on the customer's page. An admin sends
+each one on or gives the money back, on the page of the transfer. That is a
+decision about one payment, so it takes over the count of that moment, and a
+later freeze stops it again. From `SECOND_APPROVAL_FROM` on it takes two people,
+whatever the payout was parked for, and both decide after the last freeze.
 
-From the amount of `SECOND_APPROVAL_FROM` on, that decision takes two people
-([second approval](second-approval.md)). Why the payout was parked makes no
-difference. One that has waited since before the freeze, because its bank was
-down, would go out by this decision as well. Both people decide after the last
-freeze: a request that still waits when another freeze comes is out of date.
+For a send whose details were held back, ask again on its Travel Rule record
+first. That lets the details go and not the money: the send stops once more
+before the payout and waits for the decision above.
 
-For a send whose details were held back, a person asks again on the page of its
-Travel Rule record. Only then does the other provider hear of the customer.
-That lets the details go and not the money: before the payout the send stops
-once more, and waits for the decision above.
+A request to unfreeze lapses if the customer's record changes while it waits.
 
-If the customer's record changes while the request to let the account go on
-waits, for example because somebody closed the account, that request lapses.
-
-## The page of a customer
+## Finding the customer
 
 `POST /api/ops/v1/customers/search` finds a customer by id, by a whole email
-address or by the start of a name, three letters at least. A part of an
-address finds nothing: it would list everybody at a company. Letters are
-compared as they are, so "Ines" does not find "Inês". It changes nothing, and
-is a POST so that what was typed is in no URL. `GET /api/ops/v1/customers`
-lists every customer, the newest first.
+address or by the first three letters or more of a name. Part of an address
+finds nothing, because it would list everybody at a company. "Ines" does not
+find "Inês". It is a POST so that what was typed is in no URL.
 
-`GET /api/ops/v1/customers/{customerId}` is everything about one: who they
-are, what they have, what they may do now by the rules their own app asks,
-what is under way, the latest of each, open holds, saved addresses, and the
-story of the status. All of it is read at one moment, but for the prices and,
-with the ledger in TigerBeetle, the balances. A part that has a screen of its
-own needs the permission of that screen and is `null` without it.
-
-Opening the page writes an audit row, `customers.customer.viewed`, once an
-hour for each member of staff. It is in the audit log and not in the trail of
-the page, which is about the account.
-
-How the two look is in [the console](../ops.md#customers).
+Opening a customer's page writes an audit row, `customers.customer.viewed`, once
+an hour for each member of staff.
 
 ## What it does not do
 
-- It does not call back what a provider has. A person asks the bank.
-- It does not change a password, a passkey or an authenticator app. Staff can
-  take the second factor away with a request of its own
-  ([the runbook](../runbooks/lost-second-factor.md)). The person
-  who asks to let an account go on says how it is sure that only the customer
-  can sign in now, and the one who approves is reminded to ask.
-- It does not freeze by a rule. `freezeAccount` takes a system actor, and
-  nothing in the app calls it that way.
-- It sends the customer no message. The only mail in this starter is about
-  getting back into an account ([recovery](../auth/recovery.md)).
+- It does not call back what a provider has. Ask the bank.
+- It does not change a password, a passkey or an authenticator app. Before you
+  ask to unfreeze, make sure that only the customer can sign in. Staff can take
+  a second factor away ([the runbook](../runbooks/lost-second-factor.md)).
+- No rule freezes an account. `freezeAccount` takes a system actor, and nothing
+  calls it that way.

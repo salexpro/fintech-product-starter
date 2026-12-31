@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-12-21
+
 ## Context
 
 Businesses need to hold and move money here, not only people. A business

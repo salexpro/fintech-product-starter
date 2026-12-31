@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-12-21
+
 ## Context
 
 A provider that sends crypto-assets for a customer has to tell the

@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-12-19
+
 ## Context
 
 Other systems of the same business need to read what happened to the

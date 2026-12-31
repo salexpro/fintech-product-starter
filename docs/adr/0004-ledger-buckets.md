@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-11-29
+
 ## Context
 
 A money product has to answer two questions at any moment: how much does

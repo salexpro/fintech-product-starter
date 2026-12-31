@@ -33,13 +33,14 @@ table, with why it matters, its code and its page.
   [conversion](flows/conversion.md).
 - [Integrations](integrations.md): API keys, the partner API,
   webhooks, how to check a signature, and rotation.
-- [The ops console](ops.md): who can do what, every route, gates
-  and actions, and how to add a screen.
+- [The ops console](ops.md): who can do what, gates and actions, and
+  how to add a screen.
 - [Demo mode](demo.md) and [deploying the demo](deploy.md).
 - Runbooks: [an alert came](runbooks/alerts.md),
   [an account was taken over](runbooks/account-takeover.md),
   [a customer lost phone and codes](runbooks/lost-second-factor.md),
   [background work is stuck](runbooks/stuck-background-work.md),
+  [restoring a backup](runbooks/restoring-a-backup.md),
   [reconciliation](runbooks/reconciliation.md),
   [TigerBeetle](runbooks/tigerbeetle.md),
   [the nightly reset](runbooks/demo-reset.md) and
@@ -82,3 +83,4 @@ Each says what was decided, what was turned down and what it costs.
 - [0025: what may leave is worked out when it is asked for](adr/0025-what-may-leave.md)
 - [0026: one person freezes an account, two let it go on](adr/0026-one-person-freezes-two-let-it-go-on.md)
 - [0027: recovery opens the door, not the safe](adr/0027-recovery-opens-the-door-not-the-safe.md)
+- [0028: a page brings its data](adr/0028-a-page-brings-its-data.md)

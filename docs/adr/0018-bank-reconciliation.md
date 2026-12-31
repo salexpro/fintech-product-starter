@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-12-21
+
 ## Context
 
 `health()` proves that the ledger agrees with itself. It cannot see a

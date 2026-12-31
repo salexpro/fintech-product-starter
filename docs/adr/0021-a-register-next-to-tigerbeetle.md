@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-12-23
+
 ## Context
 
 With the ledger in TigerBeetle ([ADR 0013](0013-ledger-store.md)) one

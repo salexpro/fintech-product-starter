@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-12-26
+
 ## Context
 
 A person who sends money proves a second factor first. The proof becomes a

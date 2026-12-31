@@ -1,153 +1,101 @@
 # Making it yours
 
-How to run it on your machine, and what to change, in this order, when
-you build your own product on it.
-
 ## On your machine
 
-The five commands are in the [README](../README.md#quickstart). They
-give you:
+After [the quickstart](../README.md#quickstart), sign in at `/sign-in`:
 
-- http://localhost:3000/sign-in, as `jordan.lee@example.org` with the
-  password the seed printed. `pnpm persona:code jordan` prints the code
-  Jordan's authenticator app would show.
-- `/app` for the customer's side. Locally Jordan starts with no money:
-  `pnpm persona:fund jordan 250.00` gives Jordan some, and a deposit at
-  `/app/deposit` works too.
-- `/ops` as `riley.chen@example.org` or `morgan.diaz@example.org`, with
-  `pnpm persona:code riley` or `morgan`.
-- http://localhost:3000/api/openapi.json for the API, and
-  `pnpm storybook` for the UI kit.
+| As                        | Opens                | Its code                   |
+| ------------------------- | -------------------- | -------------------------- |
+| `jordan.lee@example.org`  | `/app`, the customer | `pnpm persona:code jordan` |
+| `riley.chen@example.org`  | `/ops`, a reviewer   | `pnpm persona:code riley`  |
+| `morgan.diaz@example.org` | `/ops`, an admin     | `pnpm persona:code morgan` |
 
-`pnpm db:seed` adds the seven people only to a database on this machine
-(localhost, 127.0.0.1 or ::1). Pointed anywhere else, it writes the
-reference data alone and says so, and in demo mode it does not run.
+The seed printed their password. Jordan starts with no money: deposit some at
+`/app/deposit`, or run `pnpm persona:fund jordan 250.00`. The API is at
+`/api/openapi.json`, and `pnpm storybook` opens the UI kit.
 
-The defaults work for local development. Copy `.env.example` to
-`.env.local` to change a setting. Background work runs after each write.
-To run it by hand, set `CRON_SECRET` in `.env.local` and call the tick
-as [the runbook](runbooks/stuck-background-work.md#ask-a-run-what-it-did)
-shows.
+No setting is needed. To change one, copy `.env.example` to `.env.local`.
+Background work runs after each write. To run it by hand,
+[call the tick](runbooks/stuck-background-work.md#ask-a-run-what-it-did).
 
-On a plain local database the ops queues are empty, and the demo page
-is off. To see the demo world on this machine, make a new database,
-migrate it, run `pnpm demo:seed` on it and start the app, all with the
-settings demo mode needs: [demo mode](demo.md#setting-up-and-by-hand)
-has the commands. A deployment sets itself up instead:
-[deploying](deploy.md) has the steps, and no script runs against it.
+The ops queues start empty. For full ones, run
+[the demo's world](demo.md#on-your-machine) on a second database.
 
 ## Choose the ledger store first
 
-`LEDGER_STORE` is `postgres` unless you say otherwise, and there a money
-move commits with its record. If a few accounts will take part in most of
-your transfers, and there will be many, read
-[ADR 0013](adr/0013-ledger-store.md) before you build on it. It says when
-TigerBeetle is the better choice.
-[The ledger in TigerBeetle](ledger-tigerbeetle.md) says what you need for
-it and what can go wrong between two databases, and `pnpm ledger:bench`
-compares the two on your machine. Nothing here moves a live ledger later.
+**This is the one choice you cannot change later**: nothing here moves a live
+ledger. Postgres is the default, and there a money move commits in one
+transaction with its record. TigerBeetle pays off when a few accounts take part
+in most of a high volume of transfers.
+[ADR 0013](adr/0013-ledger-store.md) has the criteria, and `pnpm ledger:bench`
+compares both on your machine.
 
 ## Rename the product
 
-`siteConfig` in [`src/lib/site.ts`](../src/lib/site.ts) holds the name,
-the brand, the addresses and the author the landing page names in demo
-mode. The API document has the name in it, so run `pnpm api:generate` after.
-The made-up assets are in
-[`src/domain/money/assets.ts`](../src/domain/money/assets.ts), and some tests
-name them too. The UI kit and the tokens are `@acme/ui` and
-`@acme/design-tokens`.
-
-The mark with the A is [`acme-mark.svg`](../src/assets/icons/acme-mark.svg),
-and once more for the tab of a browser: `icon.svg`, `favicon.ico` and
-`apple-icon.png` in `src/app`. The Storybook has a mark, a name and a link of
-its own in [`packages/ui/.storybook`](../packages/ui/.storybook).
-
-The pictures show Acme, so make them again once your product looks like
-yours. `pnpm demo:screens` takes those of the landing page from a demo that
-is running, into [`public/screens`](../public/screens). No script makes the
-others: the share image
-[`opengraph-image.png`](<../src/app/(marketing)/opengraph-image.png>) with
-its alt text next to it, the film and its still in
-[`public/film`](../public/film), and the picture at the top of the README.
-The leak scan stops a new picture until you approve it, with
-`pnpm leak-scan --approve-assets`.
+- **The name, addresses and author:** [`src/lib/site.ts`](../src/lib/site.ts). Then
+  `pnpm api:generate`, since the API document carries the name.
+- **The made-up assets,** ACUSD and the shares:
+  [`src/domain/money/assets.ts`](../src/domain/money/assets.ts). Some tests name
+  them.
+- **The mark:** [`acme-mark.svg`](../src/assets/icons/acme-mark.svg), and
+  `icon.svg`, `favicon.ico` and `apple-icon.png` in `src/app`. Storybook has its
+  own in [`packages/ui/.storybook`](../packages/ui/.storybook).
+- **The packages:** `@acme/ui` and `@acme/design-tokens`.
+- **The pictures.** `pnpm demo:screens` takes those in
+  [`public/screens`](../public/screens) from a running demo. Three are made by
+  hand: [the share image](<../src/app/(marketing)/opengraph-image.png>) with its alt
+  text, [the film](../public/film) and the picture in the README. The leak scan
+  blocks a new picture until you run `pnpm leak-scan --approve-assets`.
 
 ## Set up the checks on GitHub
 
-`ci.yml` needs no settings. The other workflows read these from the settings
-of your repository:
+`ci.yml` needs no settings. The other workflows do:
 
-- a **secret** `LEAK_DENYLIST`: words that must never be published, one on
-  each line, such as the names of your customers. The leak scan fails
-  without a list, in CI and before each push
-  ([where it looks](../scripts/leak-scan.mjs)). If you want none, remove
-  `.husky/pre-push` and the `leak-scan` job in
-  [`security.yml`](../.github/workflows/security.yml).
-- a **secret** `GITLEAKS_LICENSE`, if an organization owns the repository. The
-  secret scan asks for one there. The key is free, from
-  [gitleaks.io](https://gitleaks.io).
-- a **variable** `SITE_URL` and a **secret** `CRON_SECRET`, once there is a
-  deployment. Until then the smoke tests are skipped, and so are the workflows
-  that call the app on a schedule
-  ([deploying](deploy.md#3-the-settings-of-the-repository)).
-- a **secret** `PERCY_TOKEN`, if you want pictures of the landing page and
-  the UI kit compared after each push. Without it that job only warns.
+| Name                      | Kind             | For                                                                                                                                                                                          |
+| ------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LEAK_DENYLIST`           | Secret           | Words that must never be published, one per line, such as customer names. Without a list the scan fails in CI, and the pre-push hook only warns ([where it looks](../scripts/leak-scan.mjs)) |
+| `GITLEAKS_LICENSE`        | Secret           | The secret scan, if an organization owns the repository. Free from [gitleaks.io](https://gitleaks.io)                                                                                        |
+| `SITE_URL`, `CRON_SECRET` | Variable, secret | The smoke tests and the schedule, once there is [a deployment](deploy.md#3-the-settings-of-the-repository)                                                                                   |
+| `PERCY_TOKEN`             | Secret           | Optional: visual comparison of the landing page and the UI kit                                                                                                                               |
+
+To do without the leak scan, remove `.husky/pre-push` and the `leak-scan` job in
+[`security.yml`](../.github/workflows/security.yml).
 
 ## Replace a mock provider with a real one
 
-Write an adapter behind the same port and keep the promises the mock
-keeps: [adding a real adapter](providers/README.md#adding-a-real-adapter).
-The mock stays for development and the tests.
+Write [an adapter](providers/README.md#adding-a-real-adapter) behind the same
+port. Keep the mock for development and the tests.
 
 ## Switch the identity provider
 
-Set `AUTH_PROVIDER` and wire the adapter: [Auth0](auth/auth0.md) or
-[Clerk](auth/clerk.md). Their claim mapping is written and tested, and the
-routes, the step-up guard and the tests do not change.
+[Auth0](auth/auth0.md) and [Clerk](auth/clerk.md) have their claim mapping written
+and tested. You wire the adapter and set `AUTH_PROVIDER`. Routes, step-up and
+tests stay as they are.
 
-## Have somebody told
+## Before you deploy
 
-Set `ALERTS_PROVIDER` to `webhook` with the address of your team's chat,
-and give `HEARTBEAT_URL` a service that expects a call after every
-scheduled run ([alerts](alerts.md#setting-it-up)).
-
-## Keep demo mode off
-
-It is off unless `DEMO_MODE` is `on`. With it off, every demo route
-answers 404, the banner is gone and the demo scripts refuse to run. Remove
-the `/api/cron/demo-reset` entry from `vercel.json`, and
-[deploying](deploy.md) says what else a real deployment changes.
-`pnpm db:seed` adds the demo people only to a database on this machine or
-in demo mode, and `pnpm persona:fund` runs only there.
+Demo mode is off unless you turn it on.
+[What to change for a real product](deploy.md#what-to-change-for-a-real-product)
+has the rest: alerts, a scheduler, backups, limits.
 
 ## Delete what you do not need
 
-Each flow is a folder in `src/domain`, one in `src/server`, its routes and
-its screens. The auth stubs you do not use go too.
+A flow is a folder in `src/domain`, one in `src/server`, its routes and its
+screens. The auth stub you do not use can go too.
 
-The demo's own modules sit in folders and files named `demo`, and those
-that act ask `demoMode()` first. Search for `demoMode` and for imports from
-a `demo` folder or file to find each place that calls in, and remove the
-calls along with the folders. These are examples, not the whole list: the
-root layout and the slot of the tour in it (`src/app/@tour`), the pages that
-end in `.demo.tsx` (`next.config.ts`), the landing page, the app shell and
-the two area layouts (the banner, and the caps in the money forms' hints),
-the demo's codes in the step-up dialog,
-`AppProviders` with `DemoCapsProvider`, `StepUpProvider`, the money forms,
-the sign-in, security and withdraw pages, the redirect to `/demo` in the
-proxy and the page access check, the settings check in
-`src/server/env.ts`, Better Auth's settings and its served endpoints, the
-demo limits in `defineRoute`, the problem codes in `problem.ts`,
-`contract.ts` and the contracts index, the switches and the event errors in
-the ops console and background work, `/api/version`, the step-up check, the
-schema index and the scripts.
+The demo sits in folders and files named `demo`. Delete them, then follow the type
+errors and a search for `demoMode`. Easy to miss:
 
-The `demo_meta` table goes with a migration of its own: drop it from the
-schema and run `pnpm db:generate`.
+- `src/app/@tour` and its slot in the root layout, and the `.demo.tsx` ending in
+  `next.config.ts`;
+- the demo caps in the money forms (`DemoCapsProvider`) and the code offered in the
+  step-up dialog;
+- `needsSameTour` in the ops gates;
+- the `demo-reset` entry in `vercel.json` and its workflow;
+- the `demo_meta`, `demo_journeys` and `demo_webhook_receipts` tables: drop them
+  from the schema and run `pnpm db:generate`.
 
-To keep the local seed and the `persona:` scripts, first take the demo
-branch out of `src/server/demo/where-people-go.ts` (its demo mode case and
-`demoDatabaseRefusal`) and out of the two scripts that call it. They then
-need only `src/domain/demo/personas.ts`, `src/server/demo/credentials.ts`
-and `where-people-go.ts` itself: keep those three and move them out of the
-`demo` folders, or keep them where they are.
+The local seed and the `persona:` scripts need three of those files:
+`src/domain/demo/personas.ts`, `src/server/demo/credentials.ts` and
+`src/server/demo/where-people-go.ts`. Keep them, and take the demo mode branches out
+of the last one, `scripts/db/seed.ts` and `scripts/dev/persona-fund.ts`.

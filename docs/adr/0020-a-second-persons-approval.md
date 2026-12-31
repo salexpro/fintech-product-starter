@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-12-22
+
 ## Context
 
 One person with a code could release a hold of any amount, end a parked

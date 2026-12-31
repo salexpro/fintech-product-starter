@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-12-26
+
 ## Context
 
 Every customer had the same largest amount per transfer, so a thousand small

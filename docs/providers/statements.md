@@ -1,47 +1,18 @@
 # Statements
 
-The statements of the platform's own bank account, which
-[reconciliation](../reconciliation.md) checks the ledger with. It is a
-kind apart from [the rails](rails.md): many platforms move money through
-one vendor and read their statements from the bank.
-
-- The port: `src/server/providers/statements/port.ts`
-- The mock: `src/server/providers/statements/mock.ts`
-- The setting: `STATEMENTS_PROVIDER`, `mock` by default
-
-## The port
-
-`nextStatement({ afterSequence, now })` answers with the statement after
-that number, with the first one when it is null, or with null when the
-bank has not published it yet.
-
-A statement has an id, a number, a period, an opening and a closing
-balance, and its lines. A line has the bank's own id, a direction, an
-amount in cents, a kind, when it was booked, the bank's reference and
-the reference of ours the bank gave back. The import checks all of it
-before it believes any of it.
+Statements of the platform's own bank account, which
+[reconciliation](../reconciliation.md) checks the ledger with. The interface is
+`src/server/providers/statements/port.ts`. It is apart from [the rails](rails.md),
+since the bank and the vendor that moves the money are often two companies.
 
 ## The mock
 
-A statement covers a day in UTC and comes out ten minutes after the day
-ends, also when nothing happened. The first one covers the day the
-account was first used or asked about.
-
-It is written from what the mock bank and the mock broker remember, and
-never from the ledger, the transfers or the orders. A bank that copied
-the ledger would always agree with it. A test drops those tables and
-asks for statements. A statement is kept as it came out, so asking again
-gets the same one.
-
-A transfer the bank returned before it settled is booked in and out. A
-fill is booked as one line, in the cents the order's fills round to.
+One statement per UTC day, ten minutes after it ends. It is written from what the mock
+bank and broker remember, never from the ledger, or the two could not disagree.
 
 ### Magic amounts
 
-The cents of a deposit or a bank withdrawal pick a fault of the
-statement. The transfer itself goes well. They are apart from the
-endings of [the rails](rails.md#magic-amounts) and of screening. Share
-orders have none, since their cents follow the market.
+The transfer goes well, and the statement is wrong:
 
 | Amount ends in | Outcome        | What happens                                                                                          |
 | -------------- | -------------- | ----------------------------------------------------------------------------------------------------- |
@@ -51,26 +22,15 @@ orders have none, since their cents follow the market.
 | `22`           | `no_reference` | The line has no reference, so nothing says what it is                                                 |
 | `23`           | `booked_late`  | The bank books the line a day later                                                                   |
 
-A deposit of `310.18` shows up as "Amounts differ" the day after, and
-one of `50.19` as "Missing at the bank" four days after.
-
-`statementSandbox()?.addLine()` has the mock bank book a line nothing
-asked for. The demo world and the tests use it.
-
-`mockStatementsBy()` works out every statement up to a moment at once.
-The demo world begins with a hundred days of them. A test holds them to
-the ones the mock gives when it is asked day by day.
+A deposit of 310.18 shows up as "Amounts differ" the day after, and one of 50.19 as
+"Missing at the bank" after four days.
 
 ## A real adapter
 
-- Give each statement a number that goes up by one. When the bank does
-  not number them, count its business days or files, and never skip one:
-  a gap stops the import on purpose.
-- Answer the same question with the same statement. When the bank
-  corrects a statement, it is new lines on a later one. The same id with
-  other content is refused.
-- Give each line an id that never changes and is never used twice.
-- Pass the references through as they are, and pass our transfer id to
-  the bank with each payment, so it comes back on the line.
-- Give the bank's words in `description`. The import shortens and masks
-  them.
+- **Number the statements without gaps.** A gap stops the import on purpose. If the
+  bank does not number them, count its business days or files.
+- The same question gets the same statement, for good. A correction comes as new
+  lines on a later one. A known id with other content is refused.
+- Line ids never change and are never used twice.
+- Pass both references through as they are, and the bank's words in `description`. The
+  import shortens and masks them.

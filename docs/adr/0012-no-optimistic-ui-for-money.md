@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-11-30
+
 ## Context
 
 An interface feels fast when it shows the result of an action before

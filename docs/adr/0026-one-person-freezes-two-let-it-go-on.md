@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-12-26
+
 ## Context
 
 The code had a status `restricted` and no way to set it. When an account is

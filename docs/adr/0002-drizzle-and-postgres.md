@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-11-29
+
 ## Context
 
 Money movement needs things only a relational database gives in one

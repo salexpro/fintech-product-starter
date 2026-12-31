@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Date: 2026-12-26
+
 ## Context
 
 The home page shows what a customer has in all, and a line of it over a week,
