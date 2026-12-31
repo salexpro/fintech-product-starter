@@ -87,17 +87,22 @@ ignoredBuiltDependencies:
 
 # Patched versions of transitive dev dependencies with known advisories.
 # All come from tooling (ESLint, the Percy CLI, Storybook's docgen plugin,
-# SVGR and drizzle-kit) and none ship to the browser or the server. Drop
-# each one once the package that pulls it in moves to a fixed version.
+# SVGR, the test tools and drizzle-kit) and none ship to the browser or the
+# server. Drop each one once the package that pulls it in moves to a fixed
+# version.
 overrides:
+  axios@<1.22.0: ^1.22.0
   basic-ftp@<6.2.4: ^6.2.4
   cross-spawn@<7.1.1: ^7.1.1
   css-what@<8.1.0: ^8.1.0
+  domutils@<4.1.0: ^4.1.0
   # drizzle-kit lists an old loader it no longer calls
   esbuild@<0.25.0: ^0.25.12
   fast-xml-parser@<5.12.0: ^5.12.0
-  glob@>=9.0.0 <14.0.2: ^14.0.2
-  minimatch@>=7.0.0 <11.0.10: ^11.0.10
+  glob@>=9.0.0 <15.0.5: ^15.0.5
+  js-yaml@>=4.0.0 <4.3.3: ^4.3.3
+  minimatch@>=7.0.0 <11.0.22: ^11.0.22
+  ws@>=8.0.0 <8.23.4: ^8.23.4
 
 # Fixes to a dependency that its authors have not released yet. Drop each one
 # with the first version that has it.
