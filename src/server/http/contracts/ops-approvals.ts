@@ -16,6 +16,7 @@ import {
 import { API_ERROR_CODES } from '~lib/api/problem'
 
 import { defineContract, type RouteProblem } from '../contract'
+import { holdFindingShape } from './holds'
 import {
   actionGateSchemas,
   auditTrailSchema,
@@ -107,6 +108,10 @@ export const approvalSchema = z
         id: z.string(),
       })
       .meta({ description: 'The record it is about.' }),
+    hold: z.object(holdFindingShape).nullable().meta({
+      description:
+        'Why the payment was held, for a request to release one: what the page of the hold says of it. Null for any other request, and for a role that does not read holds.',
+    }),
     about: z
       .object({
         userId: z.string(),

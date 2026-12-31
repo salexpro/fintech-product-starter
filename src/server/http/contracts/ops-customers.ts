@@ -67,7 +67,7 @@ export const freezeReasonSchema = z.enum(FREEZE_REASONS).meta({
 
 export const unfreezeReasonSchema = z.enum(UNFREEZE_REASONS).meta({
   id: 'UnfreezeReason',
-  description: 'Why a frozen account may go on, from a fixed list.',
+  description: 'Why an account is unfrozen, from a fixed list.',
 })
 
 const { actions: customerActionsSchema } = actionGateSchemas({
@@ -233,6 +233,10 @@ export const opsCustomerSchema = z
         type: z.enum(['kyc', 'kyb']),
         id: z.uuid(),
         state: z.string(),
+        politicallyExposed: z.boolean().nullable().meta({
+          description:
+            'Whether the customer says they are politically exposed. Null before they answered, and for a business, whose application says it of each person.',
+        }),
       })
       .nullable()
       .meta({
@@ -277,11 +281,11 @@ export const opsCustomerSchema = z
       }),
     timeline: z.array(timelineEntrySchema).meta({
       description:
-        'The story of the status, oldest first: opened, frozen, let go on, closed, each with why and by whom.',
+        'The story of the status, oldest first: opened, frozen, unfrozen, closed, each with why and by whom.',
     }),
     approval: recordApprovalSchema.meta({
       description:
-        'Letting a frozen account go on always needs a second person. `pending` is the request that waits.',
+        'Unfreezing an account always needs a second person. `pending` is the request that waits.',
     }),
     actions: customerActionsSchema,
     secondFactor: z
@@ -469,7 +473,7 @@ export const unfreezeCustomerContract = defineContract({
   ...writeOf,
   operationId: 'unfreezeCustomer',
   path: '/api/ops/v1/customers/{customerId}/unfreeze',
-  summary: 'Ask to let a frozen account go on',
+  summary: 'Ask to unfreeze an account',
   description:
     'Files a request for a second person, always, and changes nothing about the account. Once somebody else approves it, the account is active again and its sessions end once more. No payment goes out by that: what was stopped stays parked, and each one waits for a decision of its own.',
   permission: 'ops:customers:unfreeze',

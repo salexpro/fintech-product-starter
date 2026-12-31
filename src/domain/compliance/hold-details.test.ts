@@ -17,6 +17,32 @@ describe('holdDetailsForOps', () => {
     })
   })
 
+  it('ends with who is on the list, which the page puts next to whose wallet it is', () => {
+    const { provider } = holdDetailsForOps({
+      provider: {
+        listedAs: 'Entry C',
+        list: 'sanctions',
+        matched: 'counterparty',
+      },
+    })
+    expect(Object.keys(provider as object)).toEqual([
+      'matched',
+      'list',
+      'listedAs',
+    ])
+  })
+
+  it('keeps the kind of list a match is on, when it is one it has words for', () => {
+    const listOn = (list: unknown) =>
+      holdDetailsForOps({ provider: { listedAs: 'Example Mixer', list } })
+    expect(listOn('sanctions')).toEqual({
+      provider: { listedAs: 'Example Mixer', list: 'sanctions' },
+    })
+    for (const list of ['A list of J. Doe', 'toString', 7, null]) {
+      expect(listOn(list)).toEqual({ provider: { listedAs: 'Example Mixer' } })
+    }
+  })
+
   it('keeps the code of a failed check, never the text of the call', () => {
     expect(
       holdDetailsForOps({

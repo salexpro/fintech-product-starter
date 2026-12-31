@@ -18,6 +18,7 @@ export const GET = defineRoute(getApprovalContract)(
           journey: journeyCallerOf(request),
         },
         now,
+        answers: 'read',
       })
     ),
   })

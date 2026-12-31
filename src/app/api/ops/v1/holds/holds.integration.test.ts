@@ -20,6 +20,7 @@ import {
 import { IDEMPOTENCY_KEY_HEADER } from '~lib/api/idempotency'
 import type { Problem } from '~lib/api/problem'
 import type { components } from '~lib/api/schema.gen'
+import { writeAudit } from '~server/audit/write'
 import { setRoles } from '~server/authz/roles'
 import {
   decideHold,
@@ -34,6 +35,7 @@ import { withTx } from '~server/db/client'
 import {
   auditLog,
   customers,
+  idempotencyRecords,
   outboxEvents,
   screeningHolds,
 } from '~server/db/schema'
@@ -42,7 +44,9 @@ import type { RouteContext } from '~server/http/define-route'
 import { setRouteRuntime } from '~server/http/runtime'
 import { append } from '~server/outbox/append'
 import { eventIdFor } from '~server/outbox/event-id'
-import { timelineOf } from '~server/transitions'
+import { createWithdrawal } from '~server/transfers/create'
+import { addDestination } from '~server/transfers/destinations'
+import { recordTransition, timelineOf } from '~server/transitions'
 import {
   createTestAuth,
   createTestUser,
@@ -51,6 +55,7 @@ import {
   TEST_ORIGIN,
   type TestAuth,
 } from '~test/setup/test-auth'
+import { createTestCustomer, fundTestAcusd } from '~test/setup/test-customer'
 import { createTestDb, type TestDb } from '~test/setup/test-db'
 import { openTestHold } from '~test/setup/test-hold'
 
@@ -844,12 +849,59 @@ describe('POST /api/ops/v1/holds/{holdId}/reject', () => {
       { expectedVersion: 1 },
       { expectedVersion: 1, note: 'Looks wrong to me' },
       { expectedVersion: 0, note: 'OUTSIDE_POLICY' },
+      // A rejection would give the money of a true match back
+      { expectedVersion: 1, note: 'CONFIRMED_MATCH' },
     ]) {
       const response = await reject(reviewer, hold, { body })
       expect(response.status).toBe(422)
       expect((await problemOf(response)).code).toBe('VALIDATION_FAILED')
     }
     expect((await findHold(t.db, hold.id))?.state).toBe('open')
+  })
+
+  it('still reads a confirmed match that was rejected before', async () => {
+    const admin = await person(['ops_admin'])
+    const hold = await openTestHold(t)
+    const note = 'CONFIRMED_MATCH'
+    const actor = { type: 'operator', id: admin.id } as const
+    // As the version before wrote it
+    await withTx(t.db, async (tx) => {
+      await tx
+        .update(screeningHolds)
+        .set({ state: 'rejected', decidedBy: admin.id, decidedAt: clock, note })
+        .where(eq(screeningHolds.id, hold.id))
+      await recordTransition(tx, {
+        aggregateType: HOLD_AGGREGATE,
+        aggregateId: hold.id,
+        from: 'open',
+        to: 'rejected',
+        reason: note,
+        actor,
+      })
+      await writeAudit(tx, {
+        actor,
+        action: 'compliance.hold.rejected',
+        entity: { type: 'screening_hold', id: hold.id },
+        severity: 'high',
+        trigger: 'api',
+        after: { state: 'rejected', note },
+      })
+    })
+
+    const response = await call('getHold', {
+      cookie: admin.cookie,
+      params: { holdId: hold.id },
+    })
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as Hold
+    const noteLabel = 'The check was right: a confirmed match'
+    expect(body.decision).toMatchObject({ note, noteLabel })
+    expect(body.timeline.at(-1)?.description).toBe(
+      `${noteLabel}. By ${admin.name}.`
+    )
+    expect(body.auditTrail?.entries.at(-1)).toMatchObject({
+      changes: [{ field: 'state' }, { field: 'note', after: note }],
+    })
   })
 
   it("looks at the person's roles again once it holds the row", async () => {
@@ -993,7 +1045,7 @@ describe('GET /api/ops/v1/holds/{holdId}', () => {
       customerId: customer.id,
       direction: 'out',
       asset: 'USD',
-      amount: '12500.00',
+      amount: '7500.00',
       counterparty: { kind: 'bank_account', reference: '021000...4321' },
       openedAt: hold.createdAt.toISOString(),
       decidedAt: null,
@@ -1002,9 +1054,10 @@ describe('GET /api/ops/v1/holds/{holdId}', () => {
       providerReference: expect.stringMatching(/^mock_scr_/),
       details: {
         rule: 'review_limit',
-        limit: '10000.00',
+        limit: '5000.00',
         provider: { outcome: 'clear' },
       },
+      declared: null,
       customer: {
         id: customer.id,
         userId: jordan.id,
@@ -1072,11 +1125,12 @@ describe('GET /api/ops/v1/holds/{holdId}', () => {
       .set({
         details: {
           rule: 'review_limit',
-          limit: '10000.00',
+          limit: '5000.00',
           internal: 'kept back',
           provider: {
             matched: 'counterparty',
-            listedAs: 'Demo watch list, entry C',
+            listedAs: 'Example Giveaway',
+            list: 'fraud_reports',
             score: 87,
             hits: [{ list: 'Demo watch list', score: '0.91', note: 'hidden' }],
             error: 'PROVIDER_INVALID_REQUEST',
@@ -1099,10 +1153,11 @@ describe('GET /api/ops/v1/holds/{holdId}', () => {
     const body = (await response.json()) as { details: unknown }
     expect(body.details).toEqual({
       rule: 'review_limit',
-      limit: '10000.00',
+      limit: '5000.00',
       provider: {
         matched: 'counterparty',
-        listedAs: 'Demo watch list, entry C',
+        listedAs: 'Example Giveaway',
+        list: 'fraud_reports',
         score: 87,
         hits: [{ list: 'Demo watch list', score: '0.91' }],
         error: 'PROVIDER_INVALID_REQUEST',
@@ -1174,6 +1229,131 @@ describe('GET /api/ops/v1/holds/{holdId}', () => {
       params: { holdId: crypto.randomUUID() },
     })
     expect(response.status).toBe(404)
+  })
+})
+
+describe('whose wallet a held send goes to', () => {
+  const NAME = 'Sam Rivers'
+  type Finding = Pick<Hold, 'reason' | 'details' | 'declared'>
+
+  /** A send to a watched address, which the customer said is Sam's. */
+  async function watchedSend() {
+    const customer = await createTestCustomer(t)
+    await fundTestAcusd(t, customer.id, 100_00n)
+    const actor = { type: 'system' } as const
+    const address = '0xbad0000000000000000000000000000000000001'
+    const { transfer } = await withTx(t.db, async (tx) => {
+      const destination = await addDestination(tx, {
+        customerId: customer.id,
+        label: 'Sam',
+        address,
+        details: {
+          heldBy: 'provider',
+          providerId: 'harbor_demo_exchange',
+          recipient: 'other',
+          recipientName: NAME,
+        },
+        actor,
+        now: clock,
+        coolOffHours: 0,
+      })
+      return createWithdrawal(tx, {
+        customerId: customer.id,
+        amount: 25_000000n,
+        destinationId: destination.id,
+        actor,
+        trigger: 'system',
+        now: clock,
+      })
+    })
+    return openTestHold(t, {
+      customerId: customer.id,
+      request: {
+        subject: { type: 'transfer', id: transfer.id },
+        asset: 'ACUSD',
+        amount: 25_000000n,
+        counterparty: { kind: 'chain_address', reference: address },
+      },
+    })
+  }
+
+  const declared = {
+    heldBy: 'provider',
+    providerName: 'Harbor Demo Exchange',
+    recipient: 'other',
+  }
+
+  it('is there with what the list says, and names another person only to who may read the name', async () => {
+    const hold = await watchedSend()
+    const findingFor = async (roles: Role[]) => {
+      const { cookie } = await person(roles)
+      const response = await call('getHold', {
+        cookie,
+        params: { holdId: hold.id },
+      })
+      return (await response.json()) as Finding
+    }
+
+    const finding = await findingFor(['ops_reviewer'])
+    expect(finding).toMatchObject({
+      reason: 'SCREENING_COUNTERPARTY_WATCHED',
+      details: {
+        provider: { list: 'fraud_reports', listedAs: 'Example Giveaway' },
+      },
+      declared: { ...declared, recipientName: NAME },
+    })
+    // As on the page of the Travel Rule record
+    expect((await findingFor(['auditor'])).declared).toEqual({
+      ...declared,
+      recipientName: null,
+    })
+  })
+
+  it('is on the request for a second person too, and the name is in nothing that is kept', async () => {
+    secondApprovalFrom = '0'
+    try {
+      const riley = await person(['ops_reviewer'])
+      const morgan = await person(['ops_admin'])
+      const hold = await watchedSend()
+      const asked = await releaseWithCode(riley, hold)
+      expect(asked.status).toBe(202)
+      const answer = (await asked.json()) as Hold
+      expect(answer.declared).toEqual({ ...declared, recipientName: null })
+
+      const params = { approvalId: answer.approval.pending!.id }
+      const read = await call('getApproval', { cookie: morgan.cookie, params })
+      const request = (await read.json()) as { hold: Finding | null }
+      expect(request.hold).toMatchObject({
+        reason: 'SCREENING_COUNTERPARTY_WATCHED',
+        reasonLabel: 'Watched counterparty',
+        details: { provider: { listedAs: 'Example Giveaway' } },
+        declared: { ...declared, recipientName: NAME },
+      })
+
+      const body = { expectedVersion: 1 }
+      await verify(morgan, 'ops:approval:decide', { params, body })
+      const approved = await call('approveApproval', {
+        cookie: morgan.cookie,
+        params,
+        body,
+      })
+      expect(approved.status).toBe(200)
+      expect(await approved.json()).toMatchObject({
+        hold: { declared: { ...declared, recipientName: null } },
+      })
+
+      // The log, and the answers of writes that are kept for a replay
+      for (const table of [auditLog, idempotencyRecords, outboxEvents]) {
+        const rows = await t.db.select().from(table)
+        expect(rows.length).toBeGreaterThan(0)
+        const text = JSON.stringify(rows, (_, value: unknown) =>
+          typeof value === 'bigint' ? String(value) : value
+        )
+        expect(text).not.toContain(NAME)
+      }
+    } finally {
+      secondApprovalFrom = null
+    }
   })
 })
 
@@ -1361,9 +1541,10 @@ describe('GET /api/ops/v1/holds', () => {
       reasonLabel: 'Over the review limit',
       subject: { type: 'transfer', id: opened[0].subjectId },
       customerId: opened[0].customerId,
+      customerName: expect.any(String),
       direction: 'out',
       asset: 'USD',
-      amount: '12500.00',
+      amount: '7500.00',
       counterparty: { kind: 'bank_account', reference: '****4321' },
       openedAt: opened[0].createdAt.toISOString(),
       decidedAt: null,

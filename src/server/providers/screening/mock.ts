@@ -1,5 +1,6 @@
 import 'server-only'
 
+import type { WatchList } from '~domain/compliance/hold-details'
 import type { ProviderReviewReason } from '~domain/compliance/holds'
 import type { CounterpartyKind } from '~domain/compliance/screening'
 import { ASSETS } from '~domain/money/assets'
@@ -68,8 +69,10 @@ export interface WatchedCounterparty {
   kind: CounterpartyKind
   /** The whole reference, as the flow hands it to screening. */
   reference: string
-  /** What the made-up list says about it. Shown to ops on the hold. */
+  /** The name the made-up list has for it. Shown to ops on the hold. */
   listedAs: string
+  /** What kind of list that is. Shown to ops as well. */
+  list: WatchList
 }
 
 /**
@@ -81,22 +84,26 @@ export const WATCHED_COUNTERPARTIES: readonly WatchedCounterparty[] = [
   {
     kind: 'bank_account',
     reference: '9900000001',
-    listedAs: 'Demo watch list, entry A',
+    listedAs: 'Example Imports',
+    list: 'sanctions',
   },
   {
     kind: 'bank_account',
     reference: '9900000002',
-    listedAs: 'Demo watch list, entry B',
+    listedAs: 'Example Collections',
+    list: 'law_enforcement',
   },
   {
     kind: 'chain_address',
     reference: '0xbad0000000000000000000000000000000000001',
-    listedAs: 'Demo watch list, entry C',
+    listedAs: 'Example Giveaway',
+    list: 'fraud_reports',
   },
   {
     kind: 'chain_address',
     reference: '0xbad0000000000000000000000000000000000002',
-    listedAs: 'Demo watch list, entry D',
+    listedAs: 'Example Mixer',
+    list: 'sanctions',
   },
 ]
 
@@ -138,7 +145,11 @@ export function mockScreeningFinding(
     return {
       outcome: 'review',
       reason: 'SCREENING_COUNTERPARTY_WATCHED',
-      details: { matched: 'counterparty', listedAs: watched.listedAs },
+      details: {
+        matched: 'counterparty',
+        listedAs: watched.listedAs,
+        list: watched.list,
+      },
     }
   }
   const { scale } = ASSETS[request.asset]

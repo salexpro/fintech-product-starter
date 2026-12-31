@@ -59,6 +59,10 @@ import {
 } from '~server/demo/journeys'
 import { ApiProblem } from '~server/http/problem'
 import { timelineOf, toTimeline } from '~server/transitions'
+import {
+  declaredWallet,
+  type DeclarationReader,
+} from '~server/travel-rule/declared'
 
 import {
   decideHold,
@@ -78,6 +82,10 @@ import {
 
 export type HoldSummaryBody = z.input<typeof holdSummarySchema>
 export type HoldBody = z.input<typeof holdSchema>
+type HoldFinding = Pick<
+  HoldBody,
+  'reason' | 'reasonLabel' | 'details' | 'declared'
+>
 
 /** The person asking, as the gate needs them. */
 export interface HoldViewer {
@@ -115,7 +123,9 @@ export async function findHoldFor(
   return hold ?? null
 }
 
-export function holdSummaryOf(hold: ScreeningHold): HoldSummaryBody {
+function holdFactsOf(
+  hold: ScreeningHold
+): Omit<HoldSummaryBody, 'customerName'> {
   return {
     id: hold.id,
     state: hold.state,
@@ -133,6 +143,31 @@ export function holdSummaryOf(hold: ScreeningHold): HoldSummaryBody {
     openedAt: hold.createdAt.toISOString(),
     decidedAt: hold.decidedAt?.toISOString() ?? null,
     version: hold.version,
+  }
+}
+
+export const holdSummaryOf = (
+  hold: ScreeningHold,
+  /** What the customer is called (customerNames). */
+  customerName: string | null
+): HoldSummaryBody => ({ ...holdFactsOf(hold), customerName })
+
+/**
+ * Why it was held, with what the customer said of the wallet, for whoever
+ * decides on it: on the page of the hold, and on the one of the request for
+ * a second person.
+ */
+export async function holdFindingOf(
+  db: Executor,
+  hold: ScreeningHold,
+  reader: DeclarationReader
+): Promise<HoldFinding> {
+  return {
+    reason: hold.reason,
+    reasonLabel: holdOpsCopy(hold.reason).label,
+    // Codes and plain facts only, never a provider's own words
+    details: holdDetailsForOps(hold.details),
+    declared: await declaredWallet(db, hold.subjectId, reader),
   }
 }
 
@@ -296,7 +331,12 @@ export async function countOpenHolds(
  */
 export async function holdView(
   db: Executor,
-  input: { hold: ScreeningHold; auth: AuthAdapter; viewer: HoldViewer }
+  input: {
+    hold: ScreeningHold
+    auth: AuthAdapter
+    viewer: HoldViewer
+    answers: 'read' | 'write'
+  }
 ): Promise<HoldBody> {
   const { hold, auth, viewer } = input
   const [customer] = await db
@@ -351,11 +391,13 @@ export async function holdView(
   })
 
   return {
-    ...holdSummaryOf(hold),
+    ...holdFactsOf(hold),
+    ...(await holdFindingOf(db, hold, {
+      permissions: viewer.permissions,
+      answers: input.answers,
+    })),
     reasonMeaning: reason.meaning,
     providerReference: hold.providerReference,
-    // Codes and plain facts only, never a provider's own words
-    details: holdDetailsForOps(hold.details),
     customer: {
       id: customer.id,
       userId: customer.userId,
@@ -587,7 +629,15 @@ export async function decideHoldRequest(
       now: input.now,
       requestId: input.requestId,
     })
-    return { asked: true, body: await holdView(tx, { ...input, hold, viewer }) }
+    return {
+      asked: true,
+      body: await holdView(tx, {
+        hold,
+        auth: input.auth,
+        viewer,
+        answers: 'write',
+      }),
+    }
   }
   const decided = await executeHoldDecision(tx, {
     hold,
@@ -599,6 +649,11 @@ export async function decideHoldRequest(
   })
   return {
     asked: false,
-    body: await holdView(tx, { hold: decided, auth: input.auth, viewer }),
+    body: await holdView(tx, {
+      hold: decided,
+      auth: input.auth,
+      viewer,
+      answers: 'write',
+    }),
   }
 }

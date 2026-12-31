@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
+import { watchListLabel } from '~domain/compliance/hold-details'
 import { HOLD_REASONS, PROVIDER_REVIEW_REASONS } from '~domain/compliance/holds'
 
 import { screeningProvider } from './index'
@@ -82,6 +83,10 @@ describe('the watch list', () => {
     )
     const references = WATCHED_COUNTERPARTIES.map((entry) => entry.reference)
     expect(new Set(references).size).toBe(references.length)
+    // A kind the page of a hold has words for
+    for (const { list } of WATCHED_COUNTERPARTIES) {
+      expect(watchListLabel(list)).not.toBeNull()
+    }
   })
 
   it.each(WATCHED_COUNTERPARTIES)(
@@ -96,7 +101,11 @@ describe('the watch list', () => {
       ).toEqual({
         outcome: 'review',
         reason: 'SCREENING_COUNTERPARTY_WATCHED',
-        details: { matched: 'counterparty', listedAs: entry.listedAs },
+        details: {
+          matched: 'counterparty',
+          listedAs: entry.listedAs,
+          list: entry.list,
+        },
       })
     }
   )
@@ -106,7 +115,7 @@ describe('the watch list', () => {
       watchedCounterparty(
         address('  0xBAD0000000000000000000000000000000000002 ')
       )
-    ).toMatchObject({ listedAs: 'Demo watch list, entry D' })
+    ).toMatchObject({ listedAs: 'Example Mixer' })
   })
 
   it('does not match another kind, a part of a reference, or nobody', () => {

@@ -18,13 +18,14 @@ import type { ScreeningRequest } from './screening'
  * and whatever a provider would say. An amount equal to the limit
  * passes.
  *
- * Ten thousand dollars, and the same count of the stablecoin, which is
- * worth a dollar each. Shares are not moved in or out, so they have no
+ * Half of the largest single withdrawal (src/domain/transfers/limits.ts):
+ * at or over that cap the rule would never apply. The same count of the
+ * stablecoin, which is worth a dollar each. Shares are not moved in or out, so they have no
  * limit here.
  */
 export const SCREENING_REVIEW_LIMITS = {
-  USD: 10_000_00n,
-  ACUSD: 10_000_000000n,
+  USD: 5_000_00n,
+  ACUSD: 5_000_000000n,
 } as const satisfies Partial<Record<AssetCode, bigint>>
 
 /** The review limit of an asset in minor units, or null when it has none. */

@@ -333,11 +333,12 @@ describe('a request the provider flags', () => {
       asset: 'ACUSD',
       amount: 40_000000n,
       counterpartyKind: 'chain_address',
-      counterpartyReference: '0xBAD0...0001',
+      counterpartyReference: '0xBaD0...0001',
       details: {
         provider: {
           matched: 'counterparty',
-          listedAs: 'Demo watch list, entry C',
+          listedAs: 'Example Giveaway',
+          list: 'fraud_reports',
         },
       },
     })
@@ -433,17 +434,17 @@ describe('the house rules', () => {
     expect(provider.screen).toHaveBeenCalledWith(
       expect.objectContaining({
         key: screeningProviderKey(request.subject),
-        amount: 10_000_01n,
+        amount: 5_000_01n,
       })
     )
     expect(await findHold(t.db, holdId)).toMatchObject({
       reason: 'SCREENING_AMOUNT_LIMIT',
       providerReference: 'ref_clear',
-      amount: 10_000_01n,
+      amount: 5_000_01n,
       // Both findings: the rule, and that the provider found nothing
       details: {
         rule: 'review_limit',
-        limit: '10000.00',
+        limit: '5000.00',
         provider: { outcome: 'clear' },
       },
     })
@@ -467,10 +468,11 @@ describe('the house rules', () => {
       providerReference: checks[0].reference,
       details: {
         rule: 'review_limit',
-        limit: '10000.00',
+        limit: '5000.00',
         provider: {
           matched: 'counterparty',
-          listedAs: 'Demo watch list, entry A',
+          listedAs: 'Example Imports',
+          list: 'sanctions',
         },
       },
     })
@@ -486,7 +488,7 @@ describe('the house rules', () => {
     expect(await providerChecksOf(request)).toHaveLength(1)
     expect((await findHold(t.db, holdId))?.details).toEqual({
       rule: 'review_limit',
-      limit: '10000.00',
+      limit: '5000.00',
       provider: { matched: 'magic_amount' },
     })
   })
@@ -541,7 +543,7 @@ describe('the house rules', () => {
       providerReference: null,
       details: {
         rule: 'review_limit',
-        limit: '10000.00',
+        limit: '5000.00',
         provider: {
           error: 'PROVIDER_INVALID_REQUEST',
           message: 'The asset is not supported',
@@ -1013,6 +1015,7 @@ describe('decideHold', () => {
       ['release', null],
       ['release', 'OUTSIDE_POLICY'],
       ['reject', 'KNOWN_COUNTERPARTY'],
+      ['reject', 'CONFIRMED_MATCH'],
     ]
     for (const [action, note] of refused) {
       await expect(attempt(action, note), `${action} ${note}`).rejects.toThrow(

@@ -94,7 +94,8 @@ describe('the mock screening provider', () => {
       reason: 'SCREENING_COUNTERPARTY_WATCHED',
       details: {
         matched: 'counterparty',
-        listedAs: 'Demo watch list, entry B',
+        listedAs: 'Example Collections',
+        list: 'law_enforcement',
       },
     })
   })

@@ -246,7 +246,7 @@ describe('a payment released in parts', () => {
       (
         await call(rejectHold, morgan, {
           params: { holdId: refused.id },
-          body: { expectedVersion: refused.version, note: 'CONFIRMED_MATCH' },
+          body: { expectedVersion: refused.version, note: 'SUSPECTED_FRAUD' },
         })
       ).status
     ).toBe(200)

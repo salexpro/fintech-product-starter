@@ -8,8 +8,10 @@ import {
 import { listHoldsContract } from '~server/http/contracts'
 import { defineRoute } from '~server/http/define-route'
 import { ApiProblem } from '~server/http/problem'
+import { customerNames } from '~server/ops/people'
 
 export const GET = defineRoute(listHoldsContract)(async ({
+  auth,
   db,
   query,
   session,
@@ -41,10 +43,17 @@ export const GET = defineRoute(listHoldsContract)(async ({
     limit: query.limit ?? HOLD_PAGE_SIZE,
     viewerId: session.user.id,
   })
+  const nameOf = await customerNames(
+    db,
+    auth,
+    page.holds.map(({ customerId }) => customerId)
+  )
   return {
     status: 200,
     body: {
-      holds: page.holds.map(holdSummaryOf),
+      holds: page.holds.map((hold) =>
+        holdSummaryOf(hold, nameOf(hold.customerId))
+      ),
       nextCursor: page.nextCursor,
     },
   }

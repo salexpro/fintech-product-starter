@@ -32,6 +32,12 @@ export const POST = defineRoute(declineApprovalContract)(async ({
   })
   return {
     status: 200,
-    body: await approvalView(tx, { row, auth, viewer, now }),
+    body: await approvalView(tx, {
+      row,
+      auth,
+      viewer,
+      now,
+      answers: 'write',
+    }),
   }
 })

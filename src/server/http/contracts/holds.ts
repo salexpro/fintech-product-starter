@@ -6,6 +6,7 @@ import { HOLD_GATE_REASONS } from '~domain/compliance/gate'
 import {
   HOLD_ACTIONS,
   HOLD_ERROR_CODES,
+  HOLD_PAST_REJECT_NOTES,
   HOLD_REASONS,
   HOLD_REJECT_NOTES,
   HOLD_RELEASE_NOTES,
@@ -17,6 +18,7 @@ import {
   SCREENING_SUBJECTS,
 } from '~domain/compliance/screening'
 import { CUSTOMER_STATUSES } from '~domain/customers/customer'
+import { RECIPIENTS, WALLET_HOLDERS } from '~domain/travel-rule/details'
 import { API_ERROR_CODES } from '~lib/api/problem'
 
 import { defineContract, type RouteProblem } from '../contract'
@@ -24,6 +26,7 @@ import {
   actionGateSchemas,
   approvalPendingProblem,
   auditTrailSchema,
+  customerNameSchema,
   decimalAmountSchema,
   expectedVersionSchema,
   onlyAskSchema,
@@ -66,14 +69,18 @@ const { actions: holdActionsSchema } = actionGateSchemas({
   reasons: HOLD_GATE_REASONS,
 })
 
-const holdSummaryShape = {
-  id: z.string(),
-  state: holdStateSchema,
+const reasonShape = {
   reason: z.string().meta({
     description:
       'Why it was opened, as a code such as SCREENING_AMOUNT_LIMIT. For staff only.',
   }),
   reasonLabel: z.string().meta({ description: 'The reason in a few words.' }),
+}
+
+const holdShape = {
+  id: z.string(),
+  state: holdStateSchema,
+  ...reasonShape,
   subject: z
     .object({ type: z.enum(SCREENING_SUBJECTS), id: z.string() })
     .meta({ description: 'The record that is held, such as a transfer.' }),
@@ -97,22 +104,47 @@ const holdSummaryShape = {
 }
 
 export const holdSummarySchema = z
-  .object(holdSummaryShape)
+  .object({ ...holdShape, customerName: customerNameSchema })
   .meta({ id: 'HoldSummary', description: 'A hold, as a list shows it.' })
+
+/** What a person who decides about a hold compares, on every page of it. */
+export const holdFindingShape = {
+  ...reasonShape,
+  details: z.record(z.string(), z.unknown()).meta({
+    description:
+      'What the house rules and the provider found, through an allow list of codes and plain facts: `rule` and `limit`, and under `provider` its `outcome`, `error`, `matched`, `list`, `score`, `listedAs` and `hits`. Never what the provider said in its own words, or the text of a failed call.',
+  }),
+  declared: z
+    .object({
+      heldBy: z.enum(WALLET_HOLDERS),
+      providerName: z.string().nullable().meta({
+        description:
+          'The provider the customer named. Null for a self-hosted wallet and for a provider that is not on the list.',
+      }),
+      recipient: z.enum(RECIPIENTS),
+      recipientName: z.string().nullable().meta({
+        description:
+          'The other person who receives, for a caller who may decide Travel Rule records. Null for anyone else, when the customer receives it, once the names are deleted, and in the answer of a write.',
+      }),
+    })
+    .meta({ id: 'DeclaredWallet' })
+    .nullable()
+    .meta({
+      description:
+        'Whose wallet a send goes to, as the customer said when they added the address. Null for a bank account, for a send from before this was asked, and for a role that does not read Travel Rule records.',
+    }),
+}
 
 export const holdSchema = z
   .object({
-    ...holdSummaryShape,
+    ...holdShape,
+    ...holdFindingShape,
     reasonMeaning: z.string().meta({
       description: 'What the reason means, and what to look at.',
     }),
     providerReference: z.string().nullable().meta({
       description:
         "The screening provider's id for its check. Null when the provider could not check the movement.",
-    }),
-    details: z.record(z.string(), z.unknown()).meta({
-      description:
-        'What the house rules and the provider found, through an allow list of codes and plain facts: `rule` and `limit`, and under `provider` its `outcome`, `error`, `matched`, `listedAs`, `score` and `hits`. Never what the provider said in its own words, or the text of a failed call.',
     }),
     customer: z.object({
       id: z.string(),
@@ -131,7 +163,13 @@ export const holdSchema = z
         by: z.object({ id: z.string(), name: z.string().nullable() }),
         at: z.iso.datetime(),
         note: z
-          .union([holdReleaseNoteSchema, holdRejectNoteSchema])
+          .union([
+            holdReleaseNoteSchema,
+            holdRejectNoteSchema,
+            z.enum(HOLD_PAST_REJECT_NOTES).meta({
+              description: 'On a rejection from before. No longer taken.',
+            }),
+          ])
           .nullable()
           .meta({
             description:
@@ -294,7 +332,7 @@ export const rejectHoldContract = defineContract({
   path: '/api/ops/v1/holds/{holdId}/reject',
   summary: 'Reject a screening hold',
   description:
-    'Refuses the held movement, and its flow gives back what it set aside. Send the `version` you looked at as `expectedVersion`, and why, as a note from the fixed list. Refused for a hold about your own customer account.',
+    'Refuses the held movement, and its flow gives back what it set aside. For a confirmed watch list match leave the hold open instead, so that the money stays locked. Send the `version` you looked at as `expectedVersion`, and why, as a note from the fixed list. Refused for a hold about your own customer account.',
   tag: 'Ops',
   auth: 'session',
   permission: 'ops:holds:decide',

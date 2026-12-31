@@ -8,6 +8,7 @@ import {
   HOLD_AGGREGATE,
   HOLD_ERROR_CODES,
   HOLD_NOTE_LABELS,
+  HOLD_PAST_REJECT_NOTES,
   HOLD_REASONS,
   HOLD_REJECT_NOTE_LABELS,
   HOLD_REJECT_NOTES,
@@ -120,6 +121,16 @@ describe('the notes of a decision', () => {
     }
   })
 
+  it('leave a confirmed match out of a rejection, and still read one made before', () => {
+    for (const note of HOLD_PAST_REJECT_NOTES) {
+      expect(isHoldNoteFor('reject', note)).toBe(false)
+      expect(isHoldNoteFor('release', note)).toBe(false)
+    }
+    expect(HOLD_NOTE_LABELS.CONFIRMED_MATCH).toBe(
+      'The check was right: a confirmed match'
+    )
+  })
+
   it('are never in both lists, so a note says which decision it is for', () => {
     const both = [...HOLD_RELEASE_NOTES, ...HOLD_REJECT_NOTES]
     expect(new Set(both).size).toBe(both.length)
@@ -155,9 +166,9 @@ describe('maskCounterpartyReference', () => {
     ['a bank account', '9900000001', '****0001'],
     ['a longer account', '021000021-9900000002', '021000...0002'],
     [
-      'an address',
-      '0xbad0000000000000000000000000000000000001',
-      '0xbad0...0001',
+      'an address, with the capitals of its checksum',
+      '0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed',
+      '0x5aAe...eAed',
     ],
     ['padding around it', '  9900000001  ', '****0001'],
     ['five characters', '12345', '****2345'],

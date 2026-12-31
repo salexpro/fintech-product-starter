@@ -13,8 +13,8 @@ import { houseRuleLabel } from './rules'
  *
  * - `rule` and `limit`: the house rule that held it and its limit;
  * - under `provider`: `outcome` and `error` as codes, what `matched` as
- *   a word, the list entry it is `listedAs` and a `score`, and each of
- *   its `hits` as a list and a score.
+ *   a word, the kind of `list`, a `score` and the name it is `listedAs`,
+ *   and each of its `hits` as a list and a score.
  *
  * Anything else, at any depth, is left out.
  */
@@ -63,19 +63,20 @@ function providerFinding(value: unknown) {
         ])
       )
     : undefined
-  return kept<Plain | Record<string, Plain>[]>([
+  return kept<unknown>([
     ['outcome', word(value.outcome)],
     ['error', code(value.error)],
     ['matched', word(value.matched)],
-    ['listedAs', shortText(value.listedAs)],
+    ['list', watchListLabel(value.list) === null ? undefined : value.list],
     ['score', score(value.score)],
+    ['listedAs', shortText(value.listedAs)],
     ['hits', hits && hits.length > 0 ? hits : undefined],
   ])
 }
 
 /** What a provider matched, in words. */
 const PROVIDER_MATCH_LABELS = {
-  counterparty: 'The other side of the movement',
+  counterparty: 'The wallet or bank account on the other side',
   magic_amount: 'An amount the mock provider always holds',
 } as const
 
@@ -85,6 +86,20 @@ export function providerMatchLabel(matched: string): string | null {
     ? PROVIDER_MATCH_LABELS[matched as keyof typeof PROVIDER_MATCH_LABELS]
     : null
 }
+
+/** The kinds of watch list, in words. */
+const WATCH_LIST_LABELS = {
+  sanctions: 'Sanctions list',
+  law_enforcement: 'Law enforcement list',
+  fraud_reports: 'Fraud reports',
+} as const
+export type WatchList = keyof typeof WATCH_LIST_LABELS
+
+/** The words for a kind of list, or null for one this does not know. */
+export const watchListLabel = (list: unknown): string | null =>
+  typeof list === 'string' && Object.hasOwn(WATCH_LIST_LABELS, list)
+    ? WATCH_LIST_LABELS[list as WatchList]
+    : null
 
 /** The details of a hold as ops may read them. */
 export function holdDetailsForOps(details: unknown): Record<string, unknown> {

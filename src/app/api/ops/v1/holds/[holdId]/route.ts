@@ -29,6 +29,7 @@ export const GET = defineRoute(getHoldContract)(async ({
         permissions,
         journey: journeyCallerOf(request),
       },
+      answers: 'read',
     })
   })
   return { status: 200, body }

@@ -65,7 +65,9 @@ export type ScreeningVerdict =
   /**
    * A person has to look. `reason` says why, in one of the reasons a
    * provider can give. `details` is whatever helps the reviewer, as
-   * plain JSON. It is shown to ops and never to the customer.
+   * plain JSON. It is shown to ops and never to the customer: what
+   * holdDetailsForOps knows, such as the name a watch list has for the
+   * other side (`listedAs`) and what kind of `list` it is.
    */
   | {
       outcome: 'review'

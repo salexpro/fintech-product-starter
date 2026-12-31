@@ -1,4 +1,5 @@
 import { defineStateMachine } from '../shared/state-machine'
+import { checkAddress, checksumAddress } from '../transfers/destinations'
 import type { ScreeningResolution } from './screening'
 
 /**
@@ -96,7 +97,6 @@ export const HOLD_RELEASE_NOTES = [
 export type HoldReleaseNote = (typeof HOLD_RELEASE_NOTES)[number]
 
 export const HOLD_REJECT_NOTES = [
-  'CONFIRMED_MATCH',
   'SUSPECTED_FRAUD',
   'COUNTERPARTY_NOT_VERIFIED',
   'CUSTOMER_REQUEST',
@@ -104,7 +104,15 @@ export const HOLD_REJECT_NOTES = [
 ] as const
 export type HoldRejectNote = (typeof HOLD_REJECT_NOTES)[number]
 
-export type HoldNote = HoldReleaseNote | HoldRejectNote
+/**
+ * Notes of rejections made before, which nobody can choose any more. A
+ * rejection gives the money back, and the money of a confirmed match may
+ * have to stay where it is (OFAC FAQ 36, 31 CFR 501.603).
+ */
+export const HOLD_PAST_REJECT_NOTES = ['CONFIRMED_MATCH'] as const
+export type HoldPastRejectNote = (typeof HOLD_PAST_REJECT_NOTES)[number]
+
+export type HoldNote = HoldReleaseNote | HoldRejectNote | HoldPastRejectNote
 
 /** What each note means, for the list a reviewer picks from. */
 export const HOLD_RELEASE_NOTE_LABELS: Record<HoldReleaseNote, string> = {
@@ -116,7 +124,6 @@ export const HOLD_RELEASE_NOTE_LABELS: Record<HoldReleaseNote, string> = {
 }
 
 export const HOLD_REJECT_NOTE_LABELS: Record<HoldRejectNote, string> = {
-  CONFIRMED_MATCH: 'The check was right: a confirmed match',
   SUSPECTED_FRAUD: 'Suspected fraud',
   COUNTERPARTY_NOT_VERIFIED: 'The counterparty could not be verified',
   CUSTOMER_REQUEST: 'The customer asked to cancel',
@@ -127,6 +134,7 @@ export const HOLD_REJECT_NOTE_LABELS: Record<HoldRejectNote, string> = {
 export const HOLD_NOTE_LABELS: Record<HoldNote, string> = {
   ...HOLD_RELEASE_NOTE_LABELS,
   ...HOLD_REJECT_NOTE_LABELS,
+  CONFIRMED_MATCH: 'The check was right: a confirmed match',
 }
 
 /** The notes each decision takes. */
@@ -166,7 +174,9 @@ export type HoldErrorCode =
  * only this.
  */
 export function maskCounterpartyReference(reference: string): string {
-  const text = reference.trim()
+  const text = checkAddress(reference).ok
+    ? checksumAddress(reference)
+    : reference.trim()
   if (text.length <= 4) return '****'
   const tail = text.slice(-4)
   // Long enough to be an address: its first characters help tell two

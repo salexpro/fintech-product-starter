@@ -19,12 +19,13 @@ import { stepUpTarget } from '~server/auth/step-up-target'
 import { setRoles } from '~server/authz/roles'
 import { setCustomerStatus, verifyCustomer } from '~server/customers'
 import { freezeAccount } from '~server/customers/freeze'
-import { withTx } from '~server/db/client'
+import { REQUEST_LOCK_WAIT_MS, withTx } from '~server/db/client'
 import {
   approvalRequests,
   auditLog,
   authSession,
   customers,
+  kycApplications,
 } from '~server/db/schema'
 import { setRouteRuntime } from '~server/http/runtime'
 import { LedgerUnreachableError } from '~server/ledger/errors'
@@ -510,6 +511,34 @@ describe('the page of a customer', () => {
     ])
   })
 
+  it('says whether they are politically exposed, as their latest application has it', async () => {
+    const { customerId } = await customer()
+    const answered = async (
+      state: 'expired' | 'approved',
+      politicallyExposed: boolean
+    ) => {
+      clock = new Date(clock.getTime() + 1)
+      await t.db.insert(kycApplications).values({
+        customerId,
+        state,
+        residenceCountry: 'PT',
+        employmentStatus: 'employed',
+        sourceOfFunds: 'salary',
+        politicallyExposed,
+        createdAt: clock,
+      })
+      return (await page(riley, customerId)).application
+    }
+    expect(await answered('expired', false)).toMatchObject({
+      politicallyExposed: false,
+    })
+    expect(await answered('approved', true)).toMatchObject({
+      type: 'kyc',
+      state: 'approved',
+      politicallyExposed: true,
+    })
+  })
+
   it('is everything about them, and says what a freeze would do', async () => {
     const jordan = await customer('Jordan Lee')
     const { customerId } = jordan
@@ -555,7 +584,7 @@ describe('the page of a customer', () => {
       },
       holds: [{ id: hold.id, state: 'open' }],
       addresses: [
-        { label: 'Ledger wallet', address: '0x5290...9ee7', usable: true },
+        { label: 'Ledger wallet', address: '0x5290...9EE7', usable: true },
       ],
       timeline: [{ state: 'active', title: 'Opened', tone: 'done' }],
       approval: { needed: false, pending: null },
@@ -647,6 +676,23 @@ describe('the page of a customer', () => {
 })
 
 describe('freezing', () => {
+  it('waits for a payment that is being handed over, longer than another request would', async () => {
+    const { customerId } = await customer()
+    let isHeld = () => {}
+    const locked = new Promise<void>((resolve) => (isHeld = resolve))
+    const handOver = withTx(t.db, async (tx) => {
+      await tx.execute(
+        sql`SELECT 1 FROM customers WHERE id = ${customerId} FOR UPDATE`
+      )
+      isHeld()
+      await tx.execute(sql`SELECT pg_sleep(${REQUEST_LOCK_WAIT_MS / 1000 + 1})`)
+    })
+    await locked
+    await answerOf(await freeze(riley, customerId))
+    await handOver
+    expect((await rowOf(customerId)).status).toBe('restricted')
+  })
+
   it('stops the customer, ends every session and writes it all down', async () => {
     const jordan = await customer()
     const { customerId } = jordan
@@ -941,7 +987,7 @@ describe('letting a frozen account go on', () => {
     )
     expect(request).toMatchObject({
       action: 'customer.unfreeze',
-      title: 'Let a frozen account go on',
+      title: 'Unfreeze an account',
       noteLabel: 'We reached the customer and know it is them',
       warning: expect.stringContaining('only the customer can sign in'),
       asset: null,
@@ -976,7 +1022,7 @@ describe('letting a frozen account go on', () => {
     expect(body.timeline.map(({ title }) => title)).toEqual([
       'Opened',
       'Frozen',
-      'Let go on',
+      'Unfrozen',
     ])
     expect(body.timeline.at(-1)?.description).toBe(
       'We reached the customer and know it is them. Asked for by Morgan Diaz, approved by Riley Chen.'

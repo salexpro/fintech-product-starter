@@ -23,6 +23,8 @@ import { ROLES } from '~domain/authz/roles'
 import type { TimelineDescription } from '~domain/shared/timeline'
 import { API_ERROR_CODES } from '~lib/api/problem'
 import type { AuthAdapter } from '~server/auth/adapter'
+import { findHold } from '~server/compliance/holds'
+import { holdFindingOf } from '~server/compliance/ops'
 import type { Executor } from '~server/db/client'
 import { approvalRequests, userRoles } from '~server/db/schema'
 import type {
@@ -36,6 +38,7 @@ import { auditTrail } from '~server/ops/audit-trail'
 import { notOwnedBy } from '~server/ops/own-records'
 import { customerNames, usersById } from '~server/ops/people'
 import { timelineOf, toTimeline } from '~server/transitions'
+import type { DeclarationReader } from '~server/travel-rule/declared'
 
 import {
   approvalActions,
@@ -216,6 +219,22 @@ async function someoneCanApprove(
   return other !== undefined
 }
 
+/** Why the payment was held that a request would release. */
+async function heldFor(
+  db: Executor,
+  row: ApprovalRow,
+  reader: DeclarationReader
+): Promise<ApprovalBody['hold']> {
+  if (
+    row.subjectType !== 'screening_hold' ||
+    !reader.permissions.includes('ops:holds:read')
+  ) {
+    return null
+  }
+  const hold = await findHold(db, row.subjectId)
+  return hold && holdFindingOf(db, hold, reader)
+}
+
 /** Everything the page of a request shows. */
 export async function approvalView(
   db: Executor,
@@ -224,9 +243,10 @@ export async function approvalView(
     auth: AuthAdapter
     viewer: ApprovalViewer
     now: Date
+    answers: 'read' | 'write'
   }
 ): Promise<ApprovalBody> {
-  const { row, auth, viewer, now } = input
+  const { row, auth, viewer, now, answers } = input
   const users = await usersById(db, auth, [
     row.requestedBy,
     row.closedBy,
@@ -244,6 +264,10 @@ export async function approvalView(
     warning: copy.warning,
     because: copy.because,
     subject: { type: row.subjectType, id: row.subjectId },
+    hold: await heldFor(db, row, {
+      permissions: viewer.permissions,
+      answers,
+    }),
     about: {
       userId: row.aboutUserId,
       name: about?.name ?? null,
