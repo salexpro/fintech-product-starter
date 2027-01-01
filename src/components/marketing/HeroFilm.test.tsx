@@ -206,11 +206,17 @@ describe('the film on the landing page', () => {
     lessMotion(true)
     watchers()
     const { video, play } = film()
+    fireEvent.click(screen.getByRole('button', { name: /A check stops it/ }))
     fireEvent.click(screen.getByRole('button', { name: /Every step/ }))
-    expect(play).toHaveBeenCalledTimes(1)
+    expect(play).toHaveBeenCalledTimes(2)
     expect(video.currentTime).toBe(0)
     fireEvent.loadedMetadata(video)
     expect(video.currentTime).toBe(35.9)
+
+    // Once: it loads again when the theme changes, and then starts over
+    video.currentTime = 0
+    fireEvent.loadedMetadata(video)
+    expect(video.currentTime).toBe(0)
   })
 
   it('does not start by itself for someone who asked for less motion', () => {

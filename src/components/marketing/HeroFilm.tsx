@@ -98,7 +98,9 @@ export function HeroFilm() {
                 film.pause()
               }
             },
-            { threshold: SHOWN }
+            // At nothing as well: a film started while little of it shows
+            // would play on after it has left
+            { threshold: [0, SHOWN] }
           )
         : null
     if (watcher) watcher.observe(film)
@@ -143,7 +145,7 @@ export function HeroFilm() {
     const go = () => {
       film.currentTime = start
     }
-    // A film that has not loaded yet has no place to go to
+    // A film that has not loaded yet goes there once it has
     if (film.readyState > 0) go()
     else film.addEventListener('loadedmetadata', go, { once: true })
     void film.play().catch(() => undefined)
@@ -209,7 +211,7 @@ export function HeroFilm() {
             aria-current={i === step ? 'step' : undefined}
             className="group relative grid size-6 cursor-pointer place-items-center rounded-pill outline-none before:absolute before:inset-x-0 before:-inset-y-2.5 focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <span className="size-1.5 rounded-pill bg-fg-subtle/75 transition-colors group-hover:bg-fg-muted group-aria-[current=step]:size-2 group-aria-[current=step]:bg-fg" />
+            <span className="size-1.5 rounded-pill bg-fg-subtle/75 transition-colors group-hover:bg-fg-muted group-aria-[current=step]:size-2 group-aria-[current=step]:bg-fg forced-colors:bg-[CanvasText]! group-aria-[current=step]:forced-colors:bg-[Highlight]!" />
           </button>
         ))}
       </div>
