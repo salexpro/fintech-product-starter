@@ -67,7 +67,7 @@ describe('the film on the landing page', () => {
     const { video } = film()
     expect(video.muted).toBe(true)
     expect(video.loop).toBe(true)
-    // One button of its own: the browser's bar would cover the captions
+    // Buttons of its own: the browser's bar would cover the captions
     expect(video.controls).toBe(false)
     expect(screen.getByRole('button', { name: 'Play the film' })).toBeVisible()
     expect(video).toHaveAttribute('playsinline')
@@ -167,6 +167,50 @@ describe('the film on the landing page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Play the film' }))
     expect(play).toHaveBeenCalledTimes(2)
     expect(screen.getByRole('button', { name: 'Pause the film' })).toBeVisible()
+  })
+
+  it('marks the step it is at, and starts over with the film', () => {
+    lessMotion(false)
+    watchers()
+    const { video } = film()
+    const marked = () =>
+      screen
+        .getAllByRole('button', { name: /^Step/ })
+        .filter((dot) => dot.hasAttribute('aria-current'))
+        .map((dot) => dot.getAttribute('aria-label'))
+    expect(marked()).toEqual(['Step 1 of 6: A customer takes out $90.66'])
+
+    video.currentTime = 20
+    fireEvent.timeUpdate(video)
+    expect(marked()).toEqual(['Step 4 of 6: Your team reviews and releases it'])
+
+    video.currentTime = 0
+    fireEvent.timeUpdate(video)
+    expect(marked()).toEqual(['Step 1 of 6: A customer takes out $90.66'])
+  })
+
+  it('plays from a step, and marks it at once', () => {
+    lessMotion(false)
+    watchers()
+    const { video, play } = film()
+    Object.defineProperty(video, 'readyState', { value: 4 })
+    const check = screen.getByRole('button', { name: /A check stops it/ })
+    fireEvent.click(check)
+    expect(video.currentTime).toBe(13.1)
+    expect(play).toHaveBeenCalledTimes(1)
+    fireEvent.seeking(video)
+    expect(check).toHaveAttribute('aria-current', 'step')
+  })
+
+  it('goes to a step once the film has loaded, when it had not', () => {
+    lessMotion(true)
+    watchers()
+    const { video, play } = film()
+    fireEvent.click(screen.getByRole('button', { name: /Every step/ }))
+    expect(play).toHaveBeenCalledTimes(1)
+    expect(video.currentTime).toBe(0)
+    fireEvent.loadedMetadata(video)
+    expect(video.currentTime).toBe(35.9)
   })
 
   it('does not start by itself for someone who asked for less motion', () => {
